@@ -4,7 +4,7 @@ Coordinator điền theo khả năng thực tế của Antigravity; không giả
 | Role | Target model | Actual model / effort | Conversation / worker ID (if exposed) | Transport | Status |
 |---|---|---|---|---|---|
 | COORDINATOR | Neon High | Gemini 4 Neon (High) | `39d038bd-0be2-4b67-b399-ef97c4f9640b` | NATIVE_VERIFIED | REGISTERED (SOLE ACTIVE / IDLE / WAITING_INPUT) |
-| DEV1 | Sonnet 5.5 Medium → Gemini Hydrogen XHigh | Claude Sonnet 5.5 (Medium) | `bce67950-0c3e-4f68-9e08-826004f1ea6d` | NATIVE_VERIFIED (peer auto-wake + FILE_MAILBOX) | REGISTERED (SOLE ACTIVE / IDLE / WAITING_INPUT) |
+| DEV1 | Sonnet 5.5 Medium → Gemini Hydrogen XHigh | Gemini 4 Hydrogen (XHigh) *(switched via QUOTA_SWITCH from Claude Sonnet 5.5 Medium at 2026-12-05T13:18Z)* | `bce67950-0c3e-4f68-9e08-826004f1ea6d` | NATIVE_VERIFIED (peer auto-wake + FILE_MAILBOX) | ACTIVE (T-004 rev 3, lease gen 2) |
 | DEV2 | Gemini Hydrogen XHigh | Gemini 4 Hydrogen (XHigh) | `5e8459d6-d4cd-47c1-9118-dd597fd0da62` | NATIVE_VERIFIED (peer auto-wake + FILE_MAILBOX) | REGISTERED (SOLE ACTIVE / IDLE / WAITING_INPUT) |
 | QA | Gemini Hydrogen XHigh (proposed) | Gemini 4 Hydrogen (XHigh) | `bf30525b-f8fe-4b1b-a152-33bddb5ef743` | NATIVE_VERIFIED (peer auto-wake + FILE_MAILBOX) | REGISTERED (SOLE ACTIVE / IDLE / WAITING_INPUT) |
 

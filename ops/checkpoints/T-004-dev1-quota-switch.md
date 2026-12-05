@@ -1,0 +1,12 @@
+# Resume checkpoint
+- Role / model actual: DEV1 (`bce67950-0c3e-4f68-9e08-826004f1ea6d`) | Gemini 4 Hydrogen (XHigh) (switched by PO via picker from Claude Sonnet 5.5 Medium)
+- Task ID / plan revision / lease generation / current state: `T-004` / `plan_revision: 2` / `lease_generation: 1` (awaiting lease confirmation / new generation reissue on model switch)
+- Ownership and workspace/branch: `c:\Users\huynh\Study\Ideas Project\corbenix` | branch `feat/phase1-corbenix-core` at `9af9d33` (T-003 + T-005B committed cleanly)
+- Completed / remaining: Read `ops/tasks/T-004.md`, `apps/web/src/types/corbenix.ts`, `core_routers.py`, `scheduler.py`, `agent_routers.py`, `main.py`, `planning/*`, `memory/*`, `telemetry/*`, `inbox/models.py`, `approvals/models.py`, `0001_initial_schema.py`, and `apps/web/src/api/client.ts`. All `T-004` implementation & tests remain to be written.
+- Files modified / diff / commit: None (`git status` clean at `9af9d33`; zero `T-004` source files created or edited on gen 1).
+- Tests run / evidence / not run: None for `T-004` yet.
+- Important business decisions / contracts:
+  - Wire contracts in `apps/web/src/types/corbenix.ts` (`InboxCaptureInput`, `InboxCaptureResponse`, `InboxRawRecord`, `PendingApproval`, `ApprovalResolveInput`) verified verbatim.
+  - Wave 2 hooks in `core_routers.py` (`set_pending_approvals_provider`, `set_rhythm_notifier`) and `scheduler.py` (`register_maintenance_job`) verified ready.
+- Blockers / pending messages: Answering Coordinator PROGRESS CHECK (`11:39:08Z`) + reporting `QUOTA_SWITCH` to Gemini 4 Hydrogen (XHigh) on PO `continue` request; awaiting Coordinator lease confirmation / new lease generation before editing `apps/api/**`.
+- Exact next action: Upon Coordinator lease confirmation, ACK new generation if reissued, implement `T-004` strictly within allowed paths on `9af9d33`, self-test thoroughly in `corbenix-api`, and deliver `ops/reports/T-004-dev.md` + `REVIEW_READY`.
