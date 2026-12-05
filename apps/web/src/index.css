@@ -4,15 +4,17 @@
 
 @layer base {
   html {
-    background-color: #f6f1e7;
+    background-color: #f4efe3;
     color: #23232a;
+    font-size: 16px;
   }
 
   body {
     font-family: "Inter", system-ui, sans-serif;
-    background-color: #f6f1e7;
+    background-color: #f4efe3;
     color: #23232a;
-    line-height: 1.5;
+    line-height: 1.55;
+    font-size: 0.9375rem;
   }
 
   .tabular-nums {
@@ -28,5 +30,18 @@
       transition-duration: 0.01ms !important;
       scroll-behavior: auto !important;
     }
+  }
+}
+
+@layer components {
+  .manuscript-divider {
+    border-bottom: 3px double #d6cbb8;
+  }
+
+  .ivory-card {
+    background-color: #fcf9f2;
+    border: 1px solid #d6cbb8;
+    border-radius: 0.75rem;
+    box-shadow: 0 1px 2px rgba(35, 35, 42, 0.04);
   }
 }

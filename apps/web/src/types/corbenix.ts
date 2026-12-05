@@ -7,6 +7,8 @@ export type SourceChannel =
   | "telegram_forward"
   | "web";
 
+export type AppView = "today" | "all_tasks" | "approvals" | "agents" | "stats";
+
 export const LIFE_AREAS: readonly LifeArea[] = [
   "work",
   "study",
@@ -112,6 +114,14 @@ export interface DashboardResponse {
   };
   tier2: Record<LifeArea, Tier2Bucket>;
   pending_approvals: PendingApproval[];
+}
+
+export interface ContextItemCreateInput {
+  title: string;
+  content?: string;
+  source_url?: string | null;
+  life_area?: LifeArea;
+  task_id?: string | null;
 }
 
 export interface TaskCreateInput {

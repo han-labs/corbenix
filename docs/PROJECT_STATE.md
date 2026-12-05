@@ -23,8 +23,9 @@
 | `T-001` Wave 0 Monorepo Bootstrap & DB Schema | DEV2 -> QA | DONE | Committed `9d9cb6d` (QA `PASS`, 121 MiB RSS). |
 | `T-002` Wave 1 Backend Domain Core | DEV1 -> QA | DONE | Independent QA `PASS` (`ops/reports/T-002-review.md`, 61/61 pytest + FTS edge checks). |
 | `T-005` Wave 1 Medieval-Vintage PWA Dashboard | DEV2 -> Coord | DONE | Coordinator audited `ops/reports/T-005-dev.md` (typecheck/lint/vitest/build + live browser 1440px/375px PASS). |
-| `T-004` Wave 2 Inbox LangGraph, HITL & Telegram (rev 2, lease gen 1) | DEV1 (`bce67950-0c3e-4f68-9e08-826004f1ea6d`) | ASSIGNED | 100% parallel with `T-003` (`modules/{inbox,approvals}`, `channels/`, new prompts, `agent_routers.py`). |
-| `T-003` Wave 2 FastAPI v1 REST APIs, CORS & APScheduler (rev 2, lease gen 1) | DEV2 (`5e8459d6-d4cd-47c1-9118-dd597fd0da62`) | ASSIGNED | 100% parallel with `T-004` (`modules/{planning,memory,telemetry,watchdog}/{schemas,router}`, `scheduler.py`, `core_routers.py`). |
+| `T-004` Wave 2 Inbox LangGraph, HITL & Telegram (rev 2, lease gen 1) | DEV1 (`bce67950-0c3e-4f68-9e08-826004f1ea6d`) | BLOCKED_OR_STALLED | Silent >115 min since 18:11 ACK with zero files created (likely Sonnet 5.5 Medium quota exhausted). Awaiting PO confirmation to either switch `Dev1` picker -> Gemini Hydrogen XHigh (`continue T-004`) OR confirm `Dev1` stopped so Coordinator cancels lease gen 1 and reassigns `T-004` (gen 2) to `Dev2`. |
+| `T-005B` PO Live Review UX Overhaul — Calm Desktop Medieval-Vintage Sidebar Dashboard (rev 3, lease gen 1) | DEV2 -> Coord | DONE | Coordinator audited `ops/reports/T-005B-dev.md` (typecheck/lint/vitest/build PASS + 2-pass live browser `1440x900` PASS, zero jargon, rebuilt `:5173`). Committed cleanly with `T-003`. |
+| `T-003` Wave 2 FastAPI v1 REST APIs, CORS & APScheduler (rev 2, lease gen 1) | DEV2 -> Coord | DONE | Coordinator audited `ops/reports/T-003-dev.md` (65/65 pytest, 4/4 `INV-5`, live browser `:5173 <-> :8000 <-> Postgres` CRUD/Briefing/Telemetry PASS). |
 
 ## Improvement rhythms
 | Rhythm | Last actual review date / period | Findings / next action | Next due |

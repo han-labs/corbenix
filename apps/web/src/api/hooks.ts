@@ -2,8 +2,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { corbenixApi } from "./client";
 import type {
   ApprovalResolveInput,
+  ContextItemCreateInput,
   InboxCaptureInput,
+  LifeArea,
   TaskCreateInput,
+  TaskStatus,
   TaskUpdateInput,
 } from "../types/corbenix";
 
@@ -11,6 +14,9 @@ export const queryKeys = {
   health: ["health"] as const,
   dashboard: ["dashboard"] as const,
   tasks: ["tasks"] as const,
+  tasksFiltered: (status?: TaskStatus, lifeArea?: LifeArea) =>
+    ["tasks", status ?? "all", lifeArea ?? "all"] as const,
+  contextItems: (query: string) => ["context-items", query] as const,
   inboxRaw: (rawId: string) => ["inbox-raw", rawId] as const,
   approvals: ["approvals"] as const,
   rhythm: (kind: "morning" | "evening") => ["rhythm", kind] as const,
@@ -30,6 +36,18 @@ export function useDashboardQuery(enabled: boolean) {
   return useQuery({
     queryKey: queryKeys.dashboard,
     queryFn: () => corbenixApi.getDashboard(),
+    enabled,
+    staleTime: 10_000,
+  });
+}
+
+export function useTasksQuery(
+  params: { status?: TaskStatus; life_area?: LifeArea } | undefined,
+  enabled: boolean
+) {
+  return useQuery({
+    queryKey: queryKeys.tasksFiltered(params?.status, params?.life_area),
+    queryFn: () => corbenixApi.listTasks(params),
     enabled,
     staleTime: 10_000,
   });
@@ -78,6 +96,27 @@ export function useQuickCaptureMutation() {
       void qc.invalidateQueries({ queryKey: queryKeys.tasks });
       void qc.invalidateQueries({ queryKey: ["telemetry-summary"] });
       void qc.invalidateQueries({ queryKey: ["telemetry-traces"] });
+    },
+  });
+}
+
+export function useContextItemsQuery(query: string, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.contextItems(query),
+    queryFn: () => corbenixApi.searchContextItems(query),
+    enabled,
+    staleTime: 15_000,
+  });
+}
+
+export function useCreateContextItemMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: ContextItemCreateInput) =>
+      corbenixApi.createContextItem(payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.dashboard });
+      void qc.invalidateQueries({ queryKey: ["context-items"] });
     },
   });
 }

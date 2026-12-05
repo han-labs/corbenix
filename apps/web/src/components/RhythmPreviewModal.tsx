@@ -25,51 +25,51 @@ export function RhythmPreviewModal({ isOpen, onClose }: RhythmPreviewModalProps)
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-iron-ink/45 px-4 py-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-iron-ink/50 px-4 py-6"
       role="dialog"
       aria-modal="true"
       aria-labelledby="rhythm-modal-heading"
     >
-      <div className="bg-ivory border border-aged-stone rounded-xl w-full max-w-lg shadow-lg overflow-hidden">
-        <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-aged-stone bg-parchment/70">
-          <h2 id="rhythm-modal-heading" className="font-serif text-lg font-semibold text-iron-ink">
-            Daily Rhythm Briefing Preview
+      <div className="ivory-card w-full max-w-lg shadow-xl overflow-hidden">
+        <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-aged-stone bg-parchment/70">
+          <h2 id="rhythm-modal-heading" className="font-serif text-xl font-semibold text-iron-ink">
+            Tóm tắt ngày
           </h2>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close briefing preview"
+            aria-label="Đóng tóm tắt ngày"
             className="p-1.5 rounded-md text-muted-stone hover:text-iron-ink hover:bg-aged-stone/40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-castle-slate"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="p-5 space-y-4">
-          <div className="flex items-center gap-2">
+        <div className="p-6 space-y-4">
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={() => setKind("morning")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-castle-slate ${
+              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-castle-slate ${
                 kind === "morning"
-                  ? "bg-castle-slate border-castle-slate text-white"
+                  ? "bg-castle-slate border-antique-gold text-sidebar-gold"
                   : "bg-parchment/70 border-aged-stone text-iron-ink"
               }`}
             >
-              <Sun className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Morning (08:00 VN)</span>
+              <Sun className="w-4 h-4" aria-hidden="true" />
+              <span>Buổi sáng (08:00)</span>
             </button>
             <button
               type="button"
               onClick={() => setKind("evening")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-castle-slate ${
+              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-castle-slate ${
                 kind === "evening"
-                  ? "bg-castle-slate border-castle-slate text-white"
+                  ? "bg-castle-slate border-antique-gold text-sidebar-gold"
                   : "bg-parchment/70 border-aged-stone text-iron-ink"
               }`}
             >
-              <Moon className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Evening (21:30 VN)</span>
+              <Moon className="w-4 h-4" aria-hidden="true" />
+              <span>Buổi tối (21:30)</span>
             </button>
           </div>
 
@@ -80,21 +80,21 @@ export function RhythmPreviewModal({ isOpen, onClose }: RhythmPreviewModalProps)
           {isError && (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-lg border border-wax-crimson/35 bg-crimson-tint px-3 py-2 text-xs text-wax-crimson"
+              className="flex items-start gap-2.5 rounded-lg border border-wax-crimson/35 bg-crimson-tint px-4 py-3 text-sm text-wax-crimson"
             >
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
               <span>
-                {error instanceof Error ? error.message : "Failed to load daily briefing preview."}
+                {error instanceof Error ? error.message : "Không tải được bản tóm tắt ngày."}
               </span>
             </div>
           )}
 
           {data && (
             <div className="space-y-2">
-              <p className="text-[11px] font-mono text-muted-stone">
-                Generated at {formatVnDateTime(data.generated_at)}
+              <p className="text-sm font-mono text-muted-stone tabular-nums">
+                Tổng hợp lúc: {formatVnDateTime(data.generated_at)}
               </p>
-              <pre className="whitespace-pre-wrap break-words rounded-lg border border-aged-stone bg-vellum/70 p-3.5 text-xs text-iron-ink leading-relaxed font-sans max-h-80 overflow-y-auto">
+              <pre className="whitespace-pre-wrap break-words rounded-lg border border-aged-stone bg-vellum/80 p-4 text-sm text-iron-ink leading-relaxed font-sans max-h-80 overflow-y-auto">
                 {data.message_text}
               </pre>
             </div>

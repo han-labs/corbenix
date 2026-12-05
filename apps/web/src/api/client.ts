@@ -1,6 +1,7 @@
 import type {
   AgentTraceItem,
   ApprovalResolveInput,
+  ContextItemCreateInput,
   ContextItemSummary,
   DashboardResponse,
   HealthResponse,
@@ -99,7 +100,7 @@ export async function apiRequest<T>(
   if (auth) {
     const resolvedToken = (token ?? getStoredToken()).trim();
     if (!resolvedToken) {
-      throw new ApiError(401, "Missing Bearer API token.");
+      throw new ApiError(401, "Vui lòng nhập mã truy cập cục bộ.");
     }
     headers["Authorization"] = `Bearer ${resolvedToken}`;
   }
@@ -113,8 +114,8 @@ export async function apiRequest<T>(
       signal,
     });
   } catch (err) {
-    const reason = err instanceof Error ? err.message : "Network request failed";
-    throw new ApiError(0, `Unable to reach Corbenix API (${reason}).`);
+    const reason = err instanceof Error ? err.message : "Lỗi kết nối mạng";
+    throw new ApiError(0, `Không thể kết nối tới máy chủ Corbenix (${reason}).`);
   }
 
   if (!response.ok) {
@@ -134,7 +135,7 @@ export async function fetchAuthenticatedMediaBlobUrl(
 ): Promise<string> {
   const token = getStoredToken().trim();
   if (!token) {
-    throw new ApiError(401, "Missing Bearer API token for media access.");
+    throw new ApiError(401, "Thiếu mã truy cập cục bộ để mở tệp đính kèm.");
   }
 
   const response = await fetch(
@@ -197,10 +198,17 @@ export const corbenixApi = {
   getInboxRaw: (rawId: string) =>
     apiRequest<InboxRawRecord>(`/api/v1/inbox/${encodeURIComponent(rawId)}`),
 
-  searchContextItems: (query: string) =>
-    apiRequest<ContextItemSummary[]>(
-      `/api/v1/context-items?q=${encodeURIComponent(query)}`
-    ),
+  searchContextItems: (query = "") => {
+    const trimmed = query.trim();
+    const suffix = trimmed ? `?q=${encodeURIComponent(trimmed)}` : "";
+    return apiRequest<ContextItemSummary[]>(`/api/v1/context-items${suffix}`);
+  },
+
+  createContextItem: (payload: ContextItemCreateInput) =>
+    apiRequest<ContextItemSummary>("/api/v1/context-items", {
+      method: "POST",
+      body: payload,
+    }),
 
   listApprovals: () => apiRequest<PendingApproval[]>("/api/v1/approvals"),
 

@@ -1,7 +1,30 @@
 const VN_TIMEZONE = "Asia/Ho_Chi_Minh";
 
+export function formatVnGreeting(now: Date = new Date()): string {
+  const hourStr = new Intl.DateTimeFormat("en-US", {
+    timeZone: VN_TIMEZONE,
+    hour: "numeric",
+    hour12: false,
+  }).format(now);
+  const hour = Number.parseInt(hourStr, 10);
+  if (hour >= 5 && hour < 11) return "Chào buổi sáng";
+  if (hour >= 11 && hour < 14) return "Chào buổi trưa";
+  if (hour >= 14 && hour < 18) return "Chào buổi chiều";
+  return "Chào buổi tối";
+}
+
+export function formatVnFullDate(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("vi-VN", {
+    timeZone: VN_TIMEZONE,
+    weekday: "long",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(now);
+}
+
 export function formatVnDateTime(iso: string | null | undefined): string {
-  if (!iso) return "No deadline";
+  if (!iso) return "Không đặt hạn";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   return new Intl.DateTimeFormat("vi-VN", {
@@ -19,7 +42,7 @@ export function formatRelativeDeadline(
   now: Date = new Date()
 ): { label: string; isOverdue: boolean; isUrgentSoon: boolean } {
   if (!iso) {
-    return { label: "Unscheduled", isOverdue: false, isUrgentSoon: false };
+    return { label: "Không đặt hạn", isOverdue: false, isUrgentSoon: false };
   }
   const target = new Date(iso);
   if (Number.isNaN(target.getTime())) {
@@ -31,15 +54,15 @@ export function formatRelativeDeadline(
   if (diffMs < 0) {
     const label =
       absHours < 24
-        ? `Overdue ${Math.max(1, Math.round(absHours))}h`
-        : `Overdue ${Math.max(1, Math.round(absHours / 24))}d`;
+        ? `Quá hạn ${Math.max(1, Math.round(absHours))} giờ`
+        : `Quá hạn ${Math.max(1, Math.round(absHours / 24))} ngày`;
     return { label, isOverdue: true, isUrgentSoon: true };
   }
   if (absHours <= 48) {
     const label =
       absHours < 1
-        ? `Due in ${Math.max(1, Math.round(diffMs / 60_000))}m`
-        : `Due in ${Math.round(absHours)}h`;
+        ? `Còn ${Math.max(1, Math.round(diffMs / 60_000))} phút`
+        : `Còn ${Math.round(absHours)} giờ`;
     return { label, isOverdue: false, isUrgentSoon: true };
   }
   return {
@@ -67,6 +90,14 @@ export function fromDatetimeLocalValue(localStr: string): string | null {
   return parsed.toISOString();
 }
 
+export function fromDateInputToEndOfDayIso(dateStr: string): string | null {
+  const trimmed = dateStr.trim();
+  if (!trimmed) return null;
+  const parsed = new Date(`${trimmed}T23:59:00`);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toISOString();
+}
+
 export function formatUsd(amount: number | null | undefined): string {
   const val = Number(amount ?? 0);
   if (!Number.isFinite(val)) return "$0.00";
@@ -87,16 +118,29 @@ export function currentVnYearMonth(now: Date = new Date()): string {
 export function formatSourceChannel(channel: string): string {
   switch (channel) {
     case "telegram_text":
-      return "Telegram Text";
+      return "Tin nhắn Telegram";
     case "telegram_voice":
-      return "Telegram Voice (Whisper)";
+      return "Tin nhắn thoại Telegram";
     case "telegram_image":
-      return "Telegram Screenshot";
+      return "Ảnh chụp từ Telegram";
     case "telegram_forward":
-      return "Telegram Forwarded";
+      return "Tin nhắn chuyển tiếp";
     case "web":
-      return "Web Quick Capture";
+      return "Nhập nhanh trên web";
     default:
       return channel;
+  }
+}
+
+export function formatApprovalActionType(actionType: string): string {
+  switch (actionType) {
+    case "update_task":
+      return "Đề xuất cập nhật việc";
+    case "delete_task":
+      return "Đề xuất xóa việc";
+    case "reschedule_task":
+      return "Đề xuất dời hạn";
+    default:
+      return "Đề xuất thay đổi";
   }
 }
