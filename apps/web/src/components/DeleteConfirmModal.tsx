@@ -35,11 +35,11 @@ export function DeleteConfirmModal({
       aria-modal="true"
       aria-labelledby="delete-modal-heading"
     >
-      <div className="ivory-card w-full max-w-md shadow-xl overflow-hidden">
-        <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-aged-stone bg-crimson-tint/70">
-          <div className="flex items-center gap-2 text-wax-crimson">
+      <div className="codex-card w-full max-w-md shadow-xl overflow-hidden">
+        <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-aged-stone bg-crimson-tint/75">
+          <div className="flex items-center gap-2 text-crimson-ink">
             <AlertTriangle className="w-5 h-5" aria-hidden="true" />
-            <h2 id="delete-modal-heading" className="font-serif text-lg font-semibold">
+            <h2 id="delete-modal-heading" className="font-serif text-[18px] font-semibold">
               Xác nhận xóa công việc
             </h2>
           </div>
@@ -47,7 +47,7 @@ export function DeleteConfirmModal({
             type="button"
             onClick={onCancel}
             aria-label="Đóng xác nhận xóa"
-            className="p-1.5 rounded-md text-muted-stone hover:text-iron-ink cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-castle-slate"
+            className="p-1.5 rounded-lg text-muted-stone hover:text-iron-ink cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -57,13 +57,13 @@ export function DeleteConfirmModal({
           <p className="text-sm text-iron-ink leading-relaxed">
             Bạn có chắc muốn xóa vĩnh viễn công việc{" "}
             <span className="font-semibold break-words">&ldquo;{task.title}&rdquo;</span>?
-            Nếu đầu việc này được tạo từ tin nhắn gốc, bản tin nhắn gốc vẫn được lưu trữ nguyên vẹn.
+            Nếu việc này được tạo từ tin nhắn gốc, bản tin nhắn gốc vẫn được lưu trữ nguyên vẹn.
           </p>
 
           {errorMessage && (
             <div
               role="alert"
-              className="rounded-lg border border-wax-crimson/35 bg-crimson-tint px-3.5 py-2.5 text-sm text-wax-crimson"
+              className="rounded-xl border border-wax-crimson/45 bg-crimson-tint px-3.5 py-2.5 text-sm text-crimson-ink"
             >
               {errorMessage}
             </div>
@@ -73,7 +73,7 @@ export function DeleteConfirmModal({
             <button
               type="button"
               onClick={onCancel}
-              className="rounded-lg border border-aged-stone bg-ivory px-4 py-2 text-sm font-medium text-iron-ink hover:bg-parchment cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-castle-slate"
+              className="rounded-xl border border-aged-stone bg-ivory px-4 py-2 text-sm font-medium text-iron-ink hover:bg-parchment cursor-pointer"
             >
               Hủy
             </button>
@@ -81,7 +81,7 @@ export function DeleteConfirmModal({
               type="button"
               disabled={isDeleting}
               onClick={() => void onConfirm(task.id)}
-              className="rounded-lg bg-wax-crimson px-5 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wax-crimson"
+              className="rounded-xl bg-wax-crimson px-5 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-60 cursor-pointer"
             >
               {isDeleting ? "Đang xóa..." : "Xóa việc"}
             </button>

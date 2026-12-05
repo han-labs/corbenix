@@ -234,17 +234,27 @@ async def _post_json(
 
 
 class _HttpProvider:
-    def __init__(self, api_key: str, model: str, transport: httpx.AsyncBaseTransport | None = None):
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        transport: httpx.AsyncBaseTransport | None = None,
+        *,
+        timeout_seconds: float = HTTP_TIMEOUT_SECONDS,
+        temperature: float = 0.2,
+    ):
         if not api_key:
             raise ProviderConfigError(f"API key for provider '{self.name}' is not configured.")
         self._api_key = api_key
         self.model = model
         self._transport = transport
+        self._timeout = timeout_seconds
+        self._temperature = temperature
 
     name = "http"
 
     def _client(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(timeout=HTTP_TIMEOUT_SECONDS, transport=self._transport)
+        return httpx.AsyncClient(timeout=self._timeout, transport=self._transport)
 
 
 class GeminiProvider(_HttpProvider):
@@ -253,18 +263,34 @@ class GeminiProvider(_HttpProvider):
     # Uncalibrated starting point for Gemini embeddings (needs live calibration, see T-002 report).
     similarity_floor = 0.5
 
-    def __init__(self, api_key: str, model: str, embedding_model: str = "text-embedding-004",
-                 transport: httpx.AsyncBaseTransport | None = None):
-        super().__init__(api_key, model, transport)
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        embedding_model: str = "text-embedding-004",
+        transport: httpx.AsyncBaseTransport | None = None,
+        *,
+        timeout_seconds: float = HTTP_TIMEOUT_SECONDS,
+        temperature: float = 0.2,
+    ):
+        super().__init__(
+            api_key,
+            model,
+            transport,
+            timeout_seconds=timeout_seconds,
+            temperature=temperature,
+        )
         self.embedding_model = embedding_model
 
     async def complete(self, request: CompletionRequest) -> CompletionResult:
+        gen_cfg: dict[str, Any] = {"temperature": self._temperature}
+        if request.json_mode:
+            gen_cfg["responseMimeType"] = "application/json"
         payload: dict[str, Any] = {
             "systemInstruction": {"parts": [{"text": request.system}]},
             "contents": [{"role": "user", "parts": [{"text": request.user}]}],
+            "generationConfig": gen_cfg,
         }
-        if request.json_mode:
-            payload["generationConfig"] = {"responseMimeType": "application/json"}
         data = await _post_json(
             self._client, f"{self._base}/{self.model}:generateContent",
             {"x-goog-api-key": self._api_key}, payload, self.name,
@@ -304,7 +330,7 @@ class _OpenAICompatProvider(_HttpProvider):
             "model": self.model,
             "messages": [{"role": "system", "content": request.system},
                          {"role": "user", "content": request.user}],
-            "temperature": 0.2,
+            "temperature": self._temperature,
         }
         if request.json_mode:
             payload["response_format"] = {"type": "json_object"}
@@ -331,7 +357,106 @@ class OpenRouterProvider(_OpenAICompatProvider):
     _url = "https://openrouter.ai/api/v1/chat/completions"
 
 
+class OpenAICompatibleProvider(_OpenAICompatProvider):
+    name = "openai_compatible"
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        base_url: str,
+        transport: httpx.AsyncBaseTransport | None = None,
+        *,
+        timeout_seconds: float = HTTP_TIMEOUT_SECONDS,
+        temperature: float = 0.2,
+    ):
+        cleaned = (base_url or "").strip().rstrip("/")
+        if not cleaned.startswith(("http://", "https://")):
+            raise ProviderConfigError("openai_compatible requires an http:// or https:// base_url.")
+        super().__init__(
+            api_key,
+            model,
+            transport,
+            timeout_seconds=timeout_seconds,
+            temperature=temperature,
+        )
+        self._url = cleaned if cleaned.endswith("/chat/completions") else f"{cleaned}/chat/completions"
+
+
 # ------------------------------------------------------------------------ Router
+
+
+@dataclass(frozen=True)
+class ProviderSpec:
+    """Provider selection entry for primary or backup failover chain."""
+
+    provider: str
+    model: str
+    api_key: str = ""
+    base_url: str | None = None
+    enabled: bool = True
+    priority: int = 1
+
+
+@dataclass(frozen=True)
+class RuntimeLLMConfig:
+    """Resolved per-user LLM routing configuration (primary + ordered backups)."""
+
+    primary: ProviderSpec
+    backups: list[ProviderSpec] = field(default_factory=list)
+    embedding_provider: str = "stub"
+    embedding_model: str = "text-embedding-004"
+    embedding_api_key: str = ""
+    temperature: float = 0.2
+    timeout_seconds: float = HTTP_TIMEOUT_SECONDS
+    max_retries: int = 1
+    custom_instructions: str = ""
+
+
+def build_provider_from_spec(
+    spec: ProviderSpec,
+    *,
+    temperature: float = 0.2,
+    timeout_seconds: float = HTTP_TIMEOUT_SECONDS,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> LLMProvider:
+    which = spec.provider.strip().lower()
+    if which == "stub":
+        return StubProvider()
+    if which == "gemini":
+        return GeminiProvider(
+            spec.api_key,
+            spec.model,
+            transport=transport,
+            timeout_seconds=timeout_seconds,
+            temperature=temperature,
+        )
+    if which == "groq":
+        return GroqProvider(
+            spec.api_key,
+            spec.model,
+            transport=transport,
+            timeout_seconds=timeout_seconds,
+            temperature=temperature,
+        )
+    if which == "openrouter":
+        return OpenRouterProvider(
+            spec.api_key,
+            spec.model,
+            transport=transport,
+            timeout_seconds=timeout_seconds,
+            temperature=temperature,
+        )
+    if which == "openai_compatible":
+        return OpenAICompatibleProvider(
+            spec.api_key,
+            spec.model,
+            spec.base_url or "",
+            transport=transport,
+            timeout_seconds=timeout_seconds,
+            temperature=temperature,
+        )
+    raise ProviderConfigError(f"Unknown LLM provider '{which}'.")
 
 
 def _build_llm(settings: Settings, which: str,
@@ -366,6 +491,9 @@ class LLMRouter:
     pricing: PricingTable
     recorder: TelemetryRecorder | None = None
     fallback: LLMProvider | None = None
+    backups: list[LLMProvider] = field(default_factory=list)
+    max_retries: int = 0
+    custom_instructions: str = ""
     embedding_dims: int = EMBEDDING_DIMENSIONS
     _clock: Callable[[], float] = field(default=time.perf_counter, repr=False)
 
@@ -395,6 +523,62 @@ class LLMRouter:
             fallback=fallback,
         )
 
+    @classmethod
+    def from_runtime_config(
+        cls,
+        config: RuntimeLLMConfig,
+        *,
+        registry: PromptRegistry | None = None,
+        pricing: PricingTable | None = None,
+        recorder: TelemetryRecorder | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> "LLMRouter":
+        """Build router with primary + ordered enabled backup failover chain."""
+        primary_provider = build_provider_from_spec(
+            config.primary,
+            temperature=config.temperature,
+            timeout_seconds=config.timeout_seconds,
+            transport=transport,
+        )
+        ordered_specs = sorted(
+            (b for b in config.backups if b.enabled),
+            key=lambda b: b.priority,
+        )
+        backup_providers = [
+            build_provider_from_spec(
+                spec,
+                temperature=config.temperature,
+                timeout_seconds=config.timeout_seconds,
+                transport=transport,
+            )
+            for spec in ordered_specs
+        ]
+        emb_which = config.embedding_provider.strip().lower()
+        if emb_which == "gemini":
+            embedder: EmbeddingProvider = GeminiProvider(
+                config.embedding_api_key,
+                config.primary.model,
+                config.embedding_model,
+                transport=transport,
+                timeout_seconds=config.timeout_seconds,
+                temperature=config.temperature,
+            )
+        elif emb_which == "stub":
+            embedder = StubProvider(EMBEDDING_DIMENSIONS)
+        else:
+            raise ProviderConfigError(f"Embedding provider '{emb_which}' is not supported.")
+
+        return cls(
+            llm=primary_provider,
+            embedder=embedder,
+            registry=registry or PromptRegistry(),
+            pricing=pricing or PricingTable.load(),
+            recorder=recorder,
+            backups=backup_providers,
+            max_retries=max(0, config.max_retries),
+            custom_instructions=config.custom_instructions.strip(),
+        )
+
     async def _record(self, recorder: TelemetryRecorder | None, record: LLMCallRecord) -> None:
         target = recorder or self.recorder
         if target is None:
@@ -413,39 +597,49 @@ class LLMRouter:
         trace: TraceContext | None = None,
         recorder: TelemetryRecorder | None = None,
     ) -> SchemaT:
-        """Render a registry prompt, call the provider, validate JSON against `schema`."""
+        """Render a registry prompt, try primary then ordered backup providers, validate JSON."""
         template = self.registry.get(prompt_name)
         system, user = template.render(**variables)
+        if self.custom_instructions:
+            system = (
+                f"{system}\n\n"
+                f"<user_preferences>{self.custom_instructions}</user_preferences>"
+            )
         request = CompletionRequest(prompt_name, system, user, dict(variables))
         trace = trace or TraceContext(node_name=prompt_name)
-        providers = [self.llm] + ([self.fallback] if self.fallback else [])
+        providers = [self.llm] + list(self.backups) + ([self.fallback] if self.fallback else [])
+        attempts_per_provider = 1 + max(0, self.max_retries)
         last_error: Exception | None = None
-        for provider in providers:
-            started = self._clock()
-            try:
-                result = await provider.complete(request)
-                latency = int((self._clock() - started) * 1000)
-                parsed = self._parse(result.text, schema)
-            except (ProviderError, LLMOutputError) as exc:
-                last_error = exc
-                latency = int((self._clock() - started) * 1000)
+
+        for idx, provider in enumerate(providers):
+            for attempt in range(attempts_per_provider):
+                started = self._clock()
+                try:
+                    result = await provider.complete(request)
+                    latency = int((self._clock() - started) * 1000)
+                    parsed = self._parse(result.text, schema)
+                except (ProviderError, LLMOutputError) as exc:
+                    last_error = exc
+                    latency = int((self._clock() - started) * 1000)
+                    await self._record(recorder, LLMCallRecord(
+                        trace.trace_id, new_span_id(), trace.parent_span_id, trace.graph_name,
+                        trace.node_name, provider.name, provider.model, latency, 0, 0,
+                        self.pricing.estimate(provider.name, provider.model, 0, 0), "error",
+                        template.name, template.version, template.sha256,
+                        {**trace.metadata, "error": type(exc).__name__, "attempt": attempt + 1,
+                         "failover_tier": idx},
+                    ))
+                    continue
                 await self._record(recorder, LLMCallRecord(
                     trace.trace_id, new_span_id(), trace.parent_span_id, trace.graph_name,
-                    trace.node_name, provider.name, provider.model, latency, 0, 0,
-                    self.pricing.estimate(provider.name, provider.model, 0, 0), "error",
-                    template.name, template.version, template.sha256,
-                    {**trace.metadata, "error": type(exc).__name__},
+                    trace.node_name, result.provider, result.model, latency, result.tokens_in,
+                    result.tokens_out,
+                    self.pricing.estimate(result.provider, result.model, result.tokens_in,
+                                          result.tokens_out),
+                    "ok", template.name, template.version, template.sha256,
+                    {**trace.metadata, "failover_tier": idx},
                 ))
-                continue
-            await self._record(recorder, LLMCallRecord(
-                trace.trace_id, new_span_id(), trace.parent_span_id, trace.graph_name,
-                trace.node_name, result.provider, result.model, latency, result.tokens_in,
-                result.tokens_out,
-                self.pricing.estimate(result.provider, result.model, result.tokens_in,
-                                      result.tokens_out),
-                "ok", template.name, template.version, template.sha256, dict(trace.metadata),
-            ))
-            return parsed
+                return parsed
         assert last_error is not None
         raise last_error
 
@@ -496,7 +690,8 @@ class LLMRouter:
 
 __all__ = [
     "EMBEDDING_DIMENSIONS", "EmbeddingDimensionError", "GeminiProvider",
-    "GroqProvider", "LLMOutputError", "LLMRouter", "LLMRouterError", "OpenRouterProvider",
-    "ProviderConfigError", "ProviderError", "StubProvider", "assert_embedding_dims",
-    "normalize_text",
+    "GroqProvider", "LLMOutputError", "LLMRouter", "LLMRouterError",
+    "OpenAICompatibleProvider", "OpenRouterProvider", "ProviderConfigError",
+    "ProviderError", "ProviderSpec", "RuntimeLLMConfig", "StubProvider",
+    "assert_embedding_dims", "build_provider_from_spec", "normalize_text",
 ]

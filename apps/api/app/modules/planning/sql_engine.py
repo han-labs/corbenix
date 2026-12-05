@@ -27,7 +27,7 @@ RANKED_OPEN_TASKS = text(
             OR (t.due_at IS NOT NULL AND t.due_at <= :now + make_interval(hours => {SOON_HOURS})))
             AS is_urgent
     FROM tasks t
-    WHERE t.user_id = :user_id AND t.status = 'open'
+    WHERE t.user_id = :user_id AND t.status IN ('open', 'in_progress')
     ORDER BY t.tier1_pinned_at DESC NULLS LAST,
              is_overdue DESC,
              is_important_soon DESC,
@@ -44,7 +44,7 @@ OVERLOAD_DAYS = text(
            count(*) AS task_count,
            array_agg(t.id ORDER BY t.due_at, t.id) AS task_ids
     FROM tasks t
-    WHERE t.user_id = :user_id AND t.status = 'open' AND t.due_at IS NOT NULL
+    WHERE t.user_id = :user_id AND t.status IN ('open', 'in_progress') AND t.due_at IS NOT NULL
     GROUP BY 1
     HAVING count(*) >= :threshold
     ORDER BY 1
@@ -57,7 +57,7 @@ STALE_TASKS = text(
     """
     SELECT t.id, t.title, t.life_area, t.due_at, t.is_important, t.created_at, t.last_touched_at
     FROM tasks t
-    WHERE t.user_id = :user_id AND t.status = 'open'
+    WHERE t.user_id = :user_id AND t.status IN ('open', 'in_progress')
       AND t.last_touched_at < :now - make_interval(days => :days)
     ORDER BY t.last_touched_at ASC, t.id ASC
     """

@@ -1,5 +1,10 @@
 const VN_TIMEZONE = "Asia/Ho_Chi_Minh";
 
+export function isSafeHttpUrl(url: string | null | undefined): url is string {
+  if (!url) return false;
+  return /^https?:\/\/\S+$/i.test(url.trim());
+}
+
 export function formatVnGreeting(now: Date = new Date()): string {
   const hourStr = new Intl.DateTimeFormat("en-US", {
     timeZone: VN_TIMEZONE,
@@ -42,7 +47,7 @@ export function formatRelativeDeadline(
   now: Date = new Date()
 ): { label: string; isOverdue: boolean; isUrgentSoon: boolean } {
   if (!iso) {
-    return { label: "Không đặt hạn", isOverdue: false, isUrgentSoon: false };
+    return { label: "Chưa đặt hạn", isOverdue: false, isUrgentSoon: false };
   }
   const target = new Date(iso);
   if (Number.isNaN(target.getTime())) {
@@ -86,14 +91,6 @@ export function fromDatetimeLocalValue(localStr: string): string | null {
   const trimmed = localStr.trim();
   if (!trimmed) return null;
   const parsed = new Date(trimmed);
-  if (Number.isNaN(parsed.getTime())) return null;
-  return parsed.toISOString();
-}
-
-export function fromDateInputToEndOfDayIso(dateStr: string): string | null {
-  const trimmed = dateStr.trim();
-  if (!trimmed) return null;
-  const parsed = new Date(`${trimmed}T23:59:00`);
   if (Number.isNaN(parsed.getTime())) return null;
   return parsed.toISOString();
 }

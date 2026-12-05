@@ -11,6 +11,7 @@ from app import core_routers, scheduler
 from app.channels.telegram_bot import CorbenixTelegramBot
 from app.config import Settings, get_settings
 from app.core.db import AsyncSessionLocal
+from app.modules.agent_config.router import router as agent_config_router
 from app.modules.approvals.models import PendingApproval
 from app.modules.approvals.router import router as approvals_router
 from app.modules.approvals.service import (
@@ -64,9 +65,10 @@ async def _run_daily_audio_purge() -> None:
 
 
 def register(app: FastAPI) -> None:
-    """Register Inbox & Approvals routers and wire Dashboard/Approval hooks."""
+    """Register Inbox, Approvals & AgentConfig routers and wire Dashboard/Approval hooks."""
     app.include_router(inbox_router)
     app.include_router(approvals_router)
+    app.include_router(agent_config_router)
     set_graph_resumer(_resume_approval_graph)
     if hasattr(core_routers, "set_pending_approvals_provider"):
         core_routers.set_pending_approvals_provider(provide_pending_approvals_for_dashboard)

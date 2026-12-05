@@ -39,36 +39,54 @@ export function AuthGate({
 
   return (
     <div className="min-h-screen flex flex-col justify-between bg-vellum text-iron-ink px-4 py-10">
-      <main className="max-w-lg w-full mx-auto my-auto ivory-card overflow-hidden shadow-manuscript">
-        <div className="h-1.5 bg-castle-slate border-b border-antique-gold/60" />
-        <div className="p-7 sm:p-9">
-          <div className="flex items-center gap-4 mb-5">
+      <main className="max-w-lg w-full mx-auto my-auto codex-card overflow-hidden">
+        <div className="relative h-28 border-b border-aged-stone bg-vellum overflow-hidden">
+          <img
+            src="/corbenic-banner.jpg"
+            alt="Minh họa màu nước lâu đài Corbenic bên hồ"
+            className="absolute inset-0 w-full h-full object-cover object-right pointer-events-none"
+          />
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                "linear-gradient(90deg, rgba(250,246,236,0.96) 0%, rgba(250,246,236,0.8) 42%, rgba(250,246,236,0.12) 100%)",
+            }}
+            aria-hidden="true"
+          />
+          <div className="relative h-full px-7 flex items-center gap-3.5">
             <img
               src="/logo-corbenix-official.jpg"
               alt="Biểu tượng lâu đài Corbenix"
-              className="w-16 h-16 rounded-xl border-2 border-antique-gold/70 object-cover bg-castle-slate shrink-0"
+              className="w-12 h-12 rounded-xl border-[1.5px] border-aged-stone object-cover bg-forest-moss shrink-0 shadow-codex"
             />
             <div>
-              <h1 className="font-serif text-[28px] leading-tight font-semibold text-iron-ink tracking-tight">
+              <h1 className="font-serif text-[24px] leading-tight font-semibold text-iron-ink tracking-tight">
                 Corbenix
               </h1>
-              <p className="mt-1 text-sm text-muted-stone">
-                Trợ lý cá nhân trung thực — gom gọn đầu việc, chọn 3 việc quan trọng nhất hôm nay.
+              <p className="text-[13px] text-muted-stone">
+                Trợ lý cá nhân trung thực · Bảng việc &amp; Điều phối AI
               </p>
             </div>
           </div>
+        </div>
 
-          <div className="mb-6 flex items-center justify-between gap-3 rounded-lg bg-parchment/75 border border-aged-stone px-4 py-2.5 text-sm">
+        <div className="p-7 space-y-5">
+          <p className="text-sm text-muted-stone leading-relaxed">
+            Gom gọn mọi ý tưởng đang rối vào bảng việc trực quan, giữ nhịp mỗi ngày và kiểm soát hoàn toàn mọi thao tác của trợ lý AI.
+          </p>
+
+          <div className="flex items-center justify-between gap-3 rounded-xl bg-vellum/75 border border-aged-stone px-4 py-2.5 text-sm">
             <span className="font-medium text-muted-stone">Trạng thái hệ thống</span>
             {healthLoading ? (
               <span className="text-muted-stone">Đang kiểm tra...</span>
             ) : apiHealthy ? (
-              <span className="inline-flex items-center gap-1.5 font-medium text-verdigris">
+              <span className="inline-flex items-center gap-1.5 font-medium text-olive-ink">
                 <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>Sẵn sàng hoạt động</span>
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5 font-medium text-wax-crimson">
+              <span className="inline-flex items-center gap-1.5 font-medium text-crimson-ink">
                 <WifiOff className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>Chưa kết nối được máy chủ</span>
               </span>
@@ -98,13 +116,13 @@ export function AuthGate({
                   }}
                   placeholder="Nhập mã truy cập..."
                   autoComplete="current-password"
-                  className="w-full rounded-lg border border-aged-stone bg-ivory pl-10 pr-11 py-2.5 text-base font-mono text-iron-ink placeholder:font-sans placeholder:text-muted-stone/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-castle-slate"
+                  className="w-full rounded-xl border-[1.5px] border-aged-stone bg-white/85 pl-10 pr-11 py-2.5 text-sm text-iron-ink placeholder:text-muted-stone/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
                 />
                 <button
                   type="button"
                   onClick={() => setShowToken((prev) => !prev)}
                   aria-label={showToken ? "Ẩn mã truy cập" : "Hiện mã truy cập"}
-                  className="absolute right-2.5 p-1.5 rounded text-muted-stone hover:text-iron-ink cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-castle-slate"
+                  className="absolute right-2.5 p-1.5 rounded-lg text-muted-stone hover:text-iron-ink cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
                 >
                   {showToken ? (
                     <EyeOff className="w-4 h-4" aria-hidden="true" />
@@ -113,7 +131,7 @@ export function AuthGate({
                   )}
                 </button>
               </div>
-              <p className="mt-2 text-sm text-muted-stone">
+              <p className="mt-2 text-[13px] text-muted-stone">
                 Chỉ lưu tạm trên trình duyệt của bạn để mở dữ liệu cục bộ.
               </p>
             </div>
@@ -121,7 +139,7 @@ export function AuthGate({
             {combinedError && (
               <div
                 role="alert"
-                className="flex items-start gap-2.5 rounded-lg border border-wax-crimson/35 bg-crimson-tint px-3.5 py-2.5 text-sm text-wax-crimson"
+                className="flex items-start gap-2.5 rounded-xl border border-wax-crimson/45 bg-crimson-tint px-3.5 py-2.5 text-sm text-crimson-ink"
               >
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>{combinedError}</span>
@@ -131,7 +149,7 @@ export function AuthGate({
             <button
               type="submit"
               disabled={isSubmitting}
-              className="w-full rounded-lg bg-castle-slate hover:bg-castle-deep disabled:opacity-60 text-sidebar-ink border border-antique-gold/50 font-medium text-base py-2.5 px-4 transition-colors cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-castle-slate"
+              className="w-full rounded-xl bg-forest-moss hover:bg-forest-deep disabled:opacity-60 text-sidebar-ink font-medium text-sm py-2.5 px-4 transition-colors cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-forest-moss"
             >
               {isSubmitting ? "Đang xác thực..." : "Mở bàn làm việc"}
             </button>
@@ -139,7 +157,7 @@ export function AuthGate({
         </div>
       </main>
 
-      <footer className="text-center text-sm text-muted-stone mt-8">
+      <footer className="text-center text-[13px] text-muted-stone mt-8">
         Corbenix · by Huynh Gia Han
       </footer>
     </div>

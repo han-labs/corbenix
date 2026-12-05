@@ -79,11 +79,11 @@ export function RawProvenanceDrawer({ rawId, onClose }: RawProvenanceDrawerProps
       aria-modal="true"
       aria-labelledby="raw-drawer-heading"
     >
-      <div className="bg-ivory border-l border-aged-stone w-full max-w-lg h-full flex flex-col shadow-xl">
-        <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-aged-stone bg-parchment/70">
+      <div className="bg-ivory border-l-[1.5px] border-aged-stone w-full max-w-lg h-full flex flex-col shadow-xl">
+        <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-aged-stone bg-parchment/60">
           <div className="flex items-center gap-2.5">
-            <FileText className="w-5 h-5 text-castle-slate" aria-hidden="true" />
-            <h2 id="raw-drawer-heading" className="font-serif text-xl font-semibold text-iron-ink">
+            <FileText className="w-5 h-5 text-forest-ink" aria-hidden="true" />
+            <h2 id="raw-drawer-heading" className="font-serif text-[20px] font-semibold text-iron-ink">
               Xem tin nhắn gốc
             </h2>
           </div>
@@ -91,7 +91,7 @@ export function RawProvenanceDrawer({ rawId, onClose }: RawProvenanceDrawerProps
             type="button"
             onClick={onClose}
             aria-label="Đóng khung tin nhắn gốc"
-            className="p-1.5 rounded-md text-muted-stone hover:text-iron-ink hover:bg-aged-stone/40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-castle-slate"
+            className="p-1.5 rounded-lg text-muted-stone hover:text-iron-ink hover:bg-aged-stone/40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -108,7 +108,7 @@ export function RawProvenanceDrawer({ rawId, onClose }: RawProvenanceDrawerProps
           {isError && (
             <div
               role="alert"
-              className="flex items-start gap-2.5 rounded-lg border border-wax-crimson/35 bg-crimson-tint px-4 py-3 text-sm text-wax-crimson"
+              className="flex items-start gap-2.5 rounded-xl border border-wax-crimson/45 bg-crimson-tint px-4 py-3 text-sm text-crimson-ink"
             >
               <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
               <span>
@@ -119,36 +119,32 @@ export function RawProvenanceDrawer({ rawId, onClose }: RawProvenanceDrawerProps
 
           {data && (
             <>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl bg-parchment/70 border border-aged-stone p-4 text-sm">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl bg-vellum/70 border border-aged-stone p-4 text-sm">
                 <div>
-                  <p className="text-muted-stone">Kênh tiếp nhận</p>
+                  <p className="text-[13px] text-muted-stone">Kênh tiếp nhận</p>
                   <p className="font-medium text-iron-ink">
                     {formatSourceChannel(data.source_channel)}
                   </p>
                 </div>
                 <div>
-                  <p className="text-muted-stone">Thời gian nhận</p>
-                  <p className="font-mono text-iron-ink tabular-nums">
-                    {formatVnDateTime(data.created_at)}
-                  </p>
+                  <p className="text-[13px] text-muted-stone">Thời gian nhận</p>
+                  <p className="text-iron-ink tabular-nums">{formatVnDateTime(data.created_at)}</p>
                 </div>
                 <div>
-                  <p className="text-muted-stone">Trạng thái xử lý</p>
+                  <p className="text-[13px] text-muted-stone">Trạng thái xử lý</p>
                   <p className="font-medium text-iron-ink">
                     {PROCESSING_STATUS_LABELS[data.processing_status] ?? data.processing_status}
                   </p>
                 </div>
                 <div>
-                  <p className="text-muted-stone">Mã bản ghi</p>
-                  <p className="font-mono text-muted-stone truncate">{data.id}</p>
+                  <p className="text-[13px] text-muted-stone">Mã bản ghi</p>
+                  <p className="text-muted-stone tabular-nums truncate">{data.id}</p>
                 </div>
               </div>
 
               <div className="space-y-2">
-                <h3 className="text-sm font-semibold text-iron-ink">
-                  Nội dung gốc nguyên bản
-                </h3>
-                <pre className="whitespace-pre-wrap break-words rounded-lg border border-aged-stone bg-vellum/70 p-4 text-sm font-sans text-iron-ink leading-relaxed">
+                <h3 className="text-sm font-semibold text-iron-ink">Nội dung gốc nguyên bản</h3>
+                <pre className="whitespace-pre-wrap break-words rounded-xl border border-aged-stone bg-white/80 p-4 text-sm font-sans text-iron-ink leading-relaxed">
                   {data.raw_text || "(Không có nội dung văn bản)"}
                 </pre>
               </div>
@@ -156,18 +152,17 @@ export function RawProvenanceDrawer({ rawId, onClose }: RawProvenanceDrawerProps
               {data.transcript_text && (
                 <div className="space-y-2">
                   <div className="flex items-center gap-2">
-                    <Mic className="w-4 h-4 text-heraldic-teal" aria-hidden="true" />
-                    <h3 className="text-sm font-semibold text-heraldic-teal">
+                    <Mic className="w-4 h-4 text-slate-ink" aria-hidden="true" />
+                    <h3 className="text-sm font-semibold text-slate-ink">
                       Bản chép lời thoại (lưu lâu dài)
                     </h3>
                   </div>
-                  <pre className="whitespace-pre-wrap break-words rounded-lg border border-aged-stone bg-parchment/60 p-4 text-sm font-sans text-iron-ink leading-relaxed">
+                  <pre className="whitespace-pre-wrap break-words rounded-xl border border-aged-stone bg-vellum/60 p-4 text-sm font-sans text-iron-ink leading-relaxed">
                     {data.transcript_text}
                   </pre>
                   {data.media_purged_at && (
-                    <p className="text-sm text-muted-stone">
-                      Tệp âm thanh gốc đã tự động dọn sau 7 ngày lưu giữ vào{" "}
-                      <span className="font-mono">{formatVnDateTime(data.media_purged_at)}</span>.
+                    <p className="text-[13px] text-muted-stone tabular-nums">
+                      Tệp âm thanh gốc đã tự động dọn sau 7 ngày vào {formatVnDateTime(data.media_purged_at)}.
                     </p>
                   )}
                 </div>
@@ -176,20 +171,18 @@ export function RawProvenanceDrawer({ rawId, onClose }: RawProvenanceDrawerProps
               {data.has_media && data.media_kind === "image" && (
                 <div className="space-y-2.5">
                   <div className="flex items-center gap-2">
-                    <ImageIcon className="w-4 h-4 text-castle-slate" aria-hidden="true" />
-                    <h3 className="text-sm font-semibold text-castle-slate">
-                      Ảnh chụp đính kèm
-                    </h3>
+                    <ImageIcon className="w-4 h-4 text-forest-ink" aria-hidden="true" />
+                    <h3 className="text-sm font-semibold text-forest-ink">Ảnh chụp đính kèm</h3>
                   </div>
 
                   {mediaLoading && (
-                    <div className="h-44 rounded-lg bg-parchment animate-pulse border border-aged-stone" />
+                    <div className="h-44 rounded-xl bg-parchment animate-pulse border border-aged-stone" />
                   )}
 
                   {mediaError && (
                     <div
                       role="alert"
-                      className="rounded-lg border border-wax-crimson/35 bg-crimson-tint px-3.5 py-2.5 text-sm text-wax-crimson"
+                      className="rounded-xl border border-wax-crimson/45 bg-crimson-tint px-3.5 py-2.5 text-sm text-crimson-ink"
                     >
                       {mediaError}
                     </div>
@@ -199,7 +192,7 @@ export function RawProvenanceDrawer({ rawId, onClose }: RawProvenanceDrawerProps
                     <img
                       src={mediaObjectUrl}
                       alt={`Ảnh đính kèm của bản ghi ${data.id}`}
-                      className="w-full rounded-lg border border-aged-stone bg-vellum object-contain max-h-96"
+                      className="w-full rounded-xl border border-aged-stone bg-vellum object-contain max-h-96"
                     />
                   )}
                 </div>

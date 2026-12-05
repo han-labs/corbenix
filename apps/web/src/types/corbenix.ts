@@ -1,5 +1,6 @@
 export type LifeArea = "work" | "study" | "personal_project" | "life";
-export type TaskStatus = "open" | "done" | "archived";
+export type TaskStatus = "open" | "in_progress" | "done" | "archived";
+export type ActiveBoardStatus = "open" | "in_progress" | "done";
 export type SourceChannel =
   | "telegram_text"
   | "telegram_voice"
@@ -7,7 +8,7 @@ export type SourceChannel =
   | "telegram_forward"
   | "web";
 
-export type AppView = "today" | "all_tasks" | "approvals" | "agents" | "stats";
+export type AppView = "board" | "agent_config" | "monitor" | "digest";
 
 export const LIFE_AREAS: readonly LifeArea[] = [
   "work",
@@ -40,6 +41,14 @@ export interface ContextItemSummary {
   life_area: LifeArea;
   score?: number | null;
   created_at?: string;
+}
+
+export interface ContextItemCreateInput {
+  title: string;
+  content?: string;
+  source_url?: string | null;
+  life_area?: LifeArea;
+  task_id?: string | null;
 }
 
 export interface TaskSummary {
@@ -116,18 +125,11 @@ export interface DashboardResponse {
   pending_approvals: PendingApproval[];
 }
 
-export interface ContextItemCreateInput {
-  title: string;
-  content?: string;
-  source_url?: string | null;
-  life_area?: LifeArea;
-  task_id?: string | null;
-}
-
 export interface TaskCreateInput {
   title: string;
   description?: string | null;
   life_area: LifeArea;
+  status?: ActiveBoardStatus;
   due_at?: string | null;
   is_important?: boolean;
   tier1_pinned?: boolean;
@@ -157,6 +159,7 @@ export interface InboxCaptureResponse {
   summary_message: string;
   tasks_created?: number;
   context_items_created?: number;
+  pending_approval_ids?: string[];
 }
 
 export interface InboxRawRecord {
@@ -219,8 +222,116 @@ export interface AgentTraceItem {
   prompt_hash: string | null;
   status: string;
   latency_ms: number;
+  tokens_in?: number | null;
+  tokens_out?: number | null;
   estimated_cost_usd?: number | null;
   provider?: string | null;
   model?: string | null;
   created_at: string;
+}
+
+export type PrimaryProviderType =
+  | "gemini"
+  | "groq"
+  | "openrouter"
+  | "openai_compatible"
+  | "stub";
+export type SttProviderType = "groq" | "stub";
+export type EmbeddingProviderType = "gemini" | "stub";
+export type ResponseStyle = "concise" | "balanced" | "detailed";
+export type AgentLanguage = "vi" | "en";
+
+export interface BackupProviderConfig {
+  id: string;
+  provider: PrimaryProviderType;
+  model: string;
+  base_url: string | null;
+  api_key_masked: string | null;
+  has_api_key: boolean;
+  enabled: boolean;
+  priority: number;
+}
+
+export interface BackupProviderUpdateInput {
+  id?: string;
+  provider: PrimaryProviderType;
+  model: string;
+  base_url?: string | null;
+  api_key?: string | null;
+  enabled: boolean;
+  priority: number;
+}
+
+export interface AgentConfigResponse {
+  primary_provider: PrimaryProviderType;
+  primary_model: string;
+  primary_base_url: string | null;
+  primary_api_key_masked: string | null;
+  has_primary_api_key: boolean;
+  backup_providers: BackupProviderConfig[];
+  stt_provider: SttProviderType;
+  stt_model: string;
+  stt_api_key_masked: string | null;
+  has_stt_api_key: boolean;
+  embedding_provider: EmbeddingProviderType;
+  embedding_model: string;
+  temperature: number;
+  timeout_seconds: number;
+  max_retries: number;
+  response_style: ResponseStyle;
+  language: AgentLanguage;
+  require_hitl_for_mutations: boolean;
+  auto_extract_brain_dump: boolean;
+  auto_generate_first_step: boolean;
+  overload_threshold: number;
+  stale_days_threshold: number;
+  morning_briefing_time: string;
+  evening_wrapup_time: string;
+  monthly_budget_usd: number;
+  custom_instructions: string;
+  updated_at: string;
+}
+
+export interface AgentConfigUpdateInput {
+  primary_provider: PrimaryProviderType;
+  primary_model: string;
+  primary_base_url?: string | null;
+  primary_api_key?: string | null;
+  backup_providers: BackupProviderUpdateInput[];
+  stt_provider: SttProviderType;
+  stt_model: string;
+  stt_api_key?: string | null;
+  embedding_provider: EmbeddingProviderType;
+  embedding_model: string;
+  temperature: number;
+  timeout_seconds: number;
+  max_retries: number;
+  response_style: ResponseStyle;
+  language: AgentLanguage;
+  require_hitl_for_mutations: boolean;
+  auto_extract_brain_dump: boolean;
+  auto_generate_first_step: boolean;
+  overload_threshold: number;
+  stale_days_threshold: number;
+  morning_briefing_time: string;
+  evening_wrapup_time: string;
+  monthly_budget_usd: number;
+  custom_instructions: string;
+}
+
+export interface AgentTestConnectionInput {
+  provider: PrimaryProviderType;
+  model: string;
+  base_url?: string | null;
+  api_key?: string | null;
+  backup_id?: string | null;
+  slot?: "primary" | "stt" | "backup";
+}
+
+export interface AgentTestConnectionResponse {
+  ok: boolean;
+  provider: string;
+  model: string;
+  latency_ms: number;
+  message: string;
 }

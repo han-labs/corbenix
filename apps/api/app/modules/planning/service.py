@@ -97,8 +97,14 @@ class PlanningService:
             raise ValueError("now_utc must be timezone-aware.")
         return now
 
-    async def get_two_tier_workspace(self, now_utc: datetime | None = None) -> Workspace:
-        """Tier 1 = top 3 by strict deterministic rank; Tier 2 = 100% of the remaining open tasks.
+    async def get_two_tier_workspace(
+        self,
+        now_utc: datetime | None = None,
+        *,
+        overload_threshold: int = OVERLOAD_THRESHOLD,
+        stale_days: int = STALE_DAYS,
+    ) -> Workspace:
+        """Tier 1 = top 3 by strict deterministic rank; Tier 2 = 100% of the remaining active tasks.
 
         `tier1_overflow_count` is the number of urgent/important/pinned tasks that did not
         fit in Tier 1 (rendered as "+N more"). Done/archived tasks are excluded.
@@ -119,8 +125,8 @@ class PlanningService:
             tier1=tier1,
             tier1_overflow_count=sum(1 for t in rest if t.is_urgent),
             tier2={a: TierTwoGroup(len(items), items) for a, items in grouped.items()},
-            overload_days=await self.overload_days(now),
-            stale_tasks=await self.stale_tasks(now),
+            overload_days=await self.overload_days(now, threshold=overload_threshold),
+            stale_tasks=await self.stale_tasks(now, days=stale_days),
             open_total=len(tasks),
             completed_today=completed,
         )

@@ -6,6 +6,8 @@ import uuid
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.modules.memory.schemas import validate_http_url
+
 SourceChannelLiteral = Literal[
     "telegram_text",
     "telegram_voice",
@@ -94,6 +96,11 @@ class ExtractedContextItem(BaseModel):
     def _clean_title(cls, value: str) -> str:
         cleaned = " ".join(value.split())
         return cleaned[:500] if cleaned else "Tài liệu tham khảo"
+
+    @field_validator("source_url")
+    @classmethod
+    def _validate_source_url(cls, value: str | None) -> str | None:
+        return validate_http_url(value)
 
 
 class ExtractedMutation(BaseModel):

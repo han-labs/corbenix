@@ -1,4 +1,8 @@
 import type {
+  AgentConfigResponse,
+  AgentConfigUpdateInput,
+  AgentTestConnectionInput,
+  AgentTestConnectionResponse,
   AgentTraceItem,
   ApprovalResolveInput,
   ContextItemCreateInput,
@@ -232,4 +236,18 @@ export const corbenixApi = {
     apiRequest<AgentTraceItem[]>(
       `/api/v1/telemetry/traces?limit=${encodeURIComponent(String(limit))}`
     ),
+
+  getAgentConfig: () => apiRequest<AgentConfigResponse>("/api/v1/agent-config"),
+
+  updateAgentConfig: (payload: AgentConfigUpdateInput) =>
+    apiRequest<AgentConfigResponse>("/api/v1/agent-config", {
+      method: "PUT",
+      body: payload,
+    }),
+
+  testAgentConnection: (payload: AgentTestConnectionInput) =>
+    apiRequest<AgentTestConnectionResponse>("/api/v1/agent-config/test-connection", {
+      method: "POST",
+      body: payload,
+    }),
 };

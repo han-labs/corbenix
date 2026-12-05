@@ -1,10 +1,10 @@
 import { LIFE_AREA_LABELS, type LifeArea } from "../types/corbenix";
 
 const AREA_STYLES: Record<LifeArea, string> = {
-  work: "border-heraldic-teal/35 bg-heraldic-teal/10 text-heraldic-teal",
-  study: "border-antique-gold/50 bg-gold-tint text-gold-ink",
-  personal_project: "border-castle-slate/30 bg-parchment text-castle-slate",
-  life: "border-verdigris/35 bg-verdigris-tint text-verdigris",
+  work: "border-olive/55 bg-olive-tint text-olive-ink",
+  study: "border-plum/55 bg-plum-tint text-plum-ink",
+  personal_project: "border-ochre/55 bg-ochre-tint text-ochre-ink",
+  life: "border-slate-blue/55 bg-slate-tint text-slate-ink",
 };
 
 interface AreaBadgeProps {
@@ -14,7 +14,7 @@ interface AreaBadgeProps {
 export function AreaBadge({ area }: AreaBadgeProps) {
   return (
     <span
-      className={`inline-flex items-center rounded-md border px-2.5 py-0.5 text-sm font-medium ${AREA_STYLES[area]}`}
+      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[13px] font-medium leading-tight ${AREA_STYLES[area]}`}
     >
       {LIFE_AREA_LABELS[area]}
     </span>

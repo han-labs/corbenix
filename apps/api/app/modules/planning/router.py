@@ -15,6 +15,7 @@ from app.config import Settings, get_settings
 from app.core.db import get_db
 from app.core.llm_router import LLMRouter
 from app.core.security import require_bearer_auth
+from app.modules.agent_config.service import AgentConfigService
 from app.modules.memory.schemas import ContextItemSchema
 from app.modules.memory.service import MemoryService
 from app.modules.planning.models import Task
@@ -110,7 +111,10 @@ async def _assemble_context_pack(
         return []
     try:
         telemetry = TelemetryService(session, user_id=user_id)
-        llm_router = LLMRouter.from_settings(settings, recorder=telemetry)
+        runtime_cfg = await AgentConfigService(
+            session, settings=settings, user_id=user_id
+        ).build_runtime_llm_config()
+        llm_router = LLMRouter.from_runtime_config(runtime_cfg, recorder=telemetry)
         memory_svc = MemoryService(session, llm_router, user_id=user_id)
         hits = await memory_svc.hybrid_search(query, top_k=3, recorder=telemetry)
         return [
@@ -145,8 +149,15 @@ async def get_dashboard(
     user_id = settings.corbenix_default_user_id
     now = datetime.now(UTC)
 
+    thresholds = await AgentConfigService(
+        session, settings=settings, user_id=user_id
+    ).get_thresholds()
     planning_svc = PlanningService(session, user_id=user_id, timezone=settings.timezone)
-    ws = await planning_svc.get_two_tier_workspace(now)
+    ws = await planning_svc.get_two_tier_workspace(
+        now,
+        overload_threshold=thresholds.overload_threshold,
+        stale_days=thresholds.stale_days_threshold,
+    )
 
     # Hydrate complete ORM rows in one batch so ADV-T002-01 & status/completed_at/updated_at match TaskSummary.
     all_ids: set[uuid.UUID] = {t.id for t in ws.tier1} | {t.id for t in ws.stale_tasks}
@@ -229,13 +240,14 @@ async def create_task(
         title=payload.title,
         description=payload.description,
         life_area=payload.life_area,
-        status="open",
+        status=payload.status,
         due_at=due_at,
         is_important=payload.is_important,
-        tier1_pinned_at=now if payload.tier1_pinned else None,
+        tier1_pinned_at=now if (payload.tier1_pinned and payload.status != "done") else None,
         inbox_unreviewed=False,
         first_step=payload.first_step,
         last_touched_at=now,
+        completed_at=now if payload.status == "done" else None,
     )
     session.add(task)
     await session.commit()
@@ -324,7 +336,8 @@ async def update_task(
         task.status = payload.status
         if payload.status == "done":
             task.completed_at = task.completed_at or now
-        elif payload.status == "open":
+            task.tier1_pinned_at = None
+        elif payload.status in ("open", "in_progress"):
             task.completed_at = None
 
     task.last_touched_at = now

@@ -32,7 +32,7 @@ class Task(TimestampUserMixin, Base):
             name="ck_tasks_life_area",
         ),
         CheckConstraint(
-            "status IN ('open', 'done', 'archived')",
+            "status IN ('open', 'in_progress', 'done', 'archived')",
             name="ck_tasks_status",
         ),
         Index("ix_tasks_raw_inbox_id", "raw_inbox_id"),

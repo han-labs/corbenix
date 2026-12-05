@@ -2,11 +2,10 @@ import { useState } from "react";
 import {
   BarChart3,
   Bot,
-  CalendarCheck2,
-  ListTodo,
+  Kanban,
   LogOut,
   Menu,
-  ShieldCheck,
+  Newspaper,
   X,
 } from "lucide-react";
 import type { AppView } from "../types/corbenix";
@@ -14,7 +13,6 @@ import type { AppView } from "../types/corbenix";
 interface SidebarProps {
   activeView: AppView;
   pendingApprovalsCount: number;
-  activeAgentSessionsCount: number;
   onSelectView: (view: AppView) => void;
   onLockSession: () => void;
 }
@@ -22,21 +20,19 @@ interface SidebarProps {
 interface NavItemConfig {
   id: AppView;
   label: string;
-  icon: typeof CalendarCheck2;
+  icon: typeof Kanban;
 }
 
 const NAV_ITEMS: readonly NavItemConfig[] = [
-  { id: "today", label: "Hôm nay", icon: CalendarCheck2 },
-  { id: "all_tasks", label: "Tất cả việc", icon: ListTodo },
-  { id: "approvals", label: "Chờ duyệt", icon: ShieldCheck },
-  { id: "agents", label: "Trạm tác tử", icon: Bot },
-  { id: "stats", label: "Thống kê", icon: BarChart3 },
+  { id: "board", label: "Bảng việc", icon: Kanban },
+  { id: "agent_config", label: "Trợ lý AI", icon: Bot },
+  { id: "monitor", label: "Giám sát", icon: BarChart3 },
+  { id: "digest", label: "Bảng tin", icon: Newspaper },
 ] as const;
 
 export function Sidebar({
   activeView,
   pendingApprovalsCount,
-  activeAgentSessionsCount,
   onSelectView,
   onLockSession,
 }: SidebarProps) {
@@ -48,26 +44,30 @@ export function Sidebar({
   };
 
   const navBody = (
-    <div className="flex flex-col h-full bg-castle-slate text-sidebar-ink border-r border-antique-gold/30">
-      <div className="px-5 py-6 border-b border-white/10">
-        <div className="flex items-center gap-3">
-          <img
-            src="/logo-corbenix-official.jpg"
-            alt="Biểu tượng lâu đài Corbenix"
-            className="w-11 h-11 rounded-lg border border-antique-gold/70 object-cover bg-castle-deep shrink-0"
-          />
+    <div className="flex flex-col h-full bg-forest-moss text-sidebar-ink border-r border-aged-stone/40">
+      {/* Top Corbenic Castle Crest Plaque */}
+      <div className="px-4 pt-5 pb-4">
+        <div className="rounded-[14px] border-[1.5px] border-aged-stone bg-ivory px-3 py-2.5 flex items-center gap-2.5 shadow-codex">
+          <div className="w-9 h-9 rounded-lg bg-forest-moss p-1 flex items-center justify-center shrink-0 border border-aged-stone/60">
+            <img
+              src="/corbenix-castle-mark.png"
+              alt="Huy hiệu lâu đài Corbenix"
+              className="w-full h-full object-contain"
+            />
+          </div>
           <div className="min-w-0">
-            <div className="font-serif text-xl font-semibold tracking-tight text-sidebar-ink">
+            <div className="font-serif text-[20px] leading-none font-semibold text-forest-ink tracking-tight">
               Corbenix
             </div>
-            <div className="text-sm text-sidebar-muted truncate">
-              Bàn làm việc cá nhân
+            <div className="mt-1 text-[13px] leading-tight text-muted-stone">
+              Trợ lý cá nhân
             </div>
           </div>
         </div>
       </div>
 
-      <nav aria-label="Điều hướng chính" className="flex-1 py-4 px-3 space-y-1.5">
+      {/* Exact 4 Navigation Tabs */}
+      <nav aria-label="Điều hướng chính" className="flex-1 px-3 py-2 space-y-1.5 overflow-y-auto">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const isActive = activeView === item.id;
@@ -77,31 +77,28 @@ export function Sidebar({
               type="button"
               onClick={() => handleNavigate(item.id)}
               aria-current={isActive ? "page" : undefined}
-              className={`w-full flex items-center justify-between gap-2.5 rounded-r-lg rounded-l-sm px-3.5 py-2.5 text-[15px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-gold ${
+              className={`w-full flex items-center justify-between gap-2.5 rounded-xl px-3.5 py-2.5 text-sm transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ivory ${
                 isActive
-                  ? "bg-castle-deep text-sidebar-gold border-l-4 border-antique-gold font-semibold"
-                  : "text-sidebar-ink hover:bg-castle-deep/65 border-l-4 border-transparent font-medium"
+                  ? "bg-ivory text-forest-ink font-semibold border border-aged-stone shadow-codex"
+                  : "text-sidebar-ink hover:bg-forest-deep/75 font-medium border border-transparent"
               }`}
             >
               <span className="inline-flex items-center gap-3">
                 <Icon
                   className={`w-[18px] h-[18px] shrink-0 ${
-                    isActive ? "text-sidebar-gold" : "text-sidebar-muted"
+                    isActive ? "text-forest-ink" : "text-sidebar-muted"
                   }`}
                   aria-hidden="true"
                 />
                 <span>{item.label}</span>
               </span>
 
-              {item.id === "approvals" && pendingApprovalsCount > 0 && (
-                <span className="inline-flex items-center justify-center rounded-full border border-antique-gold bg-antique-gold/20 px-2 py-0.5 text-xs font-mono font-semibold text-sidebar-gold tabular-nums">
+              {item.id === "board" && pendingApprovalsCount > 0 && (
+                <span
+                  aria-label={`${pendingApprovalsCount} đề xuất đang chờ duyệt`}
+                  className="inline-flex items-center justify-center rounded-full border border-ochre/65 bg-ochre-tint px-2 py-0.5 text-[13px] font-semibold text-ochre-ink tabular-nums"
+                >
                   {pendingApprovalsCount}
-                </span>
-              )}
-
-              {item.id === "agents" && activeAgentSessionsCount > 0 && (
-                <span className="inline-flex items-center justify-center rounded-full border border-verdigris bg-verdigris/25 px-2 py-0.5 text-xs font-mono font-semibold text-sidebar-ink tabular-nums">
-                  {activeAgentSessionsCount}
                 </span>
               )}
             </button>
@@ -109,17 +106,26 @@ export function Sidebar({
         })}
       </nav>
 
-      <div className="p-4 border-t border-white/10 space-y-3 bg-castle-deep/50">
+      {/* Bottom Corbenic Keep Illustrated Card + Lock + Attribution */}
+      <div className="p-3.5 space-y-3 border-t border-white/15 bg-forest-deep/40">
+        <div className="rounded-[14px] border-[1.5px] border-aged-stone/85 bg-ivory overflow-hidden shadow-codex">
+          <img
+            src="/corbenic-keep-vignette.jpg"
+            alt="Tháp đá Corbenic Keep cùng đèn lồng và cuộn giấy da"
+            className="w-full h-32 object-cover object-center block"
+          />
+        </div>
+
         <button
           type="button"
           onClick={onLockSession}
-          className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-white/15 bg-castle-slate hover:bg-castle-deep px-3 py-2 text-sm font-medium text-sidebar-ink transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-gold"
+          className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-white/20 bg-forest-deep/80 hover:bg-forest-deep px-3 py-2 text-sm font-medium text-sidebar-ink transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ivory"
         >
           <LogOut className="w-4 h-4 text-sidebar-muted" aria-hidden="true" />
           <span>Khóa phiên</span>
         </button>
 
-        <p className="text-center text-sm text-sidebar-muted">
+        <p className="text-center text-[13px] text-sidebar-muted">
           Corbenix · by Huynh Gia Han
         </p>
       </div>
@@ -128,14 +134,16 @@ export function Sidebar({
 
   return (
     <>
-      {/* Mobile / tablet compact top bar */}
-      <div className="lg:hidden sticky top-0 z-30 bg-castle-slate text-sidebar-ink border-b border-antique-gold/30 px-4 py-3 flex items-center justify-between gap-3">
+      {/* Mobile / compact top bar */}
+      <div className="lg:hidden sticky top-0 z-30 bg-forest-moss text-sidebar-ink border-b border-aged-stone/40 px-4 py-3 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
-          <img
-            src="/logo-corbenix-official.jpg"
-            alt="Biểu tượng lâu đài Corbenix"
-            className="w-9 h-9 rounded-lg border border-antique-gold/60 object-cover bg-castle-deep shrink-0"
-          />
+          <div className="w-8 h-8 rounded-lg bg-ivory/95 p-1 flex items-center justify-center shrink-0">
+            <img
+              src="/corbenix-castle-mark.png"
+              alt="Huy hiệu lâu đài Corbenix"
+              className="w-full h-full object-contain"
+            />
+          </div>
           <span className="font-serif text-lg font-semibold truncate">Corbenix</span>
         </div>
         <button
@@ -143,7 +151,7 @@ export function Sidebar({
           onClick={() => setMobileOpen((prev) => !prev)}
           aria-expanded={mobileOpen}
           aria-label={mobileOpen ? "Đóng danh mục" : "Mở danh mục"}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 px-3 py-1.5 text-sm font-medium text-sidebar-ink hover:bg-castle-deep cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-gold"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-white/25 px-3 py-1.5 text-sm font-medium text-sidebar-ink hover:bg-forest-deep cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ivory"
         >
           {mobileOpen ? (
             <X className="w-4 h-4" aria-hidden="true" />
@@ -154,7 +162,7 @@ export function Sidebar({
         </button>
       </div>
 
-      {/* Mobile slide-over */}
+      {/* Mobile drawer */}
       {mobileOpen && (
         <div className="lg:hidden fixed inset-0 z-40 flex">
           <div
@@ -162,14 +170,14 @@ export function Sidebar({
             onClick={() => setMobileOpen(false)}
             aria-hidden="true"
           />
-          <aside className="relative z-10 w-[260px] max-w-[85vw] h-full">
+          <aside className="relative z-10 w-[248px] max-w-[85vw] h-full">
             {navBody}
           </aside>
         </div>
       )}
 
-      {/* Desktop persistent Castle-Slate sidebar (240px) */}
-      <aside className="hidden lg:block w-[240px] shrink-0 sticky top-0 h-screen">
+      {/* Desktop persistent Deep Forest Moss sidebar (236px) */}
+      <aside className="hidden lg:block w-[236px] shrink-0 sticky top-0 h-screen">
         {navBody}
       </aside>
     </>

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.config import get_settings
 from app.core.db import engine as app_engine
 from app.main import app as fastapi_app
+from app.modules.agent_config import models as _agent_config_models  # noqa: F401
 from app.modules.approvals import models as _approvals_models  # noqa: F401
 from app.modules.inbox import models as _inbox_models  # noqa: F401
 from app.modules.memory import models as _memory_models  # noqa: F401

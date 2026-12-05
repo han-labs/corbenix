@@ -2,11 +2,25 @@
 
 from datetime import datetime
 from typing import Literal
+from urllib.parse import urlsplit
 import uuid
 
 from pydantic import BaseModel, Field, field_validator
 
 LifeAreaLiteral = Literal["work", "study", "personal_project", "life"]
+
+
+def validate_http_url(value: str | None) -> str | None:
+    """Enforce WBR-01 safe URL validation: allow http:// or https:// with host only."""
+    if value is None:
+        return None
+    trimmed = value.strip()
+    if not trimmed:
+        return None
+    parsed = urlsplit(trimmed)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+        raise ValueError("URL phải bắt đầu bằng http:// hoặc https:// hợp lệ.")
+    return trimmed
 
 
 class ContextItemCreateRequest(BaseModel):
@@ -26,6 +40,11 @@ class ContextItemCreateRequest(BaseModel):
         if not trimmed:
             raise ValueError("Context item title must not be blank.")
         return trimmed
+
+    @field_validator("source_url")
+    @classmethod
+    def _validate_source_url(cls, v: str | None) -> str | None:
+        return validate_http_url(v)
 
 
 class ContextItemSchema(BaseModel):

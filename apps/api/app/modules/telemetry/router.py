@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import Settings, get_settings
 from app.core.db import get_db
 from app.core.security import require_bearer_auth
+from app.modules.agent_config.service import AgentConfigService
 from app.modules.telemetry.models import AgentTrace, LlmUsageLog
 from app.modules.telemetry.schemas import (
     AgentTraceSchema,
@@ -78,13 +79,17 @@ async def get_telemetry_summary(
         month, settings.timezone
     )
 
+    budget_usd = await AgentConfigService(
+        session, settings=settings, user_id=user_id
+    ).get_monthly_budget()
+
     # Current-month helper ensures TelemetryService usage stays exercised on live requests.
     if month is None:
         _ = await TelemetryService(
             session,
             user_id=user_id,
             timezone=settings.timezone,
-            budget_usd=settings.monthly_budget_usd,
+            budget_usd=budget_usd,
         ).monthly_cost()
 
     trace_rows = (
@@ -154,7 +159,7 @@ async def get_telemetry_summary(
         total_tokens_in=total_tokens_in,
         total_tokens_out=total_tokens_out,
         total_cost_usd=float(total_cost_dec),
-        monthly_budget_usd=float(settings.monthly_budget_usd),
+        monthly_budget_usd=float(budget_usd),
         projected_monthly_cost_usd=float(projected_dec),
         by_provider=by_provider,
     )
@@ -167,47 +172,67 @@ async def list_telemetry_traces(
     session: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> list[AgentTraceSchema]:
-    """Return recent OTel-aligned agent execution trace spans."""
-    service = TelemetryService(session, user_id=settings.corbenix_default_user_id)
+    """Return recent OTel-aligned agent execution trace spans with per-record token metrics."""
+    user_id = settings.corbenix_default_user_id
+    service = TelemetryService(session, user_id=user_id)
     traces = await service.recent_traces(limit=limit, trace_id=trace_id)
 
     trace_ids = list({t.trace_id for t in traces})
-    cost_by_trace: dict[str, Decimal] = {}
+    usage_by_trace: dict[str, tuple[int, int, Decimal]] = {}
+    usage_by_trace_model: dict[tuple[str, str, str], tuple[int, int, Decimal]] = {}
     if trace_ids:
-        usage_agg = (
+        usage_rows = (
             await session.execute(
                 select(
                     LlmUsageLog.trace_id,
+                    LlmUsageLog.provider,
+                    LlmUsageLog.model,
+                    func.coalesce(func.sum(LlmUsageLog.tokens_in), 0).label("tokens_in"),
+                    func.coalesce(func.sum(LlmUsageLog.tokens_out), 0).label("tokens_out"),
                     func.coalesce(func.sum(LlmUsageLog.estimated_cost_usd), 0).label("cost"),
                 )
                 .where(
-                    LlmUsageLog.user_id == settings.corbenix_default_user_id,
+                    LlmUsageLog.user_id == user_id,
                     LlmUsageLog.trace_id.in_(trace_ids),
                 )
-                .group_by(LlmUsageLog.trace_id)
+                .group_by(LlmUsageLog.trace_id, LlmUsageLog.provider, LlmUsageLog.model)
             )
         ).all()
-        cost_by_trace = {tid: Decimal(cost) for tid, cost in usage_agg}
+        for tid, prov, mod, t_in, t_out, cost in usage_rows:
+            in_val, out_val, cost_dec = int(t_in), int(t_out), Decimal(cost)
+            usage_by_trace_model[(tid, prov, mod)] = (in_val, out_val, cost_dec)
+            prev_in, prev_out, prev_cost = usage_by_trace.get(tid, (0, 0, Decimal("0")))
+            usage_by_trace[tid] = (prev_in + in_val, prev_out + out_val, prev_cost + cost_dec)
 
-    return [
-        AgentTraceSchema(
-            id=t.id,
-            trace_id=t.trace_id,
-            span_id=t.span_id,
-            parent_span_id=t.parent_span_id,
-            graph_name=t.graph_name,
-            node_name=t.node_name,
-            prompt_name=t.prompt_name,
-            prompt_version=t.prompt_version,
-            prompt_hash=t.prompt_hash,
-            status=t.status,
-            latency_ms=t.latency_ms,
-            estimated_cost_usd=(
-                float(cost_by_trace[t.trace_id]) if t.trace_id in cost_by_trace else None
-            ),
-            provider=(t.trace_metadata or {}).get("provider"),
-            model=(t.trace_metadata or {}).get("model"),
-            created_at=t.created_at,
+    out_items: list[AgentTraceSchema] = []
+    for t in traces:
+        meta = t.trace_metadata or {}
+        prov = meta.get("provider")
+        mod = meta.get("model")
+        matched = (
+            usage_by_trace_model.get((t.trace_id, str(prov), str(mod)))
+            if prov and mod
+            else None
+        ) or usage_by_trace.get(t.trace_id)
+        out_items.append(
+            AgentTraceSchema(
+                id=t.id,
+                trace_id=t.trace_id,
+                span_id=t.span_id,
+                parent_span_id=t.parent_span_id,
+                graph_name=t.graph_name,
+                node_name=t.node_name,
+                prompt_name=t.prompt_name,
+                prompt_version=t.prompt_version,
+                prompt_hash=t.prompt_hash,
+                status=t.status,
+                latency_ms=t.latency_ms,
+                tokens_in=matched[0] if matched is not None else None,
+                tokens_out=matched[1] if matched is not None else None,
+                estimated_cost_usd=float(matched[2]) if matched is not None else None,
+                provider=prov,
+                model=mod,
+                created_at=t.created_at,
+            )
         )
-        for t in traces
-    ]
+    return out_items

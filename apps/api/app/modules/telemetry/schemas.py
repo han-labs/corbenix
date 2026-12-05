@@ -47,6 +47,8 @@ class AgentTraceSchema(BaseModel):
     prompt_hash: str | None = None
     status: str
     latency_ms: int
+    tokens_in: int | None = None
+    tokens_out: int | None = None
     estimated_cost_usd: float | None = None
     provider: str | None = None
     model: str | None = None

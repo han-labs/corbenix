@@ -10,7 +10,8 @@ from app.modules.memory.schemas import ContextItemSchema
 from app.modules.watchdog.schemas import WatchdogStateSchema
 
 LifeAreaLiteral = Literal["work", "study", "personal_project", "life"]
-TaskStatusLiteral = Literal["open", "done", "archived"]
+TaskStatusLiteral = Literal["open", "in_progress", "done", "archived"]
+TaskCreateStatusLiteral = Literal["open", "in_progress", "done"]
 
 
 class TaskSummarySchema(BaseModel):
@@ -45,6 +46,7 @@ class TaskCreateRequest(BaseModel):
     title: str = Field(min_length=1, max_length=500)
     description: str | None = None
     life_area: LifeAreaLiteral = "work"
+    status: TaskCreateStatusLiteral = "open"
     due_at: datetime | None = None
     is_important: bool = False
     tier1_pinned: bool = False

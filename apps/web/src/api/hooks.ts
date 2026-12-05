@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { corbenixApi } from "./client";
 import type {
+  AgentConfigUpdateInput,
+  AgentTestConnectionInput,
   ApprovalResolveInput,
   ContextItemCreateInput,
   InboxCaptureInput,
@@ -16,12 +18,14 @@ export const queryKeys = {
   tasks: ["tasks"] as const,
   tasksFiltered: (status?: TaskStatus, lifeArea?: LifeArea) =>
     ["tasks", status ?? "all", lifeArea ?? "all"] as const,
+  taskDetail: (taskId: string) => ["task-detail", taskId] as const,
   contextItems: (query: string) => ["context-items", query] as const,
   inboxRaw: (rawId: string) => ["inbox-raw", rawId] as const,
   approvals: ["approvals"] as const,
   rhythm: (kind: "morning" | "evening") => ["rhythm", kind] as const,
   telemetrySummary: (month: string) => ["telemetry-summary", month] as const,
   telemetryTraces: (limit: number) => ["telemetry-traces", limit] as const,
+  agentConfig: ["agent-config"] as const,
 };
 
 export function useHealthQuery() {
@@ -53,6 +57,14 @@ export function useTasksQuery(
   });
 }
 
+export function useTaskDetailQuery(taskId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.taskDetail(taskId ?? ""),
+    queryFn: () => corbenixApi.getTask(taskId!),
+    enabled: Boolean(taskId),
+  });
+}
+
 export function useCreateTaskMutation() {
   const qc = useQueryClient();
   return useMutation({
@@ -69,9 +81,10 @@ export function useUpdateTaskMutation() {
   return useMutation({
     mutationFn: ({ id, payload }: { id: string; payload: TaskUpdateInput }) =>
       corbenixApi.updateTask(id, payload),
-    onSuccess: () => {
+    onSuccess: (_data, vars) => {
       void qc.invalidateQueries({ queryKey: queryKeys.dashboard });
       void qc.invalidateQueries({ queryKey: queryKeys.tasks });
+      void qc.invalidateQueries({ queryKey: queryKeys.taskDetail(vars.id) });
     },
   });
 }
@@ -94,6 +107,7 @@ export function useQuickCaptureMutation() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.dashboard });
       void qc.invalidateQueries({ queryKey: queryKeys.tasks });
+      void qc.invalidateQueries({ queryKey: ["context-items"] });
       void qc.invalidateQueries({ queryKey: ["telemetry-summary"] });
       void qc.invalidateQueries({ queryKey: ["telemetry-traces"] });
     },
@@ -114,9 +128,12 @@ export function useCreateContextItemMutation() {
   return useMutation({
     mutationFn: (payload: ContextItemCreateInput) =>
       corbenixApi.createContextItem(payload),
-    onSuccess: () => {
+    onSuccess: (_data, vars) => {
       void qc.invalidateQueries({ queryKey: queryKeys.dashboard });
       void qc.invalidateQueries({ queryKey: ["context-items"] });
+      if (vars.task_id) {
+        void qc.invalidateQueries({ queryKey: queryKeys.taskDetail(vars.task_id) });
+      }
     },
   });
 }
@@ -170,5 +187,32 @@ export function useTelemetryTracesQuery(limit: number, enabled: boolean) {
     queryFn: () => corbenixApi.getTelemetryTraces(limit),
     enabled,
     staleTime: 15_000,
+  });
+}
+
+export function useAgentConfigQuery(enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.agentConfig,
+    queryFn: () => corbenixApi.getAgentConfig(),
+    enabled,
+    staleTime: 15_000,
+  });
+}
+
+export function useUpdateAgentConfigMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: AgentConfigUpdateInput) =>
+      corbenixApi.updateAgentConfig(payload),
+    onSuccess: (updated) => {
+      qc.setQueryData(queryKeys.agentConfig, updated);
+    },
+  });
+}
+
+export function useTestAgentConnectionMutation() {
+  return useMutation({
+    mutationFn: (payload: AgentTestConnectionInput) =>
+      corbenixApi.testAgentConnection(payload),
   });
 }
