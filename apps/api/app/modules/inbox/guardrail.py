@@ -61,8 +61,9 @@ _WEEKDAY_PATTERNS: tuple[tuple[re.Pattern[str], int], ...] = (
 )
 
 _STUDY_KEYWORDS = (
-    "hoc", "on tap", "on thi", "mon ", "bai tap", "giao trinh", "nghien cuu",
-    "luan van", "doc sach", "khoa hoc", "ielts", "quiz", "assignment", "paper",
+    "hoc", "on tap", "on thi", "on bai", "on lai", "mon ", "bai tap", "giao trinh",
+    "nghien cuu", "luan van", "doc sach", "doc tai lieu", "doc huong dan",
+    "khoa hoc", "ielts", "quiz", "assignment", "paper",
 )
 _PERSONAL_PROJECT_KEYWORDS = (
     "corbenix", "du an ca nhan", "side project", "portfolio", "blog ca nhan",
@@ -456,8 +457,9 @@ def validate_and_normalize_extraction(
 
 
 _DUE_PHRASE_EXTRACT_RE = re.compile(
-    r"\b("
-    r"(?:(?:sang|trua|chieu|toi)\s+)?(?:hom nay|ngay mai|ngay kia|ngay mot|mai)"
+    r"\b(?:\d{1,2}\s*(?::|h|gio)\s*\d{0,2}\s+)?("
+    r"(?:sang|trua|chieu|toi)\s+nay"
+    r"|(?:(?:sang|trua|chieu|toi)\s+)?(?:hom nay|ngay mai|ngay kia|ngay mot|mai)"
     r"|(?:(?:sang|trua|chieu|toi)\s+)?(?:thu\s*[2-7]|chu nhat|t[2-7]|cn)(?:\s+tuan\s+(?:nay|sau|toi))?"
     r"|(?:tuan\s+(?:nay|sau|toi)\s+)?(?:thu\s*[2-7]|chu nhat|t[2-7]|cn)"
     r"|cuoi tuan(?:\s+(?:nay|sau|toi))?"
@@ -471,7 +473,7 @@ _DUE_PHRASE_EXTRACT_RE = re.compile(
 _DELETE_VERBS = ("xoa viec", "xoa task", "xoa cong viec", "huy viec", "bo viec", "delete ")
 _RESCHEDULE_VERBS = (
     "doi han", "doi lich", "chuyen han", "lui han", "lui deadline",
-    "doi deadline", "hoan ", "reschedule ",
+    "doi deadline", "hoan lich", "hoan viec", "hoan deadline", "hoan hop", "reschedule ",
 )
 _UPDATE_VERBS = ("sua viec", "cap nhat viec", "doi ten viec", "chinh sua viec", "danh dau xong")
 
@@ -551,7 +553,7 @@ def _rule_based_capture(variables: dict[str, Any]) -> str:
         mut_action: str | None = None
         if any(v in folded for v in _DELETE_VERBS):
             mut_action = "delete_task"
-        elif any(v in folded for v in _RESCHEDULE_VERBS):
+        elif any(v in folded for v in _RESCHEDULE_VERBS) or re.search(r"\bhoãn\b", clause.lower()):
             mut_action = "reschedule_task"
         elif any(v in folded for v in _UPDATE_VERBS):
             mut_action = "update_task"

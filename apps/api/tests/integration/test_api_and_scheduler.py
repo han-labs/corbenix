@@ -376,10 +376,14 @@ async def test_rhythm_preview_and_apscheduler_lifespan(
     morning_body = morning_res.json()
     assert morning_body["kind"] == "morning"
     assert "ĐIỂM TIN SÁNG" in morning_body["message_text"]
+    assert "3 việc ưu tiên hôm nay" in morning_body["message_text"]
+    assert "Tổng quan 4 mảng" in morning_body["message_text"]
     assert "Nộp báo cáo trong 12h tới" in morning_body["message_text"]
     assert "Tổng mở: 5" in morning_body["message_text"]
     assert "Công việc: 1" in morning_body["message_text"]
     assert "Học tập: 1" in morning_body["message_text"]
+    for jargon in ("Tầng 1", "Tầng 2", "HITL"):
+        assert jargon not in morning_body["message_text"]
 
     evening_res = await client.get(
         "/api/v1/rhythm/preview", params={"kind": "evening"}, headers=headers
@@ -388,7 +392,10 @@ async def test_rhythm_preview_and_apscheduler_lifespan(
     evening_body = evening_res.json()
     assert evening_body["kind"] == "evening"
     assert "CHỐT NGÀY TỐI" in evening_body["message_text"]
+    assert "Chờ duyệt" in evening_body["message_text"]
     assert "Hạn chót trong 48 giờ tới (1)" in evening_body["message_text"]
+    for jargon in ("Tầng 1", "Tầng 2", "HITL"):
+        assert jargon not in evening_body["message_text"]
 
     bad_kind = await client.get(
         "/api/v1/rhythm/preview", params={"kind": "noon"}, headers=headers

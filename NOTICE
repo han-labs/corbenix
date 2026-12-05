@@ -1,0 +1,37 @@
+Corbenix — Honest Chief of Staff & Async Agent Control Tower
+Copyright 2026 Huynh Gia Han
+Repository: https://github.com/han-labs/corbenix
+
+Original Authorship & Attribution (Apache License 2.0, Section 4(d))
+-------------------------------------------------------------------
+This product includes original software architecture, backend services,
+and frontend interfaces created by Huynh Gia Han.
+
+Every fork, derivative work, or redistribution of Corbenix in Source or
+Object form MUST preserve a readable copy of this NOTICE file and keep
+prominent attribution to the original author (Huynh Gia Han), in
+accordance with Section 4(d) of the Apache License, Version 2.0. Forks may
+not strip original copyright notices or claim original authorship of
+Corbenix.
+
+Trademark & Brand Asset Reservation (Apache License 2.0, Section 6)
+-------------------------------------------------------------------
+Under Section 6 of the Apache License, Version 2.0, the software license
+does NOT grant permission to use the trade names, trademarks, service
+marks, product names, or visual brand identity of the Licensor, except as
+required for reasonable and customary attribution describing the origin of
+the Work.
+
+The following brand assets are strictly reserved to Huynh Gia Han:
+  1. The product name and mark "Corbenix"
+  2. The official Corbenic Castle corner logo and derived brand icons,
+     including:
+       - assets/logo-corbenix-official.jpg
+       - apps/web/public/logo-corbenix-official.jpg
+       - apps/web/public/corbenix-castle-mark.png
+       - apps/web/public/pwa-*.png, apple-touch-icon.png, favicon-*.png
+
+Forks and derivative distributions must choose a distinct project name and
+visual logo unless explicit written permission is granted by Huynh Gia Han,
+and may not use the Corbenix name or crest to imply endorsement or
+official affiliation.

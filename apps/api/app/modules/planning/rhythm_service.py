@@ -54,10 +54,10 @@ class RhythmService:
         lines: list[str] = [
             f"CORBENIX — ĐIỂM TIN SÁNG ({local_now.strftime('%d/%m/%Y %H:%M')} VN)",
             "",
-            f"Tầng 1 — Bàn làm việc hôm nay ({len(ws.tier1)}/3):",
+            f"3 việc ưu tiên hôm nay ({len(ws.tier1)}/3):",
         ]
         if not ws.tier1:
-            lines.append("  • Trống — chọn hoặc ghim đầu việc từ Tầng 2.")
+            lines.append("  • Trống — hãy thêm mới hoặc ghim từ danh sách Tất cả việc.")
         else:
             for idx, task in enumerate(ws.tier1, start=1):
                 tag = LIFE_AREA_VI_LABELS.get(task.life_area, task.life_area)
@@ -67,7 +67,9 @@ class RhythmService:
                     lines.append(f"     ↳ Bước 2–5 phút: {task.first_step}")
 
         if ws.tier1_overflow_count > 0:
-            lines.append(f"  (+{ws.tier1_overflow_count} việc gấp/quan trọng khác ở Tầng 2)")
+            lines.append(
+                f"  (+{ws.tier1_overflow_count} việc ưu tiên khác trong danh sách Tất cả việc)"
+            )
 
         tier2_parts = [
             f"{LIFE_AREA_VI_LABELS[area]}: {ws.tier2[area].count}"
@@ -76,7 +78,7 @@ class RhythmService:
         lines.extend(
             [
                 "",
-                f"Tầng 2 — Tổng mở: {ws.open_total} | Đã xong hôm nay: {ws.completed_today}",
+                f"Tổng quan 4 mảng — Tổng mở: {ws.open_total} | Đã xong hôm nay: {ws.completed_today}",
                 "  " + " · ".join(tier2_parts),
             ]
         )
@@ -122,7 +124,9 @@ class RhythmService:
         ]
 
         if all_open:
-            lines.append("Việc còn dở ưu tiên (xác nhận giữ nguyên hoặc dời hạn qua HITL):")
+            lines.append(
+                "Việc còn dở ưu tiên (xác nhận giữ nguyên hoặc gửi yêu cầu dời hạn vào Chờ duyệt):"
+            )
             for task in all_open[:5]:
                 lines.append(f"  • {task.title} ({self._fmt_due(task.due_at)})")
 
