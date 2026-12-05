@@ -7,6 +7,10 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: "autoUpdate",
+      workbox: {
+        navigateFallbackDenylist: [/^\/api/, /^\/manifest\.webmanifest$/],
+        cleanupOutdatedCaches: true,
+      },
       includeAssets: [
         "logo-corbenix-official.jpg",
         "corbenix-castle-mark.png",

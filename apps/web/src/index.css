@@ -3,10 +3,20 @@
 @tailwind utilities;
 
 @layer base {
+  html {
+    background-color: #f6f1e7;
+    color: #23232a;
+  }
+
   body {
     font-family: "Inter", system-ui, sans-serif;
     background-color: #f6f1e7;
     color: #23232a;
+    line-height: 1.5;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
   }
 
   @media (prefers-reduced-motion: reduce) {
