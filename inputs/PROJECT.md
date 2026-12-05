@@ -1,0 +1,14 @@
+# Project intake
+- Project name: corbenix
+- Product positioning: Honest Chief of Staff & Async Agent Control Tower
+- SRS: RECEIVED (v1.0 Baseline Specification, received 2026-12-05T13:39+07:00)
+- Original source path: `c:\Users\huynh\Downloads\corbenix_software_requirements_specification_srs.md`
+- Preserved verbatim copy: `inputs/srs/corbenix_srs_v1.0.md`
+- Tech stack: CONFIRMED by PO (2026-12-05, A1 + A6 — SRS §3.1 stack locked)
+- Business domain: Personal AI Chief of Staff (lossless multimodal capture, two-tier honest task management, daily rhythm, async Windows agent watchdog for Codex/Antigravity, bidirectional MCP, clean verified tech digest)
+- Scope / deliverable: **Phase 1 vertical slice first** (Modular Monolith & Honest Chief of Staff — Sprint Exit Gate separated from post-release 2-week soak). Phase 2 (Windows Watcher & Bidirectional MCP) and Phase 3 (Clean Tech Digest & Open-Source Self-Host packaging) deferred to subsequent releases after Phase 1 delivery.
+- UI/UX skill: `ui-ux-pro-max` (MIT, `nextlevelbuilder/ui-ux-pro-max-skill`) installed workspace-locally at `.agent/skills/ui-ux-pro-max/` and mirrored at `.agents/skills/ui-ux-pro-max/` (per PO A5).
+- Brand / Visual direction: Illuminated Ledger medieval-vintage light palette + custom SVG architectural corner logo of Corbenic Castle (per PO notes + A5).
+- Owner: PO (Technical Product Owner)
+- Current gate: G1 -> PLAN_CHALLENGE / Awaiting G2 Build Authorization
+- Implementation authorized: NO (awaiting explicit PO G2 build go-ahead & Git baseline permission)
