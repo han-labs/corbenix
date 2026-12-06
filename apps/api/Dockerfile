@@ -9,6 +9,7 @@ WORKDIR /app
 RUN mkdir -p /data/media
 
 COPY pyproject.toml ./
+COPY mcp_servers.json ./
 COPY app ./app
 COPY alembic.ini ./
 COPY alembic ./alembic

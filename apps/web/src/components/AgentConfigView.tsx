@@ -3,16 +3,20 @@ import {
   AlertCircle,
   ArrowDown,
   ArrowUp,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Copy,
   Eye,
   EyeOff,
   Loader2,
   MessageSquare,
   Play,
+  Plug,
   Plus,
   Save,
+  Server,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -20,8 +24,12 @@ import {
   Wrench,
   Zap,
 } from "lucide-react";
+import { getApiBaseUrl } from "../api/client";
 import {
   useAgentConfigQuery,
+  useMcpServersQuery,
+  useMcpToolsQuery,
+  usePingMcpServerMutation,
   useSandboxTestAgentMutation,
   useTestAgentConnectionMutation,
   useTestTelegramMutation,
@@ -33,6 +41,8 @@ import type {
   AgentSandboxTestResponse,
   AgentTestConnectionResponse,
   EmbeddingProviderType,
+  McpPermission,
+  McpServerPingResponse,
   PrimaryProviderType,
   ResponseStyle,
   SttProviderType,
@@ -214,15 +224,48 @@ function makeDraftFromConfig(cfg: AgentConfigResponse) {
   };
 }
 
+const MCP_PERMISSION_META: Record<
+  McpPermission,
+  { label: string; pillClass: string }
+> = {
+  auto: {
+    label: "Tự động",
+    pillClass: "border-olive/45 bg-olive-tint text-olive-ink",
+  },
+  ask: {
+    label: "Cần duyệt HITL",
+    pillClass: "border-ochre/65 bg-ochre-tint text-ochre-ink",
+  },
+};
+
+function buildFullMcpUrl(endpointPath: string): string {
+  const base = getApiBaseUrl();
+  const normalizedPath = endpointPath.startsWith("/") ? endpointPath : `/${endpointPath}`;
+  if (/^https?:\/\//i.test(base)) {
+    return `${base}${normalizedPath}`;
+  }
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  return `${origin}${base}${normalizedPath}`;
+}
+
 export function AgentConfigView() {
   const configQuery = useAgentConfigQuery(true);
   const updateMutation = useUpdateAgentConfigMutation();
   const testMutation = useTestAgentConnectionMutation();
   const telegramTestMutation = useTestTelegramMutation();
   const sandboxMutation = useSandboxTestAgentMutation();
+  const pingMcpServerMutation = usePingMcpServerMutation();
 
   const [activeSubTab, setActiveSubTab] = useState<ConfigSubTab>("models");
+  const isIntegrationsTab = activeSubTab === "integrations";
+  const mcpToolsQuery = useMcpToolsQuery(isIntegrationsTab);
+  const mcpServersQuery = useMcpServersQuery(isIntegrationsTab);
+
   const [sttEmbedExpanded, setSttEmbedExpanded] = useState(false);
+  const [mcpUrlCopied, setMcpUrlCopied] = useState(false);
+  const [mcpPingResults, setMcpPingResults] = useState<Record<string, McpServerPingResponse>>({});
+  const [mcpPingErrors, setMcpPingErrors] = useState<Record<string, string>>({});
+  const [pingingServerId, setPingingServerId] = useState<string | null>(null);
 
   const [primaryProvider, setPrimaryProvider] = useState<PrimaryProviderType>("stub");
   const [primaryModel, setPrimaryModel] = useState("stub-rules-v1");
@@ -1637,6 +1680,302 @@ export function AgentConfigView() {
                       );
                     })}
                   </ul>
+                </section>
+
+                {/* Live Two-Way MCP Protocol Section (Contract v2.0) */}
+                <section
+                  aria-label="Giao thức MCP (2 chiều)"
+                  className="pt-5 border-t border-aged-stone space-y-5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <Plug className="w-5 h-5 text-forest-ink shrink-0" aria-hidden="true" />
+                      <div>
+                        <h2 className="font-serif text-[18px] font-semibold text-iron-ink">
+                          Giao thức MCP (2 chiều)
+                        </h2>
+                        <p className="text-[13px] text-muted-stone">
+                          Kết nối trực tiếp công cụ Corbenix với trợ lý lập trình ngoài và máy chủ mở rộng.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Corbenix Outbound MCP Server */}
+                  <div className="rounded-xl border border-aged-stone bg-ivory/75 p-4 space-y-3.5">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-sm font-semibold text-iron-ink">
+                            Cổng MCP của Corbenix (Server)
+                          </h3>
+                          {mcpToolsQuery.data && (
+                            <span className="rounded-full border border-slate-ink/35 bg-slate-tint px-2.5 py-0.5 text-[12px] font-medium text-slate-ink tabular-nums">
+                              Phiên bản {mcpToolsQuery.data.protocol_version}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[13px] text-muted-stone tabular-nums">
+                          Điểm cuối:{" "}
+                          <span className="font-medium text-iron-ink">
+                            {mcpToolsQuery.data?.endpoint_path ?? "/api/v1/mcp"}
+                          </span>
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const targetUrl = buildFullMcpUrl(
+                            mcpToolsQuery.data?.endpoint_path ?? "/api/v1/mcp"
+                          );
+                          try {
+                            void navigator.clipboard?.writeText(targetUrl);
+                          } catch {
+                            // Ignore clipboard write failure in restricted contexts
+                          }
+                          setMcpUrlCopied(true);
+                          window.setTimeout(() => setMcpUrlCopied(false), 2500);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-aged-stone bg-vellum hover:bg-parchment px-3 py-1.5 text-[13px] font-medium text-iron-ink transition-colors cursor-pointer"
+                      >
+                        {mcpUrlCopied ? (
+                          <Check className="w-3.5 h-3.5 text-olive-ink" aria-hidden="true" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5 text-forest-ink" aria-hidden="true" />
+                        )}
+                        <span>{mcpUrlCopied ? "Đã sao chép URL" : "Sao chép URL"}</span>
+                      </button>
+                    </div>
+
+                    {mcpToolsQuery.isLoading && (
+                      <p className="text-[13px] text-muted-stone">
+                        Đang tải danh sách công cụ cổng MCP...
+                      </p>
+                    )}
+
+                    {mcpToolsQuery.isError && (
+                      <p className="text-[13px] text-crimson-ink">
+                        Chưa thể đọc danh sách công cụ MCP từ máy chủ cục bộ.
+                      </p>
+                    )}
+
+                    {mcpToolsQuery.data && mcpToolsQuery.data.tools.length > 0 && (
+                      <ul className="divide-y divide-aged-stone/60 border-t border-aged-stone/60 pt-2">
+                        {mcpToolsQuery.data.tools.map((mcpTool) => {
+                          const permMeta =
+                            MCP_PERMISSION_META[mcpTool.permission] ?? MCP_PERMISSION_META.ask;
+                          return (
+                            <li
+                              key={mcpTool.name}
+                              className="py-2.5 first:pt-1 last:pb-0 flex flex-wrap items-center justify-between gap-2"
+                            >
+                              <div className="min-w-0 flex-1 space-y-0.5">
+                                <p className="text-[13px] font-semibold text-iron-ink">
+                                  {mcpTool.name}
+                                </p>
+                                <p className="text-[12px] text-muted-stone leading-snug">
+                                  {mcpTool.description}
+                                </p>
+                              </div>
+                              <span
+                                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[12px] font-medium shrink-0 ${permMeta.pillClass}`}
+                              >
+                                {permMeta.label}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
+
+                  {/* External MCP Servers Registry (mcp_servers.json) */}
+                  <div className="rounded-xl border border-aged-stone bg-ivory/75 p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Server className="w-4 h-4 text-slate-ink shrink-0" aria-hidden="true" />
+                        <h3 className="text-sm font-semibold text-iron-ink">
+                          Máy chủ MCP bên ngoài (mcp_servers.json)
+                        </h3>
+                      </div>
+                      {mcpServersQuery.data && (
+                        <span className="text-[12px] text-muted-stone tabular-nums">
+                          {mcpServersQuery.data.servers.length} máy chủ đã khai báo
+                        </span>
+                      )}
+                    </div>
+
+                    {mcpServersQuery.isLoading && (
+                      <p className="text-[13px] text-muted-stone">
+                        Đang kiểm tra tệp cấu hình máy chủ MCP ngoài...
+                      </p>
+                    )}
+
+                    {mcpServersQuery.isError && (
+                      <p className="text-[13px] text-crimson-ink">
+                        Chưa thể đọc danh sách máy chủ MCP bên ngoài.
+                      </p>
+                    )}
+
+                    {mcpServersQuery.data && mcpServersQuery.data.servers.length === 0 && (
+                      <p className="text-[13px] text-muted-stone">
+                        Chưa có máy chủ MCP ngoài nào được bật trong cấu hình.
+                      </p>
+                    )}
+
+                    {mcpServersQuery.data && mcpServersQuery.data.servers.length > 0 && (
+                      <ul className="space-y-2.5">
+                        {mcpServersQuery.data.servers.map((srv) => {
+                          const defaultPerm =
+                            MCP_PERMISSION_META[srv.default_permission] ??
+                            MCP_PERMISSION_META.ask;
+                          const pingResult = mcpPingResults[srv.id];
+                          const pingError = mcpPingErrors[srv.id];
+                          const isPinging = pingingServerId === srv.id;
+
+                          return (
+                            <li
+                              key={srv.id}
+                              className="rounded-xl border border-aged-stone bg-white/85 px-4 py-3 space-y-2.5"
+                            >
+                              <div className="flex flex-wrap items-start justify-between gap-3">
+                                <div className="min-w-0 flex-1 space-y-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-sm font-semibold text-iron-ink">
+                                      {srv.name}
+                                    </span>
+                                    <span
+                                      className={`rounded-full border px-2.5 py-0.5 text-[12px] font-medium ${
+                                        srv.enabled
+                                          ? "border-olive/45 bg-olive-tint text-olive-ink"
+                                          : "border-aged-stone bg-parchment text-muted-stone"
+                                      }`}
+                                    >
+                                      {srv.enabled ? "Đang bật" : "Đang tắt"}
+                                    </span>
+                                    <span
+                                      className={`rounded-full border px-2.5 py-0.5 text-[12px] font-medium ${defaultPerm.pillClass}`}
+                                    >
+                                      Mặc định: {defaultPerm.label}
+                                    </span>
+                                  </div>
+                                  <p className="text-[12px] text-slate-ink truncate">
+                                    {isSafeHttpUrl(srv.url)
+                                      ? srv.url
+                                      : "Địa chỉ không hợp lệ (chỉ hỗ trợ HTTP/HTTPS)"}
+                                  </p>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  disabled={isPinging}
+                                  aria-label={`Kiểm tra máy chủ ${srv.name}`}
+                                  onClick={async () => {
+                                    setPingingServerId(srv.id);
+                                    setMcpPingErrors((prev) => {
+                                      const next = { ...prev };
+                                      delete next[srv.id];
+                                      return next;
+                                    });
+                                    try {
+                                      const res = await pingMcpServerMutation.mutateAsync(srv.id);
+                                      setMcpPingResults((prev) => ({
+                                        ...prev,
+                                        [srv.id]: res,
+                                      }));
+                                    } catch (err) {
+                                      setMcpPingErrors((prev) => ({
+                                        ...prev,
+                                        [srv.id]:
+                                          err instanceof Error
+                                            ? err.message
+                                            : "Không thể kiểm tra kết nối máy chủ MCP.",
+                                      }));
+                                    } finally {
+                                      setPingingServerId((curr) =>
+                                        curr === srv.id ? null : curr
+                                      );
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1.5 rounded-xl border border-aged-stone bg-vellum hover:bg-parchment px-3 py-1.5 text-[13px] font-medium text-iron-ink cursor-pointer disabled:opacity-50"
+                                >
+                                  {isPinging ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                                  ) : (
+                                    <Zap className="w-3.5 h-3.5 text-forest-ink" aria-hidden="true" />
+                                  )}
+                                  <span>{isPinging ? "Đang kiểm tra..." : "Kiểm tra"}</span>
+                                </button>
+                              </div>
+
+                              {pingError && (
+                                <p role="alert" className="text-[13px] text-crimson-ink">
+                                  {pingError}
+                                </p>
+                              )}
+
+                              {pingResult && (
+                                <div className="rounded-lg border border-aged-stone/70 bg-vellum/80 p-3 space-y-2">
+                                  <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                                    <span
+                                      className={`font-medium ${
+                                        pingResult.ok ? "text-olive-ink" : "text-crimson-ink"
+                                      }`}
+                                    >
+                                      {pingResult.message}
+                                    </span>
+                                    <span className="text-muted-stone tabular-nums">
+                                      Độ trễ: {pingResult.latency_ms} ms
+                                    </span>
+                                  </div>
+
+                                  {pingResult.tools.length > 0 && (
+                                    <ul className="space-y-1.5 border-t border-aged-stone/50 pt-2">
+                                      {pingResult.tools.map((discovered) => {
+                                        const discPerm =
+                                          MCP_PERMISSION_META[discovered.permission] ??
+                                          MCP_PERMISSION_META.ask;
+                                        return (
+                                          <li
+                                            key={discovered.name}
+                                            className="flex flex-wrap items-center justify-between gap-2 text-[12px]"
+                                          >
+                                            <div className="min-w-0 flex-1">
+                                              <span className="font-semibold text-iron-ink">
+                                                {discovered.name}
+                                              </span>
+                                              <span className="text-muted-stone">
+                                                {" · "}
+                                                {discovered.mode === "read"
+                                                  ? "Chỉ đọc"
+                                                  : "Ghi dữ liệu"}
+                                              </span>
+                                              {discovered.description && (
+                                                <span className="text-muted-stone">
+                                                  {" — "}
+                                                  {discovered.description}
+                                                </span>
+                                              )}
+                                            </div>
+                                            <span
+                                              className={`rounded-full border px-2 py-0.5 text-[11px] font-medium shrink-0 ${discPerm.pillClass}`}
+                                            >
+                                              {discPerm.label}
+                                            </span>
+                                          </li>
+                                        );
+                                      })}
+                                    </ul>
+                                  )}
+                                </div>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
                 </section>
               </div>
             )}

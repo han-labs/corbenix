@@ -12,6 +12,8 @@ import {
   AlertTriangle,
   ArrowRight,
   Check,
+  ChevronDown,
+  ChevronUp,
   Clock,
   FileText,
   GripVertical,
@@ -28,6 +30,7 @@ import {
   Sparkles,
   Star,
   Sun,
+  Terminal,
   X,
 } from "lucide-react";
 
@@ -77,6 +80,7 @@ import {
   type TaskCreateInput,
   type TaskSummary,
   type TaskUpdateInput,
+  type WatcherSessionSummary,
 } from "../types/corbenix";
 import {
   formatApprovalActionType,
@@ -87,6 +91,7 @@ import {
   formatVnShortDate,
 } from "../utils/format";
 import { AreaBadge } from "./AreaBadge";
+import { WatcherStatusBadge } from "./WatcherStatusBadge";
 
 export type BoardColumnId = "priority" | "todo" | "in_progress" | "done";
 type BookmarkDrawerKind = "quick_capture" | "approvals" | null;
@@ -150,6 +155,9 @@ interface BoardViewProps {
   onResolveApproval: (approvalId: string, decision: "approved" | "rejected") => void;
   onOpenTaskDetail: (task: TaskSummary) => void;
   onInspectRaw: (rawId: string) => void;
+  watcherSessions?: WatcherSessionSummary[];
+  dismissingSessionKey?: string | null;
+  onDismissWatcherSession?: (sessionKey: string) => void;
 }
 
 export function BoardView({
@@ -172,8 +180,12 @@ export function BoardView({
   onResolveApproval,
   onOpenTaskDetail,
   onInspectRaw,
+  watcherSessions = [],
+  dismissingSessionKey = null,
+  onDismissWatcherSession,
 }: BoardViewProps) {
   const [openBookmarkDrawer, setOpenBookmarkDrawer] = useState<BookmarkDrawerKind>(null);
+  const [watcherExpanded, setWatcherExpanded] = useState(true);
   const [captureText, setCaptureText] = useState("");
   const [captureValidationError, setCaptureValidationError] = useState<string | null>(null);
   const [isListening, setIsListening] = useState(false);
@@ -543,6 +555,89 @@ export function BoardView({
           </div>
         </div>
       </header>
+
+      {watcherSessions.length > 0 && (
+        <section
+          aria-label="Trạm tác tử cục bộ"
+          className="codex-card bg-vellum px-4 py-3 space-y-2.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="inline-flex h-2 w-2 rounded-full bg-olive-ink shrink-0" aria-hidden="true" />
+              <Terminal className="w-4 h-4 text-forest-ink shrink-0" aria-hidden="true" />
+              <h2 className="font-serif text-[16px] font-semibold text-iron-ink">
+                Trạm tác tử cục bộ
+              </h2>
+              <span className="rounded-full border border-aged-stone bg-parchment px-2.5 py-0.5 text-[12px] font-medium text-iron-ink tabular-nums">
+                {watcherSessions.length} phiên đang hoạt động
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setWatcherExpanded((prev) => !prev)}
+              aria-expanded={watcherExpanded}
+              className="inline-flex items-center gap-1 rounded-lg border border-aged-stone bg-ivory hover:bg-parchment px-2.5 py-1 text-[12px] font-medium text-iron-ink cursor-pointer"
+            >
+              <span>{watcherExpanded ? "Thu gọn" : "Mở rộng"}</span>
+              {watcherExpanded ? (
+                <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+            </button>
+          </div>
+
+          {watcherExpanded && (
+            <div className="divide-y divide-aged-stone/60 border-t border-aged-stone/60 pt-2 space-y-2">
+              {watcherSessions.map((session) => {
+                const isDismissing = dismissingSessionKey === session.session_key;
+                return (
+                  <div
+                    key={session.session_key}
+                    className="pt-2 first:pt-0 flex flex-wrap items-center justify-between gap-2.5"
+                  >
+                    <div className="min-w-0 flex-1 flex flex-wrap items-center gap-2">
+                      <WatcherStatusBadge status={session.status} />
+                      <span className="text-[13px] font-semibold text-iron-ink">
+                        {session.tool_name}
+                      </span>
+                      {session.project_name && (
+                        <span className="rounded-md border border-aged-stone/80 bg-ivory px-2 py-0.5 text-[12px] text-muted-stone">
+                          {session.project_name}
+                        </span>
+                      )}
+                      {session.summary && (
+                        <span className="text-[13px] text-iron-ink/90 truncate max-w-full sm:max-w-[540px]">
+                          {session.summary}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-[12px] text-muted-stone tabular-nums">
+                        {formatVnDateTime(session.last_heartbeat_at)}
+                      </span>
+                      {onDismissWatcherSession && (
+                        <button
+                          type="button"
+                          disabled={isDismissing}
+                          onClick={() => onDismissWatcherSession(session.session_key)}
+                          aria-label={`Xóa phiên ${session.tool_name}${session.project_name ? ` ${session.project_name}` : ""}`}
+                          title="Xóa phiên này"
+                          className="inline-flex items-center justify-center h-6 w-6 rounded-md border border-aged-stone bg-ivory hover:bg-crimson-tint hover:text-crimson-ink text-muted-stone transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          <X className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Compact Filter Bar */}
       <section aria-label="Bộ lọc bảng việc" className="codex-card p-3 sm:px-4 space-y-2.5">

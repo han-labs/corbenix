@@ -13,6 +13,7 @@ import {
   useCreateTaskMutation,
   useDashboardQuery,
   useDeleteTaskMutation,
+  useDeleteWatchdogSessionMutation,
   useHealthQuery,
   useMarkDigestReadMutation,
   useQuickCaptureMutation,
@@ -20,6 +21,7 @@ import {
   useToggleDigestSaveMutation,
   useUpdateTaskMutation,
 } from "./api/hooks";
+import { useWatchdogWebSocket } from "./hooks/useWatchdogWebSocket";
 import { AgentConfigView } from "./components/AgentConfigView";
 import { AuthGate } from "./components/AuthGate";
 import { BoardView } from "./components/BoardView";
@@ -75,13 +77,23 @@ export function App() {
   const [captureError, setCaptureError] = useState<string | null>(null);
   const [resolvingApprovalId, setResolvingApprovalId] = useState<string | null>(null);
   const [approvalError, setApprovalError] = useState<string | null>(null);
+  const [dismissingSessionKey, setDismissingSessionKey] = useState<string | null>(null);
 
   const healthQuery = useHealthQuery();
   const dashboardQuery = useDashboardQuery(hasToken);
 
+  const storedToken = hasToken ? (getStoredToken() ?? "") : "";
+  const watchdog = useWatchdogWebSocket({
+    enabled: hasToken && Boolean(storedToken),
+    token: storedToken,
+    initialSessions: dashboardQuery.data?.watchdog?.sessions,
+    initialMode: dashboardQuery.data?.watchdog?.mode,
+  });
+
   const createTaskMutation = useCreateTaskMutation();
   const updateTaskMutation = useUpdateTaskMutation();
   const deleteTaskMutation = useDeleteTaskMutation();
+  const deleteWatchdogMutation = useDeleteWatchdogSessionMutation();
   const quickCaptureMutation = useQuickCaptureMutation();
   const resolveApprovalMutation = useResolveApprovalMutation();
   const toggleDigestSaveMutation = useToggleDigestSaveMutation();
@@ -147,6 +159,22 @@ export function App() {
     setDetailTask(null);
     setDeleteTarget(null);
     setReadingDigestItem(null);
+    setDismissingSessionKey(null);
+  };
+
+  const handleDismissWatcherSession = async (sessionKey: string) => {
+    setDismissingSessionKey(sessionKey);
+    setActionError(null);
+    try {
+      await deleteWatchdogMutation.mutateAsync(sessionKey);
+      watchdog.removeLocalSession(sessionKey);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Không thể xóa phiên tác tử cục bộ."
+      );
+    } finally {
+      setDismissingSessionKey((curr) => (curr === sessionKey ? null : curr));
+    }
   };
 
   const handleOpenDigestReader = (item: DigestItem) => {
@@ -353,6 +381,11 @@ export function App() {
                 setDetailTask(t);
               }}
               onInspectRaw={(rawId) => setInspectingRawId(rawId)}
+              watcherSessions={watchdog.sessions}
+              dismissingSessionKey={dismissingSessionKey}
+              onDismissWatcherSession={(sessionKey) =>
+                void handleDismissWatcherSession(sessionKey)
+              }
             />
           )}
 
@@ -363,7 +396,15 @@ export function App() {
           )}
 
           {activeView === "monitor" && (
-            <MonitorView onOpenAgentConfig={() => setActiveView("agent_config")} />
+            <MonitorView
+              onOpenAgentConfig={() => setActiveView("agent_config")}
+              watcherSessions={watchdog.sessions}
+              watcherConnectionState={watchdog.connectionState}
+              dismissingSessionKey={dismissingSessionKey}
+              onDismissWatcherSession={(sessionKey) =>
+                void handleDismissWatcherSession(sessionKey)
+              }
+            />
           )}
         </div>
       </main>

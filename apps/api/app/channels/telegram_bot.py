@@ -19,6 +19,7 @@ from telegram.ext import (
 
 from app.config import Settings, get_settings
 from app.core.db import AsyncSessionLocal
+from app.modules.agent_config.service import AgentConfigService
 from app.modules.approvals.schemas import PendingApprovalSchema
 from app.modules.approvals.service import ApprovalService
 from app.modules.inbox.schemas import InboxCaptureResponse
@@ -143,6 +144,45 @@ class CorbenixTelegramBot:
             text=f"Cần xác nhận:\n{approval.summary_text}",
             reply_markup=build_approval_keyboard(approval.id),
         )
+
+    async def _resolve_alert_chat_id(self) -> int | None:
+        raw_chat = ""
+        try:
+            async with self._session_factory() as db:
+                cfg = await AgentConfigService(db, settings=self._settings).get_config()
+                if cfg.telegram_chat_id and cfg.telegram_chat_id.strip():
+                    raw_chat = cfg.telegram_chat_id.strip()
+        except Exception:
+            logger.debug("AgentConfig Telegram chat lookup skipped.", exc_info=True)
+
+        if not raw_chat:
+            raw_chat = (
+                self._settings.telegram_allowed_user_id.strip()
+                or self._settings.telegram_allowed_chat_id.strip()
+            )
+        if not raw_chat:
+            return None
+        try:
+            return int(raw_chat)
+        except ValueError:
+            logger.warning("Configured Telegram chat ID %r is not numeric.", raw_chat)
+            return None
+
+    async def send_watchdog_alert(self, session: object, alert_text: str) -> None:
+        """Send an observe-only 3-5s Watchdog alert to the allowed user without ever raising."""
+        _ = session
+        if not self._running or self._application is None:
+            return
+        cleaned = (alert_text or "").strip()
+        if not cleaned:
+            return
+        try:
+            chat_id = await self._resolve_alert_chat_id()
+            if chat_id is None:
+                return
+            await self._application.bot.send_message(chat_id=chat_id, text=cleaned)
+        except Exception:
+            logger.exception("Failed delivering observe-only Watchdog Telegram alert.")
 
     async def _on_start(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         _ = context

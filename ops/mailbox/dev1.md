@@ -15,3 +15,11 @@
 - **Scope:** `apps/api/app/modules/mcp/**`, `apps/api/mcp_servers.json`, `apps/api/app/agent_routers.py`, `apps/api/tests/unit/test_mcp_policy.py`, `apps/api/tests/integration/test_mcp_server_client.py`, `ops/reports/T-014-dev.md`
 - **Summary:** Phase 2 Feature 2.2 — Bidirectional MCP Server (Streamable HTTP JSON-RPC 2.0 `POST /api/v1/mcp`, `GET /api/v1/mcp/tools`, 4 read/auto tools + `propose_task_update` HITL-only write tool), External MCP Client Registry (`apps/api/mcp_servers.json`, `GET /api/v1/mcp/servers`, `POST /api/v1/mcp/servers/{id}/ping`) with default-deny `read=Auto / write=Ask` Permission Policy, and `stdio_bridge.py`.
 - **Execution:** Strictly stay inside allowed scope (Dev2 is running `T-015` in parallel on `modules/watchdog/**`, `core_routers.py`, and `apps/watcher/**`). Please ACK, implement, run unit/integration pytest + `INV-5` boundary tests, write `ops/reports/T-014-dev.md`, and notify Coordinator.
+
+
+---
+### [2026-12-06 15:15 +07:00] Coordinator → Dev1 (`ASSIGNMENT` — `T-017` rev 1, lease_gen 1, branch `feat/phase2-watcher-mcp`)
+- **Task card:** `ops/tasks/T-017.md`
+- **Scope:** `apps/api/app/channels/telegram_bot.py`, `apps/api/app/agent_routers.py`, `apps/api/Dockerfile`, `docker-compose.yml`, `apps/api/tests/integration/test_phase2_e2e.py`, `scripts/verify_phase2.ps1`, `ops/reports/T-017-dev.md`
+- **Summary:** Phase 2 Wave 2 Backend Integration Wiring: `bot.send_watchdog_alert` + `set_watchdog_notifier`, `mcp.set_progress_reporter` -> `WatchdogService.record_event`, Docker mount for `mcp_servers.json`, full `test_phase2_e2e.py`, and host verification script `scripts/verify_phase2.ps1` (Watcher RSS `<30MB`, stack RSS `<=1.2GB`, live hook & MCP smoke).
+- **Execution:** Strictly stay inside allowed scope (DEV2 is running `T-016` in parallel strictly in `apps/web/**`). Please ACK, implement, rebuild `corbenix-api`, run full pytest + `verify_phase2.ps1`, write `ops/reports/T-017-dev.md`, and notify Coordinator.

@@ -437,3 +437,74 @@ export interface PagedAgentTracesResponse {
   page_size: number;
   total_pages: number;
 }
+
+export type WatcherSessionStatus = WatcherSessionSummary["status"];
+
+export type WatchdogConnectionState =
+  | "connected"
+  | "connecting"
+  | "reconnecting"
+  | "disconnected";
+
+export interface WatchdogDeleteResponse {
+  deleted: boolean;
+  session_key: string;
+}
+
+export interface WatchdogWsMessage {
+  type: "snapshot" | "session_update" | "session_removed" | "pong";
+  mode?: string;
+  sessions?: WatcherSessionSummary[];
+  session?: WatcherSessionSummary;
+  session_key?: string;
+}
+
+export type McpPermission = "auto" | "ask";
+export type McpToolMode = "read" | "write";
+
+export interface McpToolInfo {
+  name: string;
+  description: string;
+  permission: McpPermission;
+  input_schema: Record<string, unknown>;
+}
+
+export interface McpToolsDiscoveryResponse {
+  server_name: string;
+  protocol_version: string;
+  endpoint_path: string;
+  tools: McpToolInfo[];
+}
+
+export interface McpServerSummary {
+  id: string;
+  name: string;
+  transport: "streamable_http";
+  url: string;
+  enabled: boolean;
+  default_permission: McpPermission;
+  read_tools: string[];
+  write_tools: string[];
+  status: "configured" | "disabled";
+}
+
+export interface McpServersListResponse {
+  config_path: string;
+  servers: McpServerSummary[];
+}
+
+export interface McpDiscoveredTool {
+  name: string;
+  description: string;
+  mode: McpToolMode;
+  permission: McpPermission;
+  input_schema: Record<string, unknown>;
+}
+
+export interface McpServerPingResponse {
+  ok: boolean;
+  server_id: string;
+  latency_ms: number;
+  tools: McpDiscoveredTool[];
+  message: string;
+}
