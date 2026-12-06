@@ -118,6 +118,23 @@ async def _run_daily_digest_purge() -> None:
             logger.info("Purged %d expired unsaved digest item(s).", purged)
 
 
+async def _run_daily_ai_digest_refresh() -> None:
+    settings = get_settings()
+    try:
+        async with AsyncSessionLocal() as session:
+            summary = await DigestService(
+                session, settings=settings, user_id=settings.corbenix_default_user_id
+            ).refresh_from_sources()
+            logger.info(
+                "Scheduled AI digest refresh checked %d sources, published %d, errors=%d.",
+                summary.sources_checked,
+                summary.published,
+                len(summary.errors),
+            )
+    except Exception:
+        logger.exception("Scheduled AI digest refresh failed gracefully.")
+
+
 async def _report_mcp_agent_progress(event: dict[str, Any]) -> dict[str, Any]:
     """Bridge MCP `report_agent_progress` events into WatchdogService (DB + WS + Telegram)."""
     settings = get_settings()
@@ -188,6 +205,11 @@ async def register_agent_lifespan(app: FastAPI) -> AsyncIterator[None]:
             _run_daily_digest_purge,
             {"hour": 3, "minute": 45},
         )
+        scheduler.register_maintenance_job(
+            "daily_ai_digest_refresh",
+            _run_daily_ai_digest_refresh,
+            {"hour": settings.digest_hour, "minute": settings.digest_minute},
+        )
 
     bot = CorbenixTelegramBot(
         settings,
@@ -220,6 +242,7 @@ async def register_agent_lifespan(app: FastAPI) -> AsyncIterator[None]:
             scheduler.unregister_maintenance_job("hourly_approval_expiry")
             scheduler.unregister_maintenance_job("daily_audio_purge")
             scheduler.unregister_maintenance_job("daily_digest_purge")
+            scheduler.unregister_maintenance_job("daily_ai_digest_refresh")
 
         _runtime_checkpointer = None
         app.state.checkpointer = None

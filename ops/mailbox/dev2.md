@@ -23,3 +23,12 @@
 - **Scope:** `apps/web/**`, `ops/reports/T-016-dev.md`
 - **Summary:** Phase 2 Wave 2 Frontend: `useWatchdogWebSocket` auto-reconnecting live hook, calm non-intrusive `Trạm tác tử cục bộ` live strip on `Bảng việc` (zero clutter when idle) + `Phiên tác tử cục bộ (Trực tiếp)` section on `Giám sát`, and live `Giao thức MCP (2 chiều)` section (Server tools + External MCP servers + live `Kiểm tra` Ping) inside `Trợ lý AI → Kết nối & Công cụ`.
 - **Execution:** Strictly stay inside `apps/web/**` (DEV1 is running `T-017` in parallel on backend wiring). Please ACK, implement, run `typecheck`/`lint`/`vitest`/`build`, rebuild `corbenix-web`, verify live browser E2E (including live WS push + dismiss & MCP UI), write `ops/reports/T-016-dev.md`, and notify Coordinator.
+
+
+---
+### [2026-12-06 16:20 +07:00] Coordinator → Dev2 (`ASSIGNMENT` — `T-019` rev 1, lease_gen 1, branch `feat/phase3-digest-rag-selfhost`)
+- **Task card:** `ops/tasks/T-019.md`
+- **Plan:** `docs/PLAN_PHASE3.md` (Contract v3.0)
+- **Scope:** `apps/api/pyproject.toml`, `apps/api/app/core/{logging_config,token_budget}.py`, `apps/api/app/main.py`, `apps/api/app/modules/memory/**`, `apps/api/tests/unit/test_document_rag.py`, `apps/api/tests/evals/test_retrieval_eval.py`, `ops/reports/T-019-dev.md`
+- **Summary:** Phase 3 Option 1 AI Engineering Upgrade: pure-Python `pypdf` + MD/TXT document parser & overlapping chunker (`POST /api/v1/context-items/upload-document`), cited RAG Q&A (`POST /api/v1/context-items/ask`), `core/token_budget.py` context-window trimmer, `core/logging_config.py` structured JSON logging, and `tests/evals/test_retrieval_eval.py` measuring `Recall@5` & `MRR` across FTS-only vs Vector-only vs Hybrid RRF.
+- **Execution:** Strictly stay inside allowed scope (DEV1 is running `T-018` in parallel on `alembic/0005*`, `modules/digest/**`, `prompts/digest_*.yaml`, and `agent_routers.py`). Please ACK, implement, rebuild `corbenix-api` (to install `pypdf`), run tests & retrieval evals, write `ops/reports/T-019-dev.md`, and notify Coordinator.

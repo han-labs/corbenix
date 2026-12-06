@@ -23,3 +23,12 @@
 - **Scope:** `apps/api/app/channels/telegram_bot.py`, `apps/api/app/agent_routers.py`, `apps/api/Dockerfile`, `docker-compose.yml`, `apps/api/tests/integration/test_phase2_e2e.py`, `scripts/verify_phase2.ps1`, `ops/reports/T-017-dev.md`
 - **Summary:** Phase 2 Wave 2 Backend Integration Wiring: `bot.send_watchdog_alert` + `set_watchdog_notifier`, `mcp.set_progress_reporter` -> `WatchdogService.record_event`, Docker mount for `mcp_servers.json`, full `test_phase2_e2e.py`, and host verification script `scripts/verify_phase2.ps1` (Watcher RSS `<30MB`, stack RSS `<=1.2GB`, live hook & MCP smoke).
 - **Execution:** Strictly stay inside allowed scope (DEV2 is running `T-016` in parallel strictly in `apps/web/**`). Please ACK, implement, rebuild `corbenix-api`, run full pytest + `verify_phase2.ps1`, write `ops/reports/T-017-dev.md`, and notify Coordinator.
+
+
+---
+### [2026-12-06 16:20 +07:00] Coordinator → Dev1 (`ASSIGNMENT` — `T-018` rev 1, lease_gen 1, branch `feat/phase3-digest-rag-selfhost`)
+- **Task card:** `ops/tasks/T-018.md`
+- **Plan:** `docs/PLAN_PHASE3.md` (Contract v3.0)
+- **Scope:** `apps/api/alembic/versions/0005_digest_sources_and_grounding.py`, `apps/api/app/modules/digest/**`, `apps/api/app/prompts/digest_{maker,critic}.yaml`, `apps/api/app/agent_routers.py`, `apps/api/tests/unit/test_digest_curator.py`, `apps/api/tests/evals/test_digest_eval.py`, `ops/reports/T-018-dev.md`
+- **Summary:** Phase 3 Feature 3.1 — AI-Focused Clean Tech Digest: Alembic `0005` (`digest_sources` seeded with 6 AI engineering/research RSS feeds + `digest_items.{embedding,citation_grounded}`), async RSS/Atom fetcher with URL+vector dedup, Maker–Critic LangGraph (drama filter, citation grounding verifier, max 1 revision loop, drops ungrounded drafts), `GET/POST/PATCH/DELETE /api/v1/digest/sources`, `POST /api/v1/digest/refresh`, daily scheduled job, and `test_digest_eval.py` (`>= 98%` Citation Grounding Rate).
+- **Execution:** Strictly stay inside allowed scope (DEV2 is running `T-019` in parallel on `pyproject.toml`, `core/{logging_config,token_budget}.py`, `main.py`, and `modules/memory/**`). Please ACK, implement, run migration + tests + evals, write `ops/reports/T-018-dev.md`, and notify Coordinator.
