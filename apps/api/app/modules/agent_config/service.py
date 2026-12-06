@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import logging
+import os
 import secrets
 import time
 import uuid
@@ -35,14 +36,84 @@ from app.modules.agent_config.schemas import (
     BackupProviderItemResponse,
     SandboxTestRequest,
     SandboxTestResponse,
+    TelegramTestRequest,
+    TelegramTestResponse,
     TestConnectionRequest,
     TestConnectionResponse,
+    ToolIntegrationItem,
 )
 from app.modules.telemetry.service import TelemetryService
 
 logger = logging.getLogger(__name__)
 
 _ENC_PREFIX = "enc:v1:"
+
+DEFAULT_TOOL_INTEGRATIONS: list[dict[str, object]] = [
+    {
+        "id": "inbox_capture",
+        "name": "Tách việc & Ngữ cảnh",
+        "category": "core",
+        "description": "Phân tách nội dung nhập nhanh thành thẻ công việc và tài liệu.",
+        "enabled": True,
+        "phase_status": "active",
+        "endpoint_url": None,
+    },
+    {
+        "id": "voice_stt",
+        "name": "Nhập nhanh bằng giọng nói",
+        "category": "tool",
+        "description": "Nhận diện giọng nói sang chữ và sẵn sàng kết nối Whisper.",
+        "enabled": True,
+        "phase_status": "beta",
+        "endpoint_url": None,
+    },
+    {
+        "id": "digest_curator",
+        "name": "Lọc & Tóm tắt Bảng tin",
+        "category": "tool",
+        "description": "Lọc bỏ tin giật tít và tóm gọn kiến thức cốt lõi theo ngày.",
+        "enabled": True,
+        "phase_status": "active",
+        "endpoint_url": None,
+    },
+    {
+        "id": "daily_rhythm",
+        "name": "Nhắc nhịp sáng / tối",
+        "category": "channel",
+        "description": "Tổng hợp lịch làm việc và cảnh báo quá tải đầu/cuối ngày.",
+        "enabled": True,
+        "phase_status": "active",
+        "endpoint_url": None,
+    },
+    {
+        "id": "mcp_tools",
+        "name": "Công cụ ngoài (MCP / Watcher)",
+        "category": "tool",
+        "description": "Kết nối công cụ cục bộ và tác nhân nền ở giai đoạn tiếp theo.",
+        "enabled": False,
+        "phase_status": "phase2_ready",
+        "endpoint_url": None,
+    },
+]
+
+
+def _default_integrations_copy() -> list[dict[str, object]]:
+    return [dict(item) for item in DEFAULT_TOOL_INTEGRATIONS]
+
+
+def _env_telegram_chat_id(settings: Settings) -> str | None:
+    candidate = (
+        settings.telegram_allowed_chat_id
+        or settings.telegram_allowed_user_id
+        or os.environ.get("TELEGRAM_ALLOWED_CHAT_ID", "")
+    ).strip()
+    return candidate or None
+
+
+def _redact_secret(text: str, secret: str) -> str:
+    if not secret:
+        return text
+    return text.replace(secret, "***")
 
 
 def _derive_key(secret_seed: str) -> bytes:
@@ -159,6 +230,10 @@ class AgentConfigService:
     async def get_or_seed_model(self) -> tuple[AgentConfig, bool]:
         row = await repository.get_by_user(self._session, self._user_id)
         if row is not None:
+            if not row.tool_integrations:
+                row.tool_integrations = _default_integrations_copy()
+                await self._session.commit()
+                await self._session.refresh(row)
             return row, False
 
         p_prov = self._settings.llm_provider.strip().lower()
@@ -174,6 +249,9 @@ class AgentConfigService:
         emb_prov = self._settings.embedding_provider.strip().lower()
         if emb_prov not in ("gemini", "stub"):
             emb_prov = "stub"
+
+        tg_token = self._settings.telegram_bot_token.strip()
+        tg_chat_id = _env_telegram_chat_id(self._settings)
 
         backups: list[dict[str, object]] = []
         if (
@@ -225,6 +303,10 @@ class AgentConfigService:
             ),
             monthly_budget_usd=float(self._settings.monthly_budget_usd),
             custom_instructions="",
+            telegram_enabled=bool(tg_token),
+            telegram_bot_token_encrypted=encrypt_secret(tg_token, self._seed),
+            telegram_chat_id=tg_chat_id,
+            tool_integrations=_default_integrations_copy(),
         )
         created = await repository.create_config(self._session, row)
         await self._session.commit()
@@ -234,6 +316,7 @@ class AgentConfigService:
     def _to_response(self, row: AgentConfig) -> AgentConfigResponse:
         primary_plain = decrypt_secret(row.primary_api_key_encrypted, self._seed)
         stt_plain = decrypt_secret(row.stt_api_key_encrypted, self._seed)
+        tg_plain = decrypt_secret(row.telegram_bot_token_encrypted, self._seed)
         backups_out: list[BackupProviderItemResponse] = []
         for idx, entry in enumerate(sorted(row.backup_providers or [], key=lambda x: int(x.get("priority", 1)))):
             b_plain = decrypt_secret(entry.get("api_key_encrypted"), self._seed)
@@ -249,6 +332,8 @@ class AgentConfigService:
                     priority=int(entry.get("priority", idx + 1)),
                 )
             )
+        raw_integrations = row.tool_integrations or _default_integrations_copy()
+        integrations_out = [ToolIntegrationItem.model_validate(item) for item in raw_integrations]
         return AgentConfigResponse(
             primary_provider=row.primary_provider,  # type: ignore[arg-type]
             primary_model=row.primary_model,
@@ -276,6 +361,11 @@ class AgentConfigService:
             evening_wrapup_time=row.evening_wrapup_time,
             monthly_budget_usd=float(row.monthly_budget_usd),
             custom_instructions=row.custom_instructions,
+            telegram_enabled=bool(row.telegram_enabled),
+            telegram_bot_token_masked=mask_api_key(tg_plain),
+            has_telegram_bot_token=bool(tg_plain),
+            telegram_chat_id=row.telegram_chat_id,
+            tool_integrations=integrations_out,
             updated_at=row.updated_at,
         )
 
@@ -367,6 +457,22 @@ class AgentConfigService:
                 val = getattr(payload, attr)
                 if val is not None:
                     setattr(row, attr, val)
+
+        if "telegram_enabled" in fields and payload.telegram_enabled is not None:
+            row.telegram_enabled = payload.telegram_enabled
+        if "telegram_bot_token" in fields:
+            row.telegram_bot_token_encrypted = self._resolve_updated_secret(
+                row.telegram_bot_token_encrypted, payload.telegram_bot_token
+            )
+        if "telegram_chat_id" in fields:
+            cleaned_chat = (payload.telegram_chat_id or "").strip()
+            row.telegram_chat_id = cleaned_chat or None
+        if "tool_integrations" in fields and payload.tool_integrations is not None:
+            row.tool_integrations = (
+                [item.model_dump() for item in payload.tool_integrations]
+                if payload.tool_integrations
+                else _default_integrations_copy()
+            )
 
         await self._session.commit()
         await self._session.refresh(row)
@@ -642,4 +748,87 @@ class AgentConfigService:
                 model=runtime_cfg.primary.model,
                 latency_ms=latency,
                 reply_text=f"Không thể hoàn tất thử nghiệm ({type(exc).__name__}): {exc}",
+            )
+
+    async def test_telegram(
+        self,
+        payload: TelegramTestRequest,
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> TelegramTestResponse:
+        """Verify Telegram Bot token via `getMe`; never leaks raw bot token in errors."""
+        resolved_token = (payload.bot_token or "").strip()
+        if not resolved_token:
+            row = await repository.get_by_user(self._session, self._user_id)
+            if row is not None:
+                resolved_token = decrypt_secret(row.telegram_bot_token_encrypted, self._seed) or ""
+        if not resolved_token:
+            resolved_token = self._settings.telegram_bot_token.strip()
+
+        if not resolved_token:
+            return TelegramTestResponse(
+                ok=False,
+                bot_username=None,
+                latency_ms=0,
+                message="Chưa có Telegram Bot Token để kiểm tra.",
+            )
+
+        started = time.perf_counter()
+        url = f"https://api.telegram.org/bot{resolved_token}/getMe"
+        try:
+            async with httpx.AsyncClient(timeout=8.0, transport=transport) as client:
+                resp = await client.get(url)
+            latency = int((time.perf_counter() - started) * 1000)
+            try:
+                body = resp.json()
+            except ValueError:
+                body = {}
+
+            if resp.status_code >= 400:
+                desc = _redact_secret(str(body.get("description") or ""), resolved_token).strip()
+                detail = f": {desc}" if desc else ""
+                return TelegramTestResponse(
+                    ok=False,
+                    bot_username=None,
+                    latency_ms=latency,
+                    message=f"Telegram API từ chối kết nối (HTTP {resp.status_code}){detail}.",
+                )
+
+            if isinstance(body, dict) and body.get("ok") is True and isinstance(body.get("result"), dict):
+                username = str(body["result"].get("username") or "").lstrip("@").strip() or None
+                handle_label = f"@{username}" if username else "Telegram Bot"
+                return TelegramTestResponse(
+                    ok=True,
+                    bot_username=username,
+                    latency_ms=latency,
+                    message=f"Kết nối {handle_label} thành công trong {latency} ms.",
+                )
+
+            raw_desc = (
+                str(body.get("description") or "Phản hồi Telegram không hợp lệ.")
+                if isinstance(body, dict)
+                else "Phản hồi Telegram không hợp lệ."
+            )
+            safe_desc = _redact_secret(raw_desc, resolved_token)
+            return TelegramTestResponse(
+                ok=False,
+                bot_username=None,
+                latency_ms=latency,
+                message=f"Telegram không xác nhận bot: {safe_desc}",
+            )
+        except httpx.TimeoutException:
+            latency = int((time.perf_counter() - started) * 1000)
+            return TelegramTestResponse(
+                ok=False,
+                bot_username=None,
+                latency_ms=latency,
+                message="Hết thời gian chờ kết nối Telegram API (8s).",
+            )
+        except httpx.HTTPError as exc:
+            latency = int((time.perf_counter() - started) * 1000)
+            return TelegramTestResponse(
+                ok=False,
+                bot_username=None,
+                latency_ms=latency,
+                message=f"Không thể kết nối Telegram API ({type(exc).__name__}).",
             )

@@ -8,23 +8,59 @@ import {
   ChevronRight,
   ChevronUp,
   Coins,
+  Cpu,
+  Settings2,
   TrendingUp,
 } from "lucide-react";
-import { useTelemetrySummaryQuery, useTelemetryTracesPagedQuery } from "../api/hooks";
+import {
+  useAiSurfacesQuery,
+  useTelemetrySummaryQuery,
+  useTelemetryTracesPagedQuery,
+} from "../api/hooks";
+import type { AiSurfaceStatus } from "../types/corbenix";
 import { currentVnYearMonth, formatUsd, formatVnDateTime } from "../utils/format";
 
 const PAGE_SIZE = 15;
 
-export function MonitorView() {
+const SURFACE_STATUS_META: Record<
+  AiSurfaceStatus,
+  { label: string; pillClass: string }
+> = {
+  active: {
+    label: "Đang dùng",
+    pillClass: "border-olive/45 bg-olive-tint text-olive-ink",
+  },
+  standby: {
+    label: "Chờ sẵn",
+    pillClass: "border-ochre/45 bg-ochre-tint text-ochre-ink",
+  },
+  disabled: {
+    label: "Đang tắt",
+    pillClass: "border-aged-stone bg-parchment text-muted-stone",
+  },
+  error: {
+    label: "Có lỗi",
+    pillClass: "border-wax-crimson/45 bg-crimson-tint text-crimson-ink",
+  },
+};
+
+interface MonitorViewProps {
+  onOpenAgentConfig?: () => void;
+}
+
+export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
   const month = currentVnYearMonth();
   const [summaryExpanded, setSummaryExpanded] = useState(false);
+  const [expandedSurfaceId, setExpandedSurfaceId] = useState<string | null>(null);
   const [historyExpanded, setHistoryExpanded] = useState(false);
   const [page, setPage] = useState(1);
 
   const summaryQuery = useTelemetrySummaryQuery(month, true);
+  const surfacesQuery = useAiSurfacesQuery(month, true);
   const tracesQuery = useTelemetryTracesPagedQuery(page, PAGE_SIZE, true);
 
   const summary = summaryQuery.data;
+  const surfaces = surfacesQuery.data?.surfaces ?? [];
   const paged = tracesQuery.data;
   const traces = paged?.items ?? [];
   const totalRecords = paged?.total ?? 0;
@@ -74,7 +110,6 @@ export function MonitorView() {
           </button>
         </div>
 
-        {/* Highlight Bar: Monthly Cost vs Budget + Notable Alerts Only */}
         {summaryQuery.isLoading ? (
           <div className="h-14 rounded-xl bg-parchment/60 animate-pulse border border-aged-stone" />
         ) : (
@@ -122,7 +157,6 @@ export function MonitorView() {
           </div>
         )}
 
-        {/* Expandable Detailed Breakdown */}
         {summaryExpanded && !summaryQuery.isLoading && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
             <div className="rounded-xl border border-aged-stone bg-white/75 p-4 space-y-1.5">
@@ -157,7 +191,7 @@ export function MonitorView() {
         )}
       </header>
 
-      {(summaryQuery.isError || tracesQuery.isError) && (
+      {(summaryQuery.isError || surfacesQuery.isError || tracesQuery.isError) && (
         <div
           role="alert"
           className="flex items-start gap-2.5 rounded-xl border border-wax-crimson/45 bg-crimson-tint px-4 py-3 text-sm text-crimson-ink"
@@ -166,12 +200,149 @@ export function MonitorView() {
           <span>
             {summaryQuery.error instanceof Error
               ? summaryQuery.error.message
-              : tracesQuery.error instanceof Error
-                ? tracesQuery.error.message
-                : "Không tải được dữ liệu giám sát."}
+              : surfacesQuery.error instanceof Error
+                ? surfacesQuery.error.message
+                : tracesQuery.error instanceof Error
+                  ? tracesQuery.error.message
+                  : "Không tải được dữ liệu giám sát."}
           </span>
         </div>
       )}
+
+      {/* Middle Section: Clickable AI Surfaces Overview */}
+      <section aria-label="Các vùng dùng AI trong hệ thống" className="codex-card p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Cpu className="w-5 h-5 text-slate-ink" aria-hidden="true" />
+            <div>
+              <h2 className="font-serif text-[19px] font-semibold text-iron-ink">
+                Các vùng dùng AI trong hệ thống
+              </h2>
+              <p className="text-[13px] text-muted-stone">
+                Bấm từng vùng để xem chi tiết lượt gọi, độ trễ, chi phí hoặc mở cấu hình nhanh.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {surfacesQuery.isLoading ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 animate-pulse">
+            {[1, 2, 3, 4, 5, 6].map((n) => (
+              <div key={n} className="h-24 rounded-xl bg-parchment/60 border border-aged-stone" />
+            ))}
+          </div>
+        ) : surfaces.length === 0 ? (
+          <p className="text-sm text-muted-stone">
+            Chưa có dữ liệu trạng thái các vùng AI trong tháng này.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 items-start">
+            {surfaces.map((surface) => {
+              const isExpanded = expandedSurfaceId === surface.id;
+              const statusMeta = SURFACE_STATUS_META[surface.status] ?? SURFACE_STATUS_META.standby;
+
+              return (
+                <div
+                  key={surface.id}
+                  className={`rounded-xl border transition-colors ${
+                    isExpanded
+                      ? "border-forest-moss/65 bg-white/95 shadow-codex"
+                      : "border-aged-stone bg-vellum/75 hover:bg-white/90"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    aria-expanded={isExpanded}
+                    onClick={() =>
+                      setExpandedSurfaceId((prev) => (prev === surface.id ? null : surface.id))
+                    }
+                    className="w-full p-4 text-left space-y-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss rounded-xl"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-iron-ink leading-snug">
+                          {surface.name}
+                        </p>
+                        <p className="text-[12px] text-muted-stone truncate">
+                          {surface.provider} / {surface.model}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span
+                          className={`inline-block rounded-full border px-2.5 py-0.5 text-[12px] font-medium ${statusMeta.pillClass}`}
+                        >
+                          {statusMeta.label}
+                        </span>
+                        {isExpanded ? (
+                          <ChevronUp className="w-4 h-4 text-muted-stone" aria-hidden="true" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4 text-muted-stone" aria-hidden="true" />
+                        )}
+                      </div>
+                    </div>
+                  </button>
+
+                  {isExpanded && (
+                    <div className="px-4 pb-4 pt-2 border-t border-aged-stone/70 space-y-3 text-[13px]">
+                      <dl className="grid grid-cols-2 gap-x-3 gap-y-2 tabular-nums">
+                        <div>
+                          <dt className="text-muted-stone">Khu vực</dt>
+                          <dd className="font-medium text-iron-ink">{surface.area_label}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-muted-stone">Lượt gọi tháng</dt>
+                          <dd className="font-medium text-iron-ink">{surface.calls_this_month}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-muted-stone">Độ trễ TB</dt>
+                          <dd className="font-medium text-iron-ink">
+                            {Math.round(surface.avg_latency_ms)} ms
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-muted-stone">Chi phí</dt>
+                          <dd className="font-medium text-iron-ink">
+                            {formatUsd(surface.cost_usd)}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-muted-stone">Lỗi / Dự phòng</dt>
+                          <dd className="font-medium text-iron-ink">
+                            {surface.error_count} lỗi · {surface.backup_count} dự phòng
+                          </dd>
+                        </div>
+                      </dl>
+
+                      {surface.notes && (
+                        <p className="text-[13px] text-muted-stone leading-relaxed">
+                          {surface.notes}
+                        </p>
+                      )}
+
+                      {onOpenAgentConfig && (
+                        <div className="pt-1 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenAgentConfig();
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-aged-stone bg-vellum hover:bg-parchment px-3 py-1.5 text-[13px] font-medium text-iron-ink cursor-pointer"
+                          >
+                            <Settings2 className="w-3.5 h-3.5 text-forest-ink" aria-hidden="true" />
+                            <span>Cấu hình</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       {/* Collapsible Accordion: 15 Newest Execution Records Per Page */}
       <section className="codex-card overflow-hidden">

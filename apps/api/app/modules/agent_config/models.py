@@ -121,3 +121,12 @@ class AgentConfig(TimestampUserMixin, Base):
     custom_instructions: Mapped[str] = mapped_column(
         Text, nullable=False, default="", server_default=text("''")
     )
+
+    telegram_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    telegram_bot_token_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    telegram_chat_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    tool_integrations: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )

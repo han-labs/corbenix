@@ -65,17 +65,13 @@ export function AuthGate({
                 Corbenix
               </h1>
               <p className="text-[13px] text-muted-stone">
-                Trợ lý cá nhân trung thực · Bảng việc &amp; Điều phối AI
+                Personal AI Agent
               </p>
             </div>
           </div>
         </div>
 
         <div className="p-7 space-y-5">
-          <p className="text-sm text-muted-stone leading-relaxed">
-            Gom gọn mọi ý tưởng đang rối vào bảng việc trực quan, giữ nhịp mỗi ngày và kiểm soát hoàn toàn mọi thao tác của trợ lý AI.
-          </p>
-
           <div className="flex items-center justify-between gap-3 rounded-xl bg-vellum/75 border border-aged-stone px-4 py-2.5 text-sm">
             <span className="font-medium text-muted-stone">Trạng thái hệ thống</span>
             {healthLoading ? (
@@ -83,7 +79,7 @@ export function AuthGate({
             ) : apiHealthy ? (
               <span className="inline-flex items-center gap-1.5 font-medium text-olive-ink">
                 <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>Sẵn sàng hoạt động</span>
+                <span>Sẵn sàng</span>
               </span>
             ) : (
               <span className="inline-flex items-center gap-1.5 font-medium text-crimson-ink">
@@ -99,7 +95,7 @@ export function AuthGate({
                 htmlFor="corbenix-token-input"
                 className="block text-sm font-medium text-iron-ink mb-2"
               >
-                Mã truy cập cục bộ
+                Mã truy cập
               </label>
               <div className="relative flex items-center">
                 <KeyRound
@@ -131,9 +127,6 @@ export function AuthGate({
                   )}
                 </button>
               </div>
-              <p className="mt-2 text-[13px] text-muted-stone">
-                Chỉ lưu tạm trên trình duyệt của bạn để mở dữ liệu cục bộ.
-              </p>
             </div>
 
             {combinedError && (
@@ -151,7 +144,7 @@ export function AuthGate({
               disabled={isSubmitting}
               className="w-full rounded-xl bg-forest-moss hover:bg-forest-deep disabled:opacity-60 text-sidebar-ink font-medium text-sm py-2.5 px-4 transition-colors cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-forest-moss"
             >
-              {isSubmitting ? "Đang xác thực..." : "Mở bàn làm việc"}
+              {isSubmitting ? "Đang xác thực..." : "Đăng nhập"}
             </button>
           </form>
         </div>

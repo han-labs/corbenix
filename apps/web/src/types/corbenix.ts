@@ -262,6 +262,19 @@ export interface BackupProviderUpdateInput {
   priority: number;
 }
 
+export type ToolIntegrationCategory = "core" | "channel" | "tool";
+export type ToolIntegrationPhaseStatus = "active" | "beta" | "phase2_ready";
+
+export interface ToolIntegrationItem {
+  id: string;
+  name: string;
+  category: ToolIntegrationCategory;
+  description: string;
+  enabled: boolean;
+  phase_status: ToolIntegrationPhaseStatus;
+  endpoint_url: string | null;
+}
+
 export interface AgentConfigResponse {
   primary_provider: PrimaryProviderType;
   primary_model: string;
@@ -289,6 +302,11 @@ export interface AgentConfigResponse {
   evening_wrapup_time: string;
   monthly_budget_usd: number;
   custom_instructions: string;
+  telegram_enabled: boolean;
+  telegram_bot_token_masked: string | null;
+  has_telegram_bot_token: boolean;
+  telegram_chat_id: string | null;
+  tool_integrations: ToolIntegrationItem[];
   updated_at: string;
 }
 
@@ -317,6 +335,45 @@ export interface AgentConfigUpdateInput {
   evening_wrapup_time: string;
   monthly_budget_usd: number;
   custom_instructions: string;
+  telegram_enabled?: boolean;
+  telegram_bot_token?: string | null;
+  telegram_chat_id?: string | null;
+  tool_integrations?: ToolIntegrationItem[];
+}
+
+export interface TelegramTestInput {
+  bot_token?: string | null;
+  chat_id?: string | null;
+}
+
+export interface TelegramTestResponse {
+  ok: boolean;
+  bot_username: string | null;
+  latency_ms: number;
+  message: string;
+}
+
+export type AiSurfaceStatus = "active" | "standby" | "disabled" | "error";
+
+export interface AiSurfaceItem {
+  id: string;
+  name: string;
+  area_label: string;
+  provider: string;
+  model: string;
+  status: AiSurfaceStatus;
+  enabled: boolean;
+  backup_count: number;
+  calls_this_month: number;
+  error_count: number;
+  avg_latency_ms: number;
+  cost_usd: number;
+  notes: string;
+}
+
+export interface AiSurfacesResponse {
+  month: string;
+  surfaces: AiSurfaceItem[];
 }
 
 export interface AgentTestConnectionInput {

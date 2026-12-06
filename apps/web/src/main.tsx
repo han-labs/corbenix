@@ -13,6 +13,18 @@ const queryClient = new QueryClient({
   },
 });
 
+// Reload once automatically when a newly deployed PWA Service Worker replaces an active one.
+if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let hasReloadedForUpdate = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (hadController && !hasReloadedForUpdate) {
+      hasReloadedForUpdate = true;
+      window.location.reload();
+    }
+  });
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>

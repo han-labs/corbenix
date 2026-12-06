@@ -11,6 +11,8 @@ from app.modules.agent_config.schemas import (
     AgentConfigUpdateRequest,
     SandboxTestRequest,
     SandboxTestResponse,
+    TelegramTestRequest,
+    TelegramTestResponse,
     TestConnectionRequest,
     TestConnectionResponse,
 )
@@ -68,3 +70,15 @@ async def run_agent_sandbox_test(
     return await AgentConfigService(
         session, settings=settings, user_id=settings.corbenix_default_user_id
     ).run_sandbox_test(payload)
+
+
+@router.post("/test-telegram", response_model=TelegramTestResponse)
+async def test_agent_telegram(
+    payload: TelegramTestRequest,
+    session: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> TelegramTestResponse:
+    """Verify Telegram bot token via `getMe` without ever exposing raw token text."""
+    return await AgentConfigService(
+        session, settings=settings, user_id=settings.corbenix_default_user_id
+    ).test_telegram(payload)

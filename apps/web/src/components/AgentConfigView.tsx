@@ -4,9 +4,12 @@ import {
   ArrowDown,
   ArrowUp,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Eye,
   EyeOff,
   Loader2,
+  MessageSquare,
   Play,
   Plus,
   Save,
@@ -14,12 +17,14 @@ import {
   Sparkles,
   Trash2,
   Volume2,
+  Wrench,
   Zap,
 } from "lucide-react";
 import {
   useAgentConfigQuery,
   useSandboxTestAgentMutation,
   useTestAgentConnectionMutation,
+  useTestTelegramMutation,
   useUpdateAgentConfigMutation,
 } from "../api/hooks";
 import type {
@@ -31,9 +36,14 @@ import type {
   PrimaryProviderType,
   ResponseStyle,
   SttProviderType,
+  TelegramTestResponse,
+  ToolIntegrationCategory,
+  ToolIntegrationItem,
+  ToolIntegrationPhaseStatus,
 } from "../types/corbenix";
+import { isSafeHttpUrl } from "../utils/format";
 
-type ConfigSubTab = "primary" | "backup" | "behavior" | "quick_test";
+type ConfigSubTab = "models" | "behavior" | "integrations" | "quick_test";
 
 interface BackupDraft {
   clientKey: string;
@@ -50,9 +60,9 @@ interface BackupDraft {
 }
 
 const SUB_TABS: readonly { id: ConfigSubTab; label: string }[] = [
-  { id: "primary", label: "Mô hình chính" },
-  { id: "backup", label: "Dự phòng" },
+  { id: "models", label: "Mô hình & API" },
   { id: "behavior", label: "Hành vi & Lịch" },
+  { id: "integrations", label: "Kết nối & Công cụ" },
   { id: "quick_test", label: "Kiểm tra nhanh" },
 ] as const;
 
@@ -70,6 +80,83 @@ const MODEL_PRESETS: Record<PrimaryProviderType, readonly string[]> = {
   openrouter: ["google/gemini-2.0-flash-001", "anthropic/claude-3.5-sonnet"],
   openai_compatible: ["gpt-4o-mini", "deepseek-chat"],
   stub: ["stub-rules-v1"],
+};
+
+const CORE_TOOL_IDS = new Set([
+  "inbox_capture",
+  "voice_stt",
+  "digest_curator",
+  "daily_rhythm",
+  "mcp_tools",
+]);
+
+const DEFAULT_TOOL_INTEGRATIONS: readonly ToolIntegrationItem[] = [
+  {
+    id: "inbox_capture",
+    name: "Tách việc & Ngữ cảnh",
+    category: "core",
+    description: "Phân tách nội dung nhập nhanh thành thẻ công việc và tài liệu.",
+    enabled: true,
+    phase_status: "active",
+    endpoint_url: null,
+  },
+  {
+    id: "voice_stt",
+    name: "Nhập nhanh bằng giọng nói",
+    category: "tool",
+    description: "Nhận diện giọng nói sang chữ và sẵn sàng kết nối Whisper.",
+    enabled: true,
+    phase_status: "beta",
+    endpoint_url: null,
+  },
+  {
+    id: "digest_curator",
+    name: "Lọc & Tóm tắt Bảng tin",
+    category: "tool",
+    description: "Lọc bỏ tin giật tít và tóm gọn kiến thức cốt lõi theo ngày.",
+    enabled: true,
+    phase_status: "active",
+    endpoint_url: null,
+  },
+  {
+    id: "daily_rhythm",
+    name: "Nhắc nhịp sáng / tối",
+    category: "channel",
+    description: "Tổng hợp lịch làm việc và cảnh báo quá tải đầu/cuối ngày.",
+    enabled: true,
+    phase_status: "active",
+    endpoint_url: null,
+  },
+  {
+    id: "mcp_tools",
+    name: "Công cụ ngoài (MCP / Watcher)",
+    category: "tool",
+    description: "Kết nối công cụ cục bộ và tác nhân nền ở giai đoạn tiếp theo.",
+    enabled: false,
+    phase_status: "phase2_ready",
+    endpoint_url: null,
+  },
+];
+
+const TOOL_CATEGORY_LABELS: Record<ToolIntegrationCategory, string> = {
+  core: "Cốt lõi",
+  channel: "Kênh",
+  tool: "Công cụ",
+};
+
+const TOOL_PHASE_BADGES: Record<ToolIntegrationPhaseStatus, { label: string; cls: string }> = {
+  active: {
+    label: "Đang dùng",
+    cls: "border-olive/45 bg-olive-tint text-olive-ink",
+  },
+  beta: {
+    label: "Thử nghiệm",
+    cls: "border-ochre/45 bg-ochre-tint text-ochre-ink",
+  },
+  phase2_ready: {
+    label: "Sẵn sàng Phase 2",
+    cls: "border-slate-ink/35 bg-slate-tint text-slate-ink",
+  },
 };
 
 function makeDraftFromConfig(cfg: AgentConfigResponse) {
@@ -118,6 +205,12 @@ function makeDraftFromConfig(cfg: AgentConfigResponse) {
     eveningWrapupTime: cfg.evening_wrapup_time,
     monthlyBudgetUsd: cfg.monthly_budget_usd,
     customInstructions: cfg.custom_instructions ?? "",
+    telegramEnabled: Boolean(cfg.telegram_enabled),
+    telegramChatId: cfg.telegram_chat_id ?? "",
+    toolIntegrations:
+      Array.isArray(cfg.tool_integrations) && cfg.tool_integrations.length > 0
+        ? cfg.tool_integrations
+        : [...DEFAULT_TOOL_INTEGRATIONS],
   };
 }
 
@@ -125,9 +218,11 @@ export function AgentConfigView() {
   const configQuery = useAgentConfigQuery(true);
   const updateMutation = useUpdateAgentConfigMutation();
   const testMutation = useTestAgentConnectionMutation();
+  const telegramTestMutation = useTestTelegramMutation();
   const sandboxMutation = useSandboxTestAgentMutation();
 
-  const [activeSubTab, setActiveSubTab] = useState<ConfigSubTab>("primary");
+  const [activeSubTab, setActiveSubTab] = useState<ConfigSubTab>("models");
+  const [sttEmbedExpanded, setSttEmbedExpanded] = useState(false);
 
   const [primaryProvider, setPrimaryProvider] = useState<PrimaryProviderType>("stub");
   const [primaryModel, setPrimaryModel] = useState("stub-rules-v1");
@@ -161,6 +256,25 @@ export function AgentConfigView() {
   const [eveningWrapupTime, setEveningWrapupTime] = useState("21:30");
   const [monthlyBudgetUsd, setMonthlyBudgetUsd] = useState(5.0);
   const [customInstructions, setCustomInstructions] = useState("");
+
+  // Telegram & Tool Integrations (Contract v1.3)
+  const [telegramEnabled, setTelegramEnabled] = useState(false);
+  const [telegramTokenInput, setTelegramTokenInput] = useState("");
+  const [clearTelegramToken, setClearTelegramToken] = useState(false);
+  const [showTelegramToken, setShowTelegramToken] = useState(false);
+  const [telegramChatId, setTelegramChatId] = useState("");
+  const [telegramTestResult, setTelegramTestResult] = useState<TelegramTestResponse | null>(null);
+  const [telegramTestError, setTelegramTestError] = useState<string | null>(null);
+
+  const [toolIntegrations, setToolIntegrations] = useState<ToolIntegrationItem[]>([
+    ...DEFAULT_TOOL_INTEGRATIONS,
+  ]);
+  const [showAddToolForm, setShowAddToolForm] = useState(false);
+  const [newToolName, setNewToolName] = useState("");
+  const [newToolCategory, setNewToolCategory] = useState<ToolIntegrationCategory>("tool");
+  const [newToolDesc, setNewToolDesc] = useState("");
+  const [newToolUrl, setNewToolUrl] = useState("");
+  const [newToolError, setNewToolError] = useState<string | null>(null);
 
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -205,6 +319,12 @@ export function AgentConfigView() {
     setEveningWrapupTime(d.eveningWrapupTime);
     setMonthlyBudgetUsd(d.monthlyBudgetUsd);
     setCustomInstructions(d.customInstructions);
+    setTelegramEnabled(d.telegramEnabled);
+    setTelegramTokenInput("");
+    setClearTelegramToken(false);
+    setShowTelegramToken(false);
+    setTelegramChatId(d.telegramChatId);
+    setToolIntegrations(d.toolIntegrations);
   }, [configQuery.data]);
 
   const savedConfig = configQuery.data;
@@ -262,6 +382,14 @@ export function AgentConfigView() {
         evening_wrapup_time: eveningWrapupTime,
         monthly_budget_usd: monthlyBudgetUsd,
         custom_instructions: customInstructions,
+        telegram_enabled: telegramEnabled,
+        telegram_bot_token: clearTelegramToken
+          ? ""
+          : telegramTokenInput.trim()
+            ? telegramTokenInput.trim()
+            : undefined,
+        telegram_chat_id: telegramChatId.trim() || null,
+        tool_integrations: toolIntegrations,
       });
       setSaveNotice("Đã lưu cấu hình trợ lý AI.");
     } catch (err) {
@@ -291,6 +419,61 @@ export function AgentConfigView() {
     } finally {
       setTestingSlotKey(null);
     }
+  };
+
+  const handleTestTelegram = async () => {
+    setTelegramTestResult(null);
+    setTelegramTestError(null);
+    try {
+      const res = await telegramTestMutation.mutateAsync({
+        bot_token: clearTelegramToken
+          ? ""
+          : telegramTokenInput.trim()
+            ? telegramTokenInput.trim()
+            : undefined,
+        chat_id: telegramChatId.trim() || null,
+      });
+      setTelegramTestResult(res);
+    } catch (err) {
+      setTelegramTestError(err instanceof Error ? err.message : "Không thể kiểm tra kết nối Telegram.");
+    }
+  };
+
+  const handleAddToolIntegration = () => {
+    const trimmedName = newToolName.trim();
+    if (!trimmedName) {
+      setNewToolError("Vui lòng nhập tên công cụ.");
+      return;
+    }
+    const trimmedUrl = newToolUrl.trim();
+    if (trimmedUrl && !isSafeHttpUrl(trimmedUrl)) {
+      setNewToolError("Đường dẫn công cụ chỉ hỗ trợ định dạng http:// hoặc https://.");
+      return;
+    }
+    setNewToolError(null);
+
+    const slugBase =
+      trimmedName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "_")
+        .replace(/^_+|_+$/g, "")
+        .slice(0, 32) || "custom_tool";
+
+    const nextTool: ToolIntegrationItem = {
+      id: `${slugBase}_${Date.now().toString(36)}`,
+      name: trimmedName,
+      category: newToolCategory,
+      description: newToolDesc.trim() || "Công cụ tích hợp tùy chỉnh.",
+      enabled: true,
+      phase_status: "beta",
+      endpoint_url: trimmedUrl || null,
+    };
+
+    setToolIntegrations((prev) => [...prev, nextTool]);
+    setNewToolName("");
+    setNewToolDesc("");
+    setNewToolUrl("");
+    setShowAddToolForm(false);
   };
 
   const handleRunSandbox = async () => {
@@ -382,7 +565,7 @@ export function AgentConfigView() {
         </div>
       )}
 
-      {/* ONE Single Cohesive Cream-Vellum Card with Internal Sub-Tabs */}
+      {/* ONE Single Cohesive Cream-Vellum Card with 4 Streamlined Sub-Tabs */}
       <form
         id="agent-config-form"
         onSubmit={(e) => void handleSave(e)}
@@ -394,7 +577,7 @@ export function AgentConfigView() {
               Trợ lý AI
             </h1>
             <p className="mt-1 text-sm text-muted-stone">
-              Thiết lập mô hình, nguồn dự phòng, hành vi an toàn và chạy thử trợ lý ngay tại đây.
+              Thiết lập mô hình, hành vi, kết nối Telegram &amp; công cụ, và chạy thử trợ lý trong một nơi.
             </p>
           </div>
           {savedConfig?.has_primary_api_key && !clearPrimaryKey && (
@@ -438,15 +621,36 @@ export function AgentConfigView() {
           </div>
         ) : (
           <div className="p-6">
-            {/* Sub-Tab 1: Mô hình chính + STT & Embedding */}
-            {activeSubTab === "primary" && (
+            {/* Sub-Tab 1: Mô hình & API (Primary + Compact Backup + Collapsible STT/Embedding) */}
+            {activeSubTab === "models" && (
               <div className="space-y-6">
+                {/* Primary Provider & Model */}
                 <div className="space-y-4">
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="w-5 h-5 text-plum-ink" aria-hidden="true" />
-                    <h2 className="font-serif text-[18px] font-semibold text-iron-ink">
-                      Mô hình ngôn ngữ chính
-                    </h2>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="w-5 h-5 text-plum-ink" aria-hidden="true" />
+                      <h2 className="font-serif text-[18px] font-semibold text-iron-ink">
+                        Mô hình ngôn ngữ chính
+                      </h2>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={testingSlotKey === "primary"}
+                      onClick={() =>
+                        void runTestConnection("primary", {
+                          provider: primaryProvider,
+                          model: primaryModel.trim() || MODEL_PRESETS[primaryProvider][0],
+                          base_url: primaryBaseUrl.trim() || null,
+                          api_key: primaryKeyInput.trim() || null,
+                          slot: "primary",
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-aged-stone bg-vellum hover:bg-parchment disabled:opacity-60 px-3 py-1.5 text-sm font-medium text-iron-ink cursor-pointer"
+                    >
+                      <Zap className="w-3.5 h-3.5 text-ochre-ink" aria-hidden="true" />
+                      <span>{testingSlotKey === "primary" ? "Đang thử..." : "Kiểm tra"}</span>
+                    </button>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -567,323 +771,340 @@ export function AgentConfigView() {
                       </div>
                     )}
                   </div>
+
+                  {renderTestBadge("primary")}
                 </div>
 
-                {/* STT & Semantic Embedding inside Sub-Tab 1 */}
-                <div className="pt-5 border-t border-aged-stone space-y-4">
-                  <div className="flex items-center gap-2">
-                    <Volume2 className="w-5 h-5 text-slate-ink" aria-hidden="true" />
-                    <h2 className="font-serif text-[18px] font-semibold text-iron-ink">
-                      Giọng nói &amp; Tìm kiếm ngữ nghĩa
-                    </h2>
+                {/* Compact Backup Provider Chain */}
+                <div className="pt-5 border-t border-aged-stone space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="font-serif text-[18px] font-semibold text-iron-ink">
+                        Nguồn dự phòng
+                      </h2>
+                      <p className="text-[13px] text-muted-stone mt-0.5">
+                        Tự động chuyển sang nguồn kế tiếp theo thứ tự khi mô hình chính lỗi hoặc hết hạn mức.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={addBackupProvider}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-aged-stone bg-vellum hover:bg-parchment px-3.5 py-2 text-sm font-medium text-iron-ink cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" aria-hidden="true" />
+                      <span>Thêm nguồn dự phòng</span>
+                    </button>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div>
-                      <label htmlFor="stt-provider" className="block text-sm font-medium text-iron-ink mb-1.5">
-                        Chuyển giọng nói (STT)
-                      </label>
-                      <select
-                        id="stt-provider"
-                        value={sttProvider}
-                        onChange={(e) => {
-                          const v = e.target.value as SttProviderType;
-                          setSttProvider(v);
-                          setSttModel(v === "groq" ? "whisper-large-v3" : "stub");
-                        }}
-                        className="w-full rounded-xl border border-aged-stone bg-white/85 px-3 py-2 text-sm text-iron-ink cursor-pointer"
-                      >
-                        <option value="groq">Groq Whisper large-v3</option>
-                        <option value="stub">Local Stub (Ngoại tuyến)</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label htmlFor="stt-model" className="block text-sm font-medium text-iron-ink mb-1.5">
-                        Mô hình giọng nói
-                      </label>
-                      <input
-                        id="stt-model"
-                        type="text"
-                        value={sttModel}
-                        onChange={(e) => setSttModel(e.target.value)}
-                        className="w-full rounded-xl border border-aged-stone bg-white/85 px-3 py-2 text-sm text-iron-ink"
-                      />
-                    </div>
-
-                    <div>
-                      <div className="flex items-center justify-between gap-2 mb-1.5">
-                        <label htmlFor="stt-api-key" className="text-sm font-medium text-iron-ink">
-                          API Key STT
-                        </label>
-                        {savedConfig?.has_stt_api_key && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setClearSttKey((prev) => !prev);
-                              setSttKeyInput("");
-                            }}
-                            className="text-[13px] font-medium text-crimson-ink underline cursor-pointer"
-                          >
-                            {clearSttKey ? "Giữ khóa cũ" : "Xóa khóa"}
-                          </button>
-                        )}
-                      </div>
-                      <div className="relative flex items-center">
-                        <input
-                          id="stt-api-key"
-                          type={showSttKey ? "text" : "password"}
-                          disabled={clearSttKey}
-                          value={sttKeyInput}
-                          onChange={(e) => setSttKeyInput(e.target.value)}
-                          placeholder={savedConfig?.stt_api_key_masked ?? "Nhập Groq API key..."}
-                          className="w-full rounded-xl border border-aged-stone bg-white/85 pl-3.5 pr-10 py-2 text-sm text-iron-ink"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowSttKey((prev) => !prev)}
-                          aria-label={showSttKey ? "Ẩn STT API key" : "Hiện STT API key"}
-                          className="absolute right-2.5 p-1 text-muted-stone hover:text-iron-ink cursor-pointer"
-                        >
-                          {showSttKey ? (
-                            <EyeOff className="w-4 h-4" aria-hidden="true" />
-                          ) : (
-                            <Eye className="w-4 h-4" aria-hidden="true" />
-                          )}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <label htmlFor="embedding-provider" className="block text-sm font-medium text-iron-ink mb-1.5">
-                        Tìm kiếm ngữ nghĩa (Embedding)
-                      </label>
-                      <select
-                        id="embedding-provider"
-                        value={embeddingProvider}
-                        onChange={(e) => {
-                          const v = e.target.value as EmbeddingProviderType;
-                          setEmbeddingProvider(v);
-                          setEmbeddingModel(v === "gemini" ? "text-embedding-004" : "stub-hash-768");
-                        }}
-                        className="w-full rounded-xl border border-aged-stone bg-white/85 px-3 py-2 text-sm text-iron-ink cursor-pointer"
-                      >
-                        <option value="gemini">Gemini text-embedding-004</option>
-                        <option value="stub">Local Stub (Hash 768d)</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label htmlFor="embedding-model" className="block text-sm font-medium text-iron-ink mb-1.5">
-                        Mô hình Embedding
-                      </label>
-                      <input
-                        id="embedding-model"
-                        type="text"
-                        value={embeddingModel}
-                        onChange={(e) => setEmbeddingModel(e.target.value)}
-                        className="w-full rounded-xl border border-aged-stone bg-white/85 px-3 py-2 text-sm text-iron-ink"
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Sub-Tab 2: Dự phòng (Ordered Failover Chain) */}
-            {activeSubTab === "backup" && (
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h2 className="font-serif text-[18px] font-semibold text-iron-ink">
-                      Chuỗi nguồn dự phòng tự động
-                    </h2>
-                    <p className="text-[13px] text-muted-stone mt-0.5">
-                      Tự động chuyển sang nguồn kế tiếp theo thứ tự khi mô hình chính lỗi hoặc hết hạn mức.
+                  {backups.length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-aged-stone bg-vellum/50 p-4 text-sm text-muted-stone text-center">
+                      Chưa có nguồn dự phòng. Bấm &ldquo;Thêm nguồn dự phòng&rdquo; để thiết lập dự phòng tự động.
                     </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={addBackupProvider}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-aged-stone bg-vellum hover:bg-parchment px-3.5 py-2 text-sm font-medium text-iron-ink cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4" aria-hidden="true" />
-                    <span>Thêm nguồn dự phòng</span>
-                  </button>
-                </div>
-
-                {backups.length === 0 ? (
-                  <p className="rounded-xl border border-dashed border-aged-stone bg-vellum/50 p-6 text-sm text-muted-stone text-center">
-                    Chưa có nguồn dự phòng. Bấm &ldquo;Thêm nguồn dự phòng&rdquo; để thiết lập dự phòng tự động.
-                  </p>
-                ) : (
-                  <ul className="space-y-3">
-                    {backups.map((b, idx) => {
-                      const slotKey = `backup-${b.clientKey}`;
-                      return (
-                        <li
-                          key={b.clientKey}
-                          className="rounded-xl border border-aged-stone bg-white/80 p-4 space-y-3"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2.5">
-                              <span className="inline-flex items-center justify-center rounded-md bg-forest-moss px-2 py-0.5 text-[13px] font-semibold text-sidebar-ink tabular-nums">
-                                #{idx + 1}
-                              </span>
-                              <label className="inline-flex items-center gap-2 text-sm font-medium text-iron-ink cursor-pointer">
-                                <input
-                                  type="checkbox"
-                                  checked={b.enabled}
-                                  onChange={(e) =>
-                                    setBackups((prev) =>
-                                      prev.map((item, i) =>
-                                        i === idx ? { ...item, enabled: e.target.checked } : item
+                  ) : (
+                    <ul className="space-y-2.5">
+                      {backups.map((b, idx) => {
+                        const slotKey = `backup-${b.clientKey}`;
+                        return (
+                          <li
+                            key={b.clientKey}
+                            className="rounded-xl border border-aged-stone bg-white/80 p-3.5 space-y-2.5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2.5">
+                                <span className="inline-flex items-center justify-center rounded-md bg-forest-moss px-2 py-0.5 text-[13px] font-semibold text-sidebar-ink tabular-nums">
+                                  #{idx + 1}
+                                </span>
+                                <label className="inline-flex items-center gap-2 text-sm font-medium text-iron-ink cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={b.enabled}
+                                    onChange={(e) =>
+                                      setBackups((prev) =>
+                                        prev.map((item, i) =>
+                                          i === idx ? { ...item, enabled: e.target.checked } : item
+                                        )
                                       )
+                                    }
+                                    className="rounded border-aged-stone text-forest-moss cursor-pointer"
+                                  />
+                                  <span>Bật dự phòng</span>
+                                </label>
+                              </div>
+
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={idx === 0}
+                                  onClick={() => moveBackup(idx, -1)}
+                                  aria-label={`Đưa nguồn dự phòng #${idx + 1} lên trên`}
+                                  className="p-1.5 rounded-lg border border-aged-stone/70 text-muted-stone hover:text-iron-ink disabled:opacity-40 cursor-pointer"
+                                >
+                                  <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={idx === backups.length - 1}
+                                  onClick={() => moveBackup(idx, 1)}
+                                  aria-label={`Đưa nguồn dự phòng #${idx + 1} xuống dưới`}
+                                  className="p-1.5 rounded-lg border border-aged-stone/70 text-muted-stone hover:text-iron-ink disabled:opacity-40 cursor-pointer"
+                                >
+                                  <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => removeBackup(idx)}
+                                  aria-label={`Xóa nguồn dự phòng #${idx + 1}`}
+                                  className="p-1.5 rounded-lg border border-wax-crimson/40 text-crimson-ink hover:bg-crimson-tint cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                              <select
+                                aria-label={`Nhà cung cấp dự phòng #${idx + 1}`}
+                                value={b.provider}
+                                onChange={(e) => {
+                                  const nextProv = e.target.value as PrimaryProviderType;
+                                  setBackups((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx
+                                        ? {
+                                            ...item,
+                                            provider: nextProv,
+                                            model: MODEL_PRESETS[nextProv][0],
+                                          }
+                                        : item
                                     )
-                                  }
-                                  className="rounded border-aged-stone text-forest-moss cursor-pointer"
-                                />
-                                <span>Bật dự phòng</span>
-                              </label>
-                            </div>
-
-                            <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                disabled={idx === 0}
-                                onClick={() => moveBackup(idx, -1)}
-                                aria-label={`Đưa nguồn dự phòng #${idx + 1} lên trên`}
-                                className="p-1.5 rounded-lg border border-aged-stone/70 text-muted-stone hover:text-iron-ink disabled:opacity-40 cursor-pointer"
+                                  );
+                                }}
+                                className="rounded-xl border border-aged-stone bg-ivory px-3 py-2 text-sm text-iron-ink cursor-pointer"
                               >
-                                <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={idx === backups.length - 1}
-                                onClick={() => moveBackup(idx, 1)}
-                                aria-label={`Đưa nguồn dự phòng #${idx + 1} xuống dưới`}
-                                className="p-1.5 rounded-lg border border-aged-stone/70 text-muted-stone hover:text-iron-ink disabled:opacity-40 cursor-pointer"
-                              >
-                                <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => removeBackup(idx)}
-                                aria-label={`Xóa nguồn dự phòng #${idx + 1}`}
-                                className="p-1.5 rounded-lg border border-wax-crimson/40 text-crimson-ink hover:bg-crimson-tint cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                              </button>
-                            </div>
-                          </div>
+                                {PRIMARY_PROVIDER_OPTIONS.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </select>
 
-                          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                            <select
-                              aria-label={`Nhà cung cấp dự phòng #${idx + 1}`}
-                              value={b.provider}
-                              onChange={(e) => {
-                                const nextProv = e.target.value as PrimaryProviderType;
-                                setBackups((prev) =>
-                                  prev.map((item, i) =>
-                                    i === idx
-                                      ? {
-                                          ...item,
-                                          provider: nextProv,
-                                          model: MODEL_PRESETS[nextProv][0],
-                                        }
-                                      : item
-                                  )
-                                );
-                              }}
-                              className="rounded-xl border border-aged-stone bg-ivory px-3 py-2 text-sm text-iron-ink cursor-pointer"
-                            >
-                              {PRIMARY_PROVIDER_OPTIONS.map((opt) => (
-                                <option key={opt.value} value={opt.value}>
-                                  {opt.label}
-                                </option>
-                              ))}
-                            </select>
-
-                            <input
-                              type="text"
-                              aria-label={`Mô hình dự phòng #${idx + 1}`}
-                              value={b.model}
-                              onChange={(e) =>
-                                setBackups((prev) =>
-                                  prev.map((item, i) =>
-                                    i === idx ? { ...item, model: e.target.value } : item
-                                  )
-                                )
-                              }
-                              placeholder="Tên mô hình..."
-                              className="rounded-xl border border-aged-stone bg-ivory px-3 py-2 text-sm text-iron-ink"
-                            />
-
-                            <div className="flex gap-2">
                               <input
-                                type={b.showKey ? "text" : "password"}
-                                aria-label={`API key dự phòng #${idx + 1}`}
-                                value={b.apiKeyInput}
+                                type="text"
+                                aria-label={`Mô hình dự phòng #${idx + 1}`}
+                                value={b.model}
                                 onChange={(e) =>
                                   setBackups((prev) =>
                                     prev.map((item, i) =>
-                                      i === idx ? { ...item, apiKeyInput: e.target.value } : item
+                                      i === idx ? { ...item, model: e.target.value } : item
                                     )
                                   )
                                 }
-                                placeholder={b.apiKeyMasked ?? "Nhập API key dự phòng..."}
-                                className="flex-1 rounded-xl border border-aged-stone bg-ivory px-3 py-2 text-sm text-iron-ink"
+                                placeholder="Tên mô hình..."
+                                className="rounded-xl border border-aged-stone bg-ivory px-3 py-2 text-sm text-iron-ink"
                               />
+
+                              <div className="flex gap-2">
+                                <input
+                                  type={b.showKey ? "text" : "password"}
+                                  aria-label={`API key dự phòng #${idx + 1}`}
+                                  value={b.apiKeyInput}
+                                  onChange={(e) =>
+                                    setBackups((prev) =>
+                                      prev.map((item, i) =>
+                                        i === idx ? { ...item, apiKeyInput: e.target.value } : item
+                                      )
+                                    )
+                                  }
+                                  placeholder={b.apiKeyMasked ?? "Nhập API key dự phòng..."}
+                                  className="flex-1 rounded-xl border border-aged-stone bg-ivory px-3 py-2 text-sm text-iron-ink"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={testingSlotKey === slotKey}
+                                  onClick={() =>
+                                    void runTestConnection(slotKey, {
+                                      provider: b.provider,
+                                      model: b.model,
+                                      base_url: b.baseUrl.trim() || null,
+                                      api_key: b.apiKeyInput.trim() || null,
+                                      backup_id: b.id ?? null,
+                                      slot: "backup",
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-xl border border-aged-stone bg-vellum hover:bg-parchment px-3 py-2 text-sm font-medium text-iron-ink cursor-pointer shrink-0"
+                                >
+                                  <Zap className="w-3.5 h-3.5 text-ochre-ink" aria-hidden="true" />
+                                  <span>{testingSlotKey === slotKey ? "Đang thử..." : "Kiểm tra"}</span>
+                                </button>
+                              </div>
+                            </div>
+
+                            {b.provider === "openai_compatible" && (
+                              <input
+                                type="url"
+                                aria-label={`Base URL dự phòng #${idx + 1}`}
+                                value={b.baseUrl}
+                                onChange={(e) =>
+                                  setBackups((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx ? { ...item, baseUrl: e.target.value } : item
+                                    )
+                                  )
+                                }
+                                placeholder="https://api.openai.com/v1"
+                                className="w-full rounded-xl border border-aged-stone bg-ivory px-3 py-2 text-sm text-iron-ink"
+                              />
+                            )}
+
+                            {renderTestBadge(slotKey)}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+
+                {/* Compact Collapsible STT & Embedding Accordion */}
+                <div className="pt-4 border-t border-aged-stone">
+                  <button
+                    type="button"
+                    aria-expanded={sttEmbedExpanded}
+                    onClick={() => setSttEmbedExpanded((prev) => !prev)}
+                    className="w-full flex items-center justify-between gap-3 rounded-xl border border-aged-stone/80 bg-vellum/65 hover:bg-parchment/60 px-4 py-3 text-left cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-2 text-sm font-medium text-iron-ink">
+                      <Volume2 className="w-4 h-4 text-slate-ink" aria-hidden="true" />
+                      <span>Giọng nói (STT) &amp; Tìm kiếm ngữ nghĩa (Embedding)</span>
+                      <span className="text-[12px] text-muted-stone font-normal">
+                        ({sttProvider} · {embeddingProvider})
+                      </span>
+                    </span>
+                    {sttEmbedExpanded ? (
+                      <ChevronUp className="w-4 h-4 text-muted-stone" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-muted-stone" aria-hidden="true" />
+                    )}
+                  </button>
+
+                  {sttEmbedExpanded && (
+                    <div className="mt-3 rounded-xl border border-aged-stone bg-white/75 p-4 space-y-4">
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div>
+                          <label htmlFor="stt-provider" className="block text-sm font-medium text-iron-ink mb-1.5">
+                            Chuyển giọng nói (STT)
+                          </label>
+                          <select
+                            id="stt-provider"
+                            value={sttProvider}
+                            onChange={(e) => {
+                              const v = e.target.value as SttProviderType;
+                              setSttProvider(v);
+                              setSttModel(v === "groq" ? "whisper-large-v3" : "stub");
+                            }}
+                            className="w-full rounded-xl border border-aged-stone bg-white/85 px-3 py-2 text-sm text-iron-ink cursor-pointer"
+                          >
+                            <option value="groq">Groq Whisper large-v3</option>
+                            <option value="stub">Local Stub (Ngoại tuyến)</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <label htmlFor="stt-model" className="block text-sm font-medium text-iron-ink mb-1.5">
+                            Mô hình giọng nói
+                          </label>
+                          <input
+                            id="stt-model"
+                            type="text"
+                            value={sttModel}
+                            onChange={(e) => setSttModel(e.target.value)}
+                            className="w-full rounded-xl border border-aged-stone bg-white/85 px-3 py-2 text-sm text-iron-ink"
+                          />
+                        </div>
+
+                        <div>
+                          <div className="flex items-center justify-between gap-2 mb-1.5">
+                            <label htmlFor="stt-api-key" className="text-sm font-medium text-iron-ink">
+                              API Key STT
+                            </label>
+                            {savedConfig?.has_stt_api_key && (
                               <button
                                 type="button"
-                                disabled={testingSlotKey === slotKey}
-                                onClick={() =>
-                                  void runTestConnection(slotKey, {
-                                    provider: b.provider,
-                                    model: b.model,
-                                    base_url: b.baseUrl.trim() || null,
-                                    api_key: b.apiKeyInput.trim() || null,
-                                    backup_id: b.id ?? null,
-                                    slot: "backup",
-                                  })
-                                }
-                                className="inline-flex items-center gap-1 rounded-xl border border-aged-stone bg-vellum hover:bg-parchment px-3 py-2 text-sm font-medium text-iron-ink cursor-pointer shrink-0"
+                                onClick={() => {
+                                  setClearSttKey((prev) => !prev);
+                                  setSttKeyInput("");
+                                }}
+                                className="text-[13px] font-medium text-crimson-ink underline cursor-pointer"
                               >
-                                <Zap className="w-3.5 h-3.5 text-ochre-ink" aria-hidden="true" />
-                                <span>{testingSlotKey === slotKey ? "Đang thử..." : "Kiểm tra"}</span>
+                                {clearSttKey ? "Giữ khóa cũ" : "Xóa khóa"}
                               </button>
-                            </div>
+                            )}
                           </div>
-
-                          {b.provider === "openai_compatible" && (
+                          <div className="relative flex items-center">
                             <input
-                              type="url"
-                              aria-label={`Base URL dự phòng #${idx + 1}`}
-                              value={b.baseUrl}
-                              onChange={(e) =>
-                                setBackups((prev) =>
-                                  prev.map((item, i) =>
-                                    i === idx ? { ...item, baseUrl: e.target.value } : item
-                                  )
-                                )
-                              }
-                              placeholder="https://api.openai.com/v1"
-                              className="w-full rounded-xl border border-aged-stone bg-ivory px-3 py-2 text-sm text-iron-ink"
+                              id="stt-api-key"
+                              type={showSttKey ? "text" : "password"}
+                              disabled={clearSttKey}
+                              value={sttKeyInput}
+                              onChange={(e) => setSttKeyInput(e.target.value)}
+                              placeholder={savedConfig?.stt_api_key_masked ?? "Nhập Groq API key..."}
+                              className="w-full rounded-xl border border-aged-stone bg-white/85 pl-3.5 pr-10 py-2 text-sm text-iron-ink"
                             />
-                          )}
+                            <button
+                              type="button"
+                              onClick={() => setShowSttKey((prev) => !prev)}
+                              aria-label={showSttKey ? "Ẩn STT API key" : "Hiện STT API key"}
+                              className="absolute right-2.5 p-1 text-muted-stone hover:text-iron-ink cursor-pointer"
+                            >
+                              {showSttKey ? (
+                                <EyeOff className="w-4 h-4" aria-hidden="true" />
+                              ) : (
+                                <Eye className="w-4 h-4" aria-hidden="true" />
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
 
-                          {renderTestBadge(slotKey)}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                          <label htmlFor="embedding-provider" className="block text-sm font-medium text-iron-ink mb-1.5">
+                            Tìm kiếm ngữ nghĩa (Embedding)
+                          </label>
+                          <select
+                            id="embedding-provider"
+                            value={embeddingProvider}
+                            onChange={(e) => {
+                              const v = e.target.value as EmbeddingProviderType;
+                              setEmbeddingProvider(v);
+                              setEmbeddingModel(v === "gemini" ? "text-embedding-004" : "stub-hash-768");
+                            }}
+                            className="w-full rounded-xl border border-aged-stone bg-white/85 px-3 py-2 text-sm text-iron-ink cursor-pointer"
+                          >
+                            <option value="gemini">Gemini text-embedding-004</option>
+                            <option value="stub">Local Stub (Hash 768d)</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <label htmlFor="embedding-model" className="block text-sm font-medium text-iron-ink mb-1.5">
+                            Mô hình Embedding
+                          </label>
+                          <input
+                            id="embedding-model"
+                            type="text"
+                            value={embeddingModel}
+                            onChange={(e) => setEmbeddingModel(e.target.value)}
+                            className="w-full rounded-xl border border-aged-stone bg-white/85 px-3 py-2 text-sm text-iron-ink"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
-            {/* Sub-Tab 3: Hành vi & Lịch */}
+            {/* Sub-Tab 2: Hành vi & Lịch (Streamlined) */}
             {activeSubTab === "behavior" && (
               <div className="space-y-5">
                 <div className="flex items-center gap-2">
@@ -974,7 +1195,7 @@ export function AgentConfigView() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <label className="flex items-center gap-2.5 text-sm text-iron-ink cursor-pointer">
                     <input
                       type="checkbox"
@@ -993,16 +1214,6 @@ export function AgentConfigView() {
                       className="rounded border-aged-stone text-forest-moss cursor-pointer"
                     />
                     <span>Tự tách nhiều việc khi nhập nhanh</span>
-                  </label>
-
-                  <label className="flex items-center gap-2.5 text-sm text-iron-ink cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={autoGenerateFirstStep}
-                      onChange={(e) => setAutoGenerateFirstStep(e.target.checked)}
-                      className="rounded border-aged-stone text-forest-moss cursor-pointer"
-                    />
-                    <span>Tự gợi ý bước khởi động 2–5 phút</span>
                   </label>
                 </div>
 
@@ -1095,6 +1306,338 @@ export function AgentConfigView() {
                     className="w-full rounded-xl border border-aged-stone bg-white/85 px-4 py-2.5 text-sm text-iron-ink"
                   />
                 </div>
+              </div>
+            )}
+
+            {/* Sub-Tab 3: Kết nối & Công cụ (Telegram Quick Config + tool_integrations) */}
+            {activeSubTab === "integrations" && (
+              <div className="space-y-6">
+                {/* Telegram Quick Config */}
+                <section aria-label="Telegram cấu hình nhanh" className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <MessageSquare className="w-5 h-5 text-slate-ink" aria-hidden="true" />
+                      <div>
+                        <h2 className="font-serif text-[18px] font-semibold text-iron-ink">
+                          Telegram (Cấu hình nhanh)
+                        </h2>
+                        <p className="text-[13px] text-muted-stone">
+                          Nhận tóm tắt ngày, cảnh báo quá tải và gửi việc trực tiếp qua bot Telegram.
+                        </p>
+                      </div>
+                    </div>
+
+                    <label className="inline-flex items-center gap-2 rounded-full border border-aged-stone bg-vellum px-3.5 py-1.5 text-sm font-medium text-iron-ink cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={telegramEnabled}
+                        onChange={(e) => setTelegramEnabled(e.target.checked)}
+                        className="rounded border-aged-stone text-forest-moss cursor-pointer"
+                      />
+                      <span>Bật Telegram Bot</span>
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <label htmlFor="telegram-bot-token" className="text-sm font-medium text-iron-ink">
+                          Bot Token
+                        </label>
+                        {savedConfig?.has_telegram_bot_token && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setClearTelegramToken((prev) => !prev);
+                              setTelegramTokenInput("");
+                            }}
+                            className="text-[13px] font-medium text-crimson-ink underline cursor-pointer"
+                          >
+                            {clearTelegramToken ? "Giữ lại token cũ" : "Xóa token đã lưu"}
+                          </button>
+                        )}
+                      </div>
+                      <div className="relative flex items-center">
+                        <input
+                          id="telegram-bot-token"
+                          type={showTelegramToken ? "text" : "password"}
+                          disabled={clearTelegramToken}
+                          value={telegramTokenInput}
+                          onChange={(e) => setTelegramTokenInput(e.target.value)}
+                          placeholder={
+                            clearTelegramToken
+                              ? "Sẽ xóa token khi bấm Lưu cấu hình"
+                              : savedConfig?.telegram_bot_token_masked ?? "123456:ABC-DEF..."
+                          }
+                          className="w-full rounded-xl border border-aged-stone bg-white/85 pl-3.5 pr-10 py-2 text-sm text-iron-ink placeholder:text-muted-stone/80 disabled:bg-parchment/60"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowTelegramToken((prev) => !prev)}
+                          aria-label={showTelegramToken ? "Ẩn Telegram Bot Token" : "Hiện Telegram Bot Token"}
+                          className="absolute right-2.5 p-1 text-muted-stone hover:text-iron-ink cursor-pointer"
+                        >
+                          {showTelegramToken ? (
+                            <EyeOff className="w-4 h-4" aria-hidden="true" />
+                          ) : (
+                            <Eye className="w-4 h-4" aria-hidden="true" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label htmlFor="telegram-chat-id" className="block text-sm font-medium text-iron-ink mb-1.5">
+                        Chat ID
+                      </label>
+                      <div className="flex gap-2">
+                        <input
+                          id="telegram-chat-id"
+                          type="text"
+                          value={telegramChatId}
+                          onChange={(e) => setTelegramChatId(e.target.value)}
+                          placeholder="Ví dụ: 987654321"
+                          className="flex-1 rounded-xl border border-aged-stone bg-white/85 px-3 py-2 text-sm tabular-nums text-iron-ink"
+                        />
+                        <button
+                          type="button"
+                          disabled={telegramTestMutation.isPending}
+                          onClick={() => void handleTestTelegram()}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-aged-stone bg-vellum hover:bg-parchment disabled:opacity-60 px-3.5 py-2 text-sm font-medium text-iron-ink cursor-pointer shrink-0"
+                        >
+                          <Zap className="w-4 h-4 text-ochre-ink" aria-hidden="true" />
+                          <span>
+                            {telegramTestMutation.isPending ? "Đang thử..." : "Kiểm tra Telegram"}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {telegramTestError && (
+                    <div
+                      role="alert"
+                      className="flex items-start gap-2 rounded-xl border border-wax-crimson/45 bg-crimson-tint px-3.5 py-2 text-sm text-crimson-ink"
+                    >
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>{telegramTestError}</span>
+                    </div>
+                  )}
+
+                  {telegramTestResult && (
+                    <div
+                      role="status"
+                      className={`flex items-start gap-2 rounded-xl border px-3.5 py-2 text-sm ${
+                        telegramTestResult.ok
+                          ? "border-olive/50 bg-olive-tint text-olive-ink"
+                          : "border-wax-crimson/45 bg-crimson-tint text-crimson-ink"
+                      }`}
+                    >
+                      {telegramTestResult.ok ? (
+                        <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                      ) : (
+                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                      )}
+                      <span className="tabular-nums">
+                        {telegramTestResult.message}
+                        {telegramTestResult.bot_username
+                          ? ` (@${telegramTestResult.bot_username})`
+                          : ""}{" "}
+                        ({telegramTestResult.latency_ms} ms)
+                      </span>
+                    </div>
+                  )}
+                </section>
+
+                {/* Tool & Channel Integrations Manager */}
+                <section aria-label="Quản lý công cụ và tích hợp" className="pt-5 border-t border-aged-stone space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <Wrench className="w-5 h-5 text-ochre-ink" aria-hidden="true" />
+                      <div>
+                        <h2 className="font-serif text-[18px] font-semibold text-iron-ink">
+                          Quản lý công cụ &amp; Tích hợp
+                        </h2>
+                        <p className="text-[13px] text-muted-stone">
+                          Bật/tắt nhanh từng năng lực trợ lý hoặc khai báo tích hợp bổ sung.
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowAddToolForm((prev) => !prev);
+                        setNewToolError(null);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-aged-stone bg-vellum hover:bg-parchment px-3.5 py-2 text-sm font-medium text-iron-ink cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" aria-hidden="true" />
+                      <span>Thêm công cụ</span>
+                    </button>
+                  </div>
+
+                  {showAddToolForm && (
+                    <div className="rounded-xl border border-aged-stone bg-vellum/80 p-4 space-y-3">
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <div>
+                          <label htmlFor="new-tool-name" className="block text-[13px] font-medium text-iron-ink mb-1">
+                            Tên công cụ
+                          </label>
+                          <input
+                            id="new-tool-name"
+                            type="text"
+                            value={newToolName}
+                            onChange={(e) => setNewToolName(e.target.value)}
+                            placeholder="Ví dụ: Webhook Notion"
+                            className="w-full rounded-xl border border-aged-stone bg-white/90 px-3 py-2 text-sm text-iron-ink"
+                          />
+                        </div>
+
+                        <div>
+                          <label htmlFor="new-tool-category" className="block text-[13px] font-medium text-iron-ink mb-1">
+                            Nhóm
+                          </label>
+                          <select
+                            id="new-tool-category"
+                            value={newToolCategory}
+                            onChange={(e) =>
+                              setNewToolCategory(e.target.value as ToolIntegrationCategory)
+                            }
+                            className="w-full rounded-xl border border-aged-stone bg-white/90 px-3 py-2 text-sm text-iron-ink cursor-pointer"
+                          >
+                            <option value="tool">Công cụ</option>
+                            <option value="channel">Kênh</option>
+                            <option value="core">Cốt lõi</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <label htmlFor="new-tool-url" className="block text-[13px] font-medium text-iron-ink mb-1">
+                            Endpoint URL (tùy chọn)
+                          </label>
+                          <input
+                            id="new-tool-url"
+                            type="url"
+                            value={newToolUrl}
+                            onChange={(e) => setNewToolUrl(e.target.value)}
+                            placeholder="https://example.com/hook"
+                            className="w-full rounded-xl border border-aged-stone bg-white/90 px-3 py-2 text-sm text-iron-ink"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label htmlFor="new-tool-desc" className="block text-[13px] font-medium text-iron-ink mb-1">
+                          Mô tả ngắn
+                        </label>
+                        <input
+                          id="new-tool-desc"
+                          type="text"
+                          value={newToolDesc}
+                          onChange={(e) => setNewToolDesc(e.target.value)}
+                          placeholder="Mục đích sử dụng công cụ..."
+                          className="w-full rounded-xl border border-aged-stone bg-white/90 px-3 py-2 text-sm text-iron-ink"
+                        />
+                      </div>
+
+                      {newToolError && (
+                        <p role="alert" className="text-[13px] font-medium text-crimson-ink">
+                          {newToolError}
+                        </p>
+                      )}
+
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowAddToolForm(false)}
+                          className="rounded-xl border border-aged-stone bg-ivory px-3.5 py-1.5 text-sm font-medium text-iron-ink cursor-pointer"
+                        >
+                          Hủy
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleAddToolIntegration}
+                          className="rounded-xl bg-forest-moss hover:bg-forest-deep px-4 py-1.5 text-sm font-medium text-sidebar-ink cursor-pointer"
+                        >
+                          Xác nhận thêm
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <ul className="space-y-2.5">
+                    {toolIntegrations.map((tool) => {
+                      const phaseBadge =
+                        TOOL_PHASE_BADGES[tool.phase_status] ?? TOOL_PHASE_BADGES.active;
+                      const isCustom = !CORE_TOOL_IDS.has(tool.id);
+
+                      return (
+                        <li
+                          key={tool.id}
+                          className="rounded-xl border border-aged-stone bg-white/80 px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-semibold text-iron-ink">
+                                {tool.name}
+                              </span>
+                              <span className="rounded-md border border-aged-stone bg-parchment/75 px-2 py-0.5 text-[12px] text-muted-stone">
+                                {TOOL_CATEGORY_LABELS[tool.category] ?? tool.category}
+                              </span>
+                              <span
+                                className={`rounded-full border px-2.5 py-0.5 text-[12px] font-medium ${phaseBadge.cls}`}
+                              >
+                                {phaseBadge.label}
+                              </span>
+                            </div>
+                            <p className="text-[13px] text-muted-stone">{tool.description}</p>
+                            {tool.endpoint_url && isSafeHttpUrl(tool.endpoint_url) && (
+                              <p className="text-[12px] text-slate-ink truncate">
+                                {tool.endpoint_url}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            {isCustom && (
+                              <button
+                                type="button"
+                                aria-label={`Xóa công cụ ${tool.name}`}
+                                onClick={() =>
+                                  setToolIntegrations((prev) =>
+                                    prev.filter((item) => item.id !== tool.id)
+                                  )
+                                }
+                                className="p-1.5 rounded-lg border border-wax-crimson/40 text-crimson-ink hover:bg-crimson-tint cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            )}
+                            <label className="inline-flex items-center gap-2 text-sm font-medium text-iron-ink cursor-pointer">
+                              <input
+                                type="checkbox"
+                                aria-label={`Bật hoặc tắt ${tool.name}`}
+                                checked={tool.enabled}
+                                onChange={(e) =>
+                                  setToolIntegrations((prev) =>
+                                    prev.map((item) =>
+                                      item.id === tool.id
+                                        ? { ...item, enabled: e.target.checked }
+                                        : item
+                                    )
+                                  )
+                                }
+                                className="rounded border-aged-stone text-forest-moss cursor-pointer"
+                              />
+                              <span>{tool.enabled ? "Đang bật" : "Đang tắt"}</span>
+                            </label>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
               </div>
             )}
 

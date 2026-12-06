@@ -1,9 +1,12 @@
 """Pydantic v2 response schemas for the telemetry module."""
 
 from datetime import datetime
+from typing import Literal
 import uuid
 
 from pydantic import BaseModel
+
+AiSurfaceStatusLiteral = Literal["active", "standby", "disabled", "error"]
 
 
 class ProviderUsageBreakdownSchema(BaseModel):
@@ -63,3 +66,28 @@ class PagedAgentTracesSchema(BaseModel):
     page: int
     page_size: int
     total_pages: int
+
+
+class AiSurfaceItemSchema(BaseModel):
+    """Live configuration + monthly telemetry metrics for one AI-powered surface in Corbenix."""
+
+    id: str
+    name: str
+    area_label: str
+    provider: str
+    model: str
+    status: AiSurfaceStatusLiteral
+    enabled: bool
+    backup_count: int
+    calls_this_month: int
+    error_count: int
+    avg_latency_ms: float
+    cost_usd: float
+    notes: str
+
+
+class AiSurfacesResponseSchema(BaseModel):
+    """Response for `GET /api/v1/telemetry/ai-surfaces`."""
+
+    month: str
+    surfaces: list[AiSurfaceItemSchema]

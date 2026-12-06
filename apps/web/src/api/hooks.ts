@@ -11,6 +11,7 @@ import type {
   TaskCreateInput,
   TaskStatus,
   TaskUpdateInput,
+  TelegramTestInput,
 } from "../types/corbenix";
 
 export const queryKeys = {
@@ -28,6 +29,7 @@ export const queryKeys = {
   telemetryTraces: (limit: number) => ["telemetry-traces", limit] as const,
   telemetryTracesPaged: (page: number, pageSize: number) =>
     ["telemetry-traces-paged", page, pageSize] as const,
+  aiSurfaces: (month: string) => ["telemetry-ai-surfaces", month] as const,
   agentConfig: ["agent-config"] as const,
   digestFeed: (date?: string, savedOnly?: boolean) =>
     ["digest-feed", date ?? "latest", Boolean(savedOnly)] as const,
@@ -115,6 +117,7 @@ export function useQuickCaptureMutation() {
       void qc.invalidateQueries({ queryKey: ["context-items"] });
       void qc.invalidateQueries({ queryKey: ["telemetry-summary"] });
       void qc.invalidateQueries({ queryKey: ["telemetry-traces"] });
+      void qc.invalidateQueries({ queryKey: ["telemetry-ai-surfaces"] });
     },
   });
 }
@@ -208,6 +211,15 @@ export function useTelemetryTracesPagedQuery(
   });
 }
 
+export function useAiSurfacesQuery(month: string, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.aiSurfaces(month),
+    queryFn: () => corbenixApi.getAiSurfaces(month),
+    enabled,
+    staleTime: 15_000,
+  });
+}
+
 export function useAgentConfigQuery(enabled: boolean) {
   return useQuery({
     queryKey: queryKeys.agentConfig,
@@ -224,6 +236,7 @@ export function useUpdateAgentConfigMutation() {
       corbenixApi.updateAgentConfig(payload),
     onSuccess: (updated) => {
       qc.setQueryData(queryKeys.agentConfig, updated);
+      void qc.invalidateQueries({ queryKey: ["telemetry-ai-surfaces"] });
     },
   });
 }
@@ -232,6 +245,13 @@ export function useTestAgentConnectionMutation() {
   return useMutation({
     mutationFn: (payload: AgentTestConnectionInput) =>
       corbenixApi.testAgentConnection(payload),
+  });
+}
+
+export function useTestTelegramMutation() {
+  return useMutation({
+    mutationFn: (payload: TelegramTestInput) =>
+      corbenixApi.testTelegram(payload),
   });
 }
 
@@ -244,6 +264,7 @@ export function useSandboxTestAgentMutation() {
       void qc.invalidateQueries({ queryKey: ["telemetry-summary"] });
       void qc.invalidateQueries({ queryKey: ["telemetry-traces"] });
       void qc.invalidateQueries({ queryKey: ["telemetry-traces-paged"] });
+      void qc.invalidateQueries({ queryKey: ["telemetry-ai-surfaces"] });
     },
   });
 }

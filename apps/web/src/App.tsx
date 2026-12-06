@@ -362,7 +362,9 @@ export function App() {
             <DigestView onOpenDigestReader={handleOpenDigestReader} />
           )}
 
-          {activeView === "monitor" && <MonitorView />}
+          {activeView === "monitor" && (
+            <MonitorView onOpenAgentConfig={() => setActiveView("agent_config")} />
+          )}
         </div>
       </main>
 

@@ -15,7 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { useDigestFeedQuery, useToggleDigestSaveMutation } from "../api/hooks";
-import type { DigestCategory, DigestItem } from "../types/corbenix";
+import type { DigestItem } from "../types/corbenix";
 import { formatVnShortDate, isSafeHttpUrl } from "../utils/format";
 
 const STORAGE_KEY = "corbenix_digest_prefs_v1";
@@ -57,30 +57,6 @@ function loadDigestPrefs(): DigestPrefs {
     return DEFAULT_PREFS;
   }
 }
-
-const CATEGORY_META: Record<DigestCategory, { label: string; badgeClass: string }> = {
-  ai_models: {
-    label: "AI & Mô hình",
-    badgeClass: "bg-slate-tint text-slate-ink border-slate-ink/35",
-  },
-  engineering: {
-    label: "Kỹ thuật hệ thống",
-    badgeClass: "bg-olive-tint text-olive-ink border-olive/40",
-  },
-  big_tech: {
-    label: "Big Tech",
-    badgeClass: "bg-ochre-tint text-ochre-ink border-ochre/45",
-  },
-  tooling: {
-    label: "Công cụ",
-    badgeClass: "bg-parchment text-iron-ink border-aged-stone",
-  },
-};
-
-const FALLBACK_CATEGORY_META = {
-  label: "Tin công nghệ",
-  badgeClass: "bg-parchment text-muted-stone border-aged-stone",
-};
 
 export interface DigestViewProps {
   onOpenDigestReader: (item: DigestItem) => void;
@@ -154,7 +130,7 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
   const activeDate = savedOnly ? null : selectedDate ?? feed?.selected_date ?? availableDates[0] ?? null;
   const items = feed?.items ?? [];
   const savedCount = feed?.saved_count ?? 0;
-  const retentionDays = feed?.retention_days ?? 7;
+  const retentionDays = feed?.retention_days ?? 3;
 
   return (
     <div className="space-y-5">
@@ -171,7 +147,7 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
 
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-[13px] text-muted-stone tabular-nums">
-            Tin chưa lưu tự dọn sau {retentionDays} ngày
+            Tin chưa lưu tự xóa sau {retentionDays} ngày
           </span>
           <button
             type="button"
@@ -476,7 +452,7 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
           </p>
           <p className="text-sm text-muted-stone">
             {savedOnly
-              ? "Nhấn nút Lưu ở góc bài viết để giữ lại đọc bất cứ lúc nào (bài đã lưu không tự dọn sau 7 ngày)."
+              ? `Nhấn nút Lưu ở góc bài viết để giữ lại đọc bất cứ lúc nào (bài đã lưu không tự xóa sau ${retentionDays} ngày).`
               : "Chọn một ngày khác ở thanh phía trên hoặc kiểm tra nguồn RSS / X trong phần cấu hình."}
           </p>
         </div>
@@ -485,7 +461,6 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
       {!digestQuery.isLoading && !digestQuery.isError && items.length > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {items.map((item) => {
-            const cat = CATEGORY_META[item.category] ?? FALLBACK_CATEGORY_META;
             const isToggling = togglingId === item.id;
             const safeExternal = isSafeHttpUrl(item.source_url);
 
@@ -495,19 +470,12 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
                 onClick={() => onOpenDigestReader(item)}
                 className="codex-card-interactive p-5 flex flex-col justify-between gap-4 cursor-pointer"
               >
-                <div className="space-y-3">
-                  {/* Meta Row */}
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span
-                        className={`inline-block rounded-md border px-2 py-0.5 text-[12px] font-medium ${cat.badgeClass}`}
-                      >
-                        {cat.label}
-                      </span>
-                      <span className="text-[12px] font-medium text-muted-stone tabular-nums">
-                        {item.source_name} · {formatVnShortDate(item.published_date)}
-                      </span>
-                    </div>
+                <div className="space-y-2.5">
+                  {/* Decluttered 1-Line Meta + Save */}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[13px] font-medium text-muted-stone tabular-nums truncate">
+                      {item.source_name} · {formatVnShortDate(item.published_date)}
+                    </span>
 
                     <button
                       type="button"
@@ -532,33 +500,17 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
                     </button>
                   </div>
 
-                  {/* Honest Title & Summary */}
-                  <h2 className="font-serif text-[17px] leading-snug font-semibold text-iron-ink">
+                  {/* Calm Serif Title & Concise 2-Line Summary */}
+                  <h2 className="font-serif text-[17px] leading-snug font-semibold text-iron-ink line-clamp-2">
                     {item.title}
                   </h2>
 
-                  <p className="text-sm leading-relaxed text-muted-stone line-clamp-3">
+                  <p className="text-sm leading-relaxed text-muted-stone line-clamp-2">
                     {item.summary}
                   </p>
-
-                  {/* Key Takeaways Preview */}
-                  {item.key_takeaways.length > 0 && (
-                    <div className="rounded-xl border border-aged-stone/75 bg-vellum/75 px-3 py-2.5 space-y-1">
-                      <p className="text-[12px] font-semibold uppercase tracking-wide text-slate-ink">
-                        Điểm cốt lõi
-                      </p>
-                      <ul className="space-y-1 text-[13px] text-iron-ink list-disc list-inside">
-                        {item.key_takeaways.slice(0, 2).map((point, idx) => (
-                          <li key={idx} className="leading-snug line-clamp-2">
-                            {point}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
                 </div>
 
-                {/* Card Footer */}
+                {/* Minimal Card Footer */}
                 <div className="pt-3 border-t border-aged-stone/60 flex items-center justify-between gap-3">
                   <button
                     type="button"
@@ -578,10 +530,11 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={(e) => e.stopPropagation()}
-                      className="inline-flex items-center gap-1 text-[13px] font-medium text-slate-ink hover:underline"
+                      aria-label={`Đọc bài gốc: ${item.title}`}
+                      title="Đọc bài gốc"
+                      className="inline-flex items-center gap-1 rounded-lg p-1.5 text-slate-ink hover:bg-slate-tint transition-colors"
                     >
-                      <span>Đọc bài gốc</span>
-                      <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                      <ExternalLink className="w-4 h-4" aria-hidden="true" />
                     </a>
                   )}
                 </div>

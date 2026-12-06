@@ -64,7 +64,7 @@ async def toggle_save_digest_item(
     session: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> DigestItemSchema:
-    """Toggle `is_saved` so the article is preserved past 7-day auto-purge."""
+    """Toggle `is_saved` so the article is preserved past 3-day auto-purge."""
     updated = await DigestService(
         session, settings=settings, user_id=settings.corbenix_default_user_id
     ).toggle_save(item_id)

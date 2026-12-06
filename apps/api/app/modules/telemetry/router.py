@@ -18,6 +18,9 @@ from app.modules.agent_config.service import AgentConfigService
 from app.modules.telemetry.models import AgentTrace, LlmUsageLog
 from app.modules.telemetry.schemas import (
     AgentTraceSchema,
+    AiSurfaceItemSchema,
+    AiSurfacesResponseSchema,
+    AiSurfaceStatusLiteral,
     PagedAgentTracesSchema,
     ProviderUsageBreakdownSchema,
     TelemetrySummarySchema,
@@ -265,3 +268,301 @@ async def list_telemetry_traces_paged(
         page_size=page_size,
         total_pages=total_pages,
     )
+
+
+def _classify_trace_surface(graph_name: str, node_name: str) -> str:
+    g = (graph_name or "").strip().lower()
+    n = (node_name or "").strip().lower()
+    if n == "transcribe_audio":
+        return "voice_stt"
+    if g == "memory" or n in ("embed_context_item", "embed_query", "embed"):
+        return "semantic_search"
+    if g.startswith("digest"):
+        return "digest_curator"
+    if g.startswith("rhythm") or g.startswith("telegram"):
+        return "daily_rhythm"
+    if g.startswith("sandbox"):
+        return "sandbox_agent"
+    return "quick_capture"
+
+
+def _resolve_surface_status(
+    enabled: bool, provider: str, has_credentials: bool, backup_count: int = 0
+) -> AiSurfaceStatusLiteral:
+    if not enabled:
+        return "disabled"
+    if provider == "stub":
+        return "standby"
+    if not has_credentials and backup_count == 0:
+        return "error"
+    return "active"
+
+
+@router.get("/ai-surfaces", response_model=AiSurfacesResponseSchema)
+async def get_telemetry_ai_surfaces(
+    month: str | None = Query(default=None),
+    session: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> AiSurfacesResponseSchema:
+    """Return live status and real monthly telemetry aggregates for all 6 AI surfaces."""
+    user_id = settings.corbenix_default_user_id
+    resolved_month, start_utc, end_utc, _days, _elapsed = _month_bounds_utc(
+        month, settings.timezone
+    )
+
+    cfg = await AgentConfigService(
+        session, settings=settings, user_id=user_id
+    ).get_config()
+
+    trace_rows = (
+        await session.execute(
+            select(
+                AgentTrace.trace_id,
+                AgentTrace.graph_name,
+                AgentTrace.node_name,
+                AgentTrace.status,
+                AgentTrace.latency_ms,
+                AgentTrace.trace_metadata,
+            ).where(
+                AgentTrace.user_id == user_id,
+                AgentTrace.created_at >= start_utc,
+                AgentTrace.created_at < end_utc,
+            )
+        )
+    ).all()
+
+    usage_rows = (
+        await session.execute(
+            select(
+                LlmUsageLog.trace_id,
+                LlmUsageLog.provider,
+                LlmUsageLog.model,
+                func.coalesce(func.sum(LlmUsageLog.estimated_cost_usd), 0).label("cost_usd"),
+            )
+            .where(
+                LlmUsageLog.user_id == user_id,
+                LlmUsageLog.created_at >= start_utc,
+                LlmUsageLog.created_at < end_utc,
+            )
+            .group_by(LlmUsageLog.trace_id, LlmUsageLog.provider, LlmUsageLog.model)
+        )
+    ).all()
+
+    cost_by_key: dict[tuple[str, str, str], Decimal] = {}
+    cost_by_trace: dict[str, Decimal] = {}
+    for row in usage_rows:
+        c = Decimal(row.cost_usd)
+        cost_by_key[(row.trace_id, row.provider, row.model)] = c
+        cost_by_trace[row.trace_id] = cost_by_trace.get(row.trace_id, Decimal("0")) + c
+
+    buckets: dict[str, dict[str, object]] = {
+        sid: {"calls": 0, "errors": 0, "lat_sum": 0, "cost": Decimal("0"), "seen": set()}
+        for sid in (
+            "quick_capture",
+            "voice_stt",
+            "semantic_search",
+            "digest_curator",
+            "daily_rhythm",
+            "sandbox_agent",
+        )
+    }
+
+    for tid, g_name, n_name, row_status, latency_ms, meta in trace_rows:
+        sid = _classify_trace_surface(g_name, n_name)
+        bucket = buckets[sid]
+        bucket["calls"] = int(bucket["calls"]) + 1  # type: ignore[arg-type]
+        if row_status != "ok":
+            bucket["errors"] = int(bucket["errors"]) + 1  # type: ignore[arg-type]
+        bucket["lat_sum"] = int(bucket["lat_sum"]) + int(latency_ms)  # type: ignore[arg-type]
+        meta_dict = meta or {}
+        prov = meta_dict.get("provider")
+        mod = meta_dict.get("model")
+        seen: set[tuple[str, str | None, str | None]] = bucket["seen"]  # type: ignore[assignment]
+        if prov and mod and (tid, str(prov), str(mod)) in cost_by_key:
+            key = (tid, str(prov), str(mod))
+            if key not in seen:
+                seen.add(key)
+                bucket["cost"] = Decimal(bucket["cost"]) + cost_by_key[key]  # type: ignore[arg-type]
+        elif tid in cost_by_trace:
+            fb_key = (tid, None, None)
+            if fb_key not in seen:
+                seen.add(fb_key)
+                bucket["cost"] = Decimal(bucket["cost"]) + cost_by_trace[tid]  # type: ignore[arg-type]
+
+    def _stats(sid: str) -> tuple[int, int, float, float]:
+        b = buckets[sid]
+        calls = int(b["calls"])  # type: ignore[arg-type]
+        errors = int(b["errors"])  # type: ignore[arg-type]
+        avg_lat = round(int(b["lat_sum"]) / calls, 2) if calls > 0 else 0.0  # type: ignore[arg-type]
+        cost = float(Decimal(b["cost"]).quantize(Decimal("0.000001")))  # type: ignore[arg-type]
+        return calls, errors, avg_lat, cost
+
+    integ_map = {item.id: item for item in cfg.tool_integrations}
+    enabled_backups = sum(1 for b in cfg.backup_providers if b.enabled)
+    has_primary_creds = cfg.has_primary_api_key or (
+        cfg.primary_provider == "openai_compatible" and bool(cfg.primary_base_url)
+    )
+    has_emb_creds = bool(settings.gemini_api_key.strip()) or (
+        cfg.primary_provider == "gemini" and cfg.has_primary_api_key
+    )
+
+    qc_enabled = integ_map["inbox_capture"].enabled if "inbox_capture" in integ_map else True
+    qc_calls, qc_errs, qc_lat, qc_cost = _stats("quick_capture")
+    qc_status = _resolve_surface_status(
+        qc_enabled, cfg.primary_provider, has_primary_creds, enabled_backups
+    )
+
+    stt_enabled = integ_map["voice_stt"].enabled if "voice_stt" in integ_map else True
+    stt_calls, stt_errs, stt_lat, stt_cost = _stats("voice_stt")
+    stt_status = _resolve_surface_status(stt_enabled, cfg.stt_provider, cfg.has_stt_api_key)
+
+    emb_calls, emb_errs, emb_lat, emb_cost = _stats("semantic_search")
+    emb_status = _resolve_surface_status(True, cfg.embedding_provider, has_emb_creds)
+
+    dg_enabled = integ_map["digest_curator"].enabled if "digest_curator" in integ_map else True
+    dg_calls, dg_errs, dg_lat, dg_cost = _stats("digest_curator")
+    dg_status = _resolve_surface_status(
+        dg_enabled, cfg.primary_provider, has_primary_creds, enabled_backups
+    )
+
+    dr_enabled = integ_map["daily_rhythm"].enabled if "daily_rhythm" in integ_map else True
+    dr_calls, dr_errs, dr_lat, dr_cost = _stats("daily_rhythm")
+    if not dr_enabled:
+        dr_status: AiSurfaceStatusLiteral = "disabled"
+        dr_notes = "Nhắc nhịp sáng / tối đang được tắt trong phần Tích hợp."
+    elif cfg.telegram_enabled:
+        dr_status = "active" if cfg.has_telegram_bot_token else "error"
+        dr_notes = (
+            f"Kênh Telegram bật ({cfg.telegram_chat_id or 'chưa gắn chat ID'}); "
+            f"nhịp {cfg.morning_briefing_time} / {cfg.evening_wrapup_time}."
+            if cfg.has_telegram_bot_token
+            else "Telegram đang bật nhưng chưa lưu Bot Token."
+        )
+    else:
+        dr_status = "standby"
+        dr_notes = (
+            f"Nhắc nhịp chạy trên Web ({cfg.morning_briefing_time} / {cfg.evening_wrapup_time}); "
+            "kênh Telegram chưa bật."
+        )
+
+    sb_calls, sb_errs, sb_lat, sb_cost = _stats("sandbox_agent")
+    sb_status = _resolve_surface_status(
+        True, cfg.primary_provider, has_primary_creds, enabled_backups
+    )
+
+    surfaces = [
+        AiSurfaceItemSchema(
+            id="quick_capture",
+            name="Nhập nhanh & Tách việc",
+            area_label="Bảng việc",
+            provider=cfg.primary_provider,
+            model=cfg.primary_model,
+            status=qc_status,
+            enabled=qc_enabled,
+            backup_count=enabled_backups,
+            calls_this_month=qc_calls,
+            error_count=qc_errs,
+            avg_latency_ms=qc_lat,
+            cost_usd=qc_cost,
+            notes=(
+                "Đã tắt phân tách tự động bằng AI."
+                if not qc_enabled
+                else f"Dùng model chính ({enabled_backups} dự phòng sẵn sàng)."
+                if cfg.primary_provider != "stub"
+                else "Đang chạy chế độ ngoại tuyến (Stub)."
+            ),
+        ),
+        AiSurfaceItemSchema(
+            id="voice_stt",
+            name="Giọng nói (STT)",
+            area_label="Bảng việc",
+            provider=cfg.stt_provider,
+            model=cfg.stt_model,
+            status=stt_status,
+            enabled=stt_enabled,
+            backup_count=0,
+            calls_this_month=stt_calls,
+            error_count=stt_errs,
+            avg_latency_ms=stt_lat,
+            cost_usd=stt_cost,
+            notes=(
+                "Chuyển giọng nói đang tắt."
+                if not stt_enabled
+                else "Chế độ ngoại tuyến (Stub); nối Groq Whisper để đọc âm thanh thật."
+                if cfg.stt_provider == "stub"
+                else "Sẵn sàng nhận diện giọng nói Groq Whisper."
+                if cfg.has_stt_api_key
+                else "Thiếu Groq API Key cho nhận diện giọng nói."
+            ),
+        ),
+        AiSurfaceItemSchema(
+            id="semantic_search",
+            name="Tìm kiếm ngữ nghĩa",
+            area_label="Kho ngữ cảnh",
+            provider=cfg.embedding_provider,
+            model=cfg.embedding_model,
+            status=emb_status,
+            enabled=True,
+            backup_count=0,
+            calls_this_month=emb_calls,
+            error_count=emb_errs,
+            avg_latency_ms=emb_lat,
+            cost_usd=emb_cost,
+            notes=(
+                "Vector 768d ngoại tuyến (Stub) + Full-Text tiếng Việt."
+                if cfg.embedding_provider == "stub"
+                else "Embedding Gemini kết hợp pgvector & FTS tiếng Việt."
+            ),
+        ),
+        AiSurfaceItemSchema(
+            id="digest_curator",
+            name="Lọc & Tóm tắt Bảng tin",
+            area_label="Bảng tin",
+            provider=cfg.primary_provider,
+            model=cfg.primary_model,
+            status=dg_status,
+            enabled=dg_enabled,
+            backup_count=enabled_backups,
+            calls_this_month=dg_calls,
+            error_count=dg_errs,
+            avg_latency_ms=dg_lat,
+            cost_usd=dg_cost,
+            notes=(
+                "Tóm tắt Bảng tin đang tắt trong phần Tích hợp."
+                if not dg_enabled
+                else "Cửa sổ lưu giữ 3 ngày (bài Đã lưu giữ vĩnh viễn)."
+            ),
+        ),
+        AiSurfaceItemSchema(
+            id="daily_rhythm",
+            name="Nhịp ngày & Telegram",
+            area_label="Kênh nhắc việc",
+            provider="telegram" if cfg.telegram_enabled else cfg.primary_provider,
+            model=(cfg.telegram_chat_id or "Telegram Bot") if cfg.telegram_enabled else cfg.primary_model,
+            status=dr_status,
+            enabled=dr_enabled,
+            backup_count=0,
+            calls_this_month=dr_calls,
+            error_count=dr_errs,
+            avg_latency_ms=dr_lat,
+            cost_usd=dr_cost,
+            notes=dr_notes,
+        ),
+        AiSurfaceItemSchema(
+            id="sandbox_agent",
+            name="Kiểm tra nhanh (Sandbox)",
+            area_label="Trợ lý AI",
+            provider=cfg.primary_provider,
+            model=cfg.primary_model,
+            status=sb_status,
+            enabled=True,
+            backup_count=enabled_backups,
+            calls_this_month=sb_calls,
+            error_count=sb_errs,
+            avg_latency_ms=sb_lat,
+            cost_usd=sb_cost,
+            notes=f"Thử nhanh 1 lượt với phong cách {cfg.response_style}, ngôn ngữ {cfg.language}.",
+        ),
+    ]
+
+    return AiSurfacesResponseSchema(month=resolved_month, surfaces=surfaces)

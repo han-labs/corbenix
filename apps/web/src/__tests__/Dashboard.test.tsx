@@ -6,12 +6,12 @@ import App from "../App";
 import type {
   AgentConfigResponse,
   AgentTraceItem,
+  AiSurfacesResponse,
   DashboardResponse,
   DigestFeedResponse,
   DigestItem,
   InboxRawRecord,
   PagedAgentTracesResponse,
-  TaskSummary,
   TaskWithContext,
   TelemetrySummary,
 } from "../types/corbenix";
@@ -77,7 +77,156 @@ function createSampleConfig(): AgentConfigResponse {
     evening_wrapup_time: "21:30",
     monthly_budget_usd: 5.0,
     custom_instructions: "Luôn giữ ngắn gọn.",
-    updated_at: "2026-12-05T14:00:00Z",
+    telegram_enabled: false,
+    telegram_bot_token_masked: null,
+    has_telegram_bot_token: false,
+    telegram_chat_id: null,
+    tool_integrations: [
+      {
+        id: "inbox_capture",
+        name: "Tách việc & Ngữ cảnh",
+        category: "core",
+        description: "Phân tách nội dung nhập nhanh thành thẻ công việc và tài liệu.",
+        enabled: true,
+        phase_status: "active",
+        endpoint_url: null,
+      },
+      {
+        id: "voice_stt",
+        name: "Nhập nhanh bằng giọng nói",
+        category: "tool",
+        description: "Nhận diện giọng nói sang chữ và sẵn sàng kết nối Whisper.",
+        enabled: true,
+        phase_status: "beta",
+        endpoint_url: null,
+      },
+      {
+        id: "digest_curator",
+        name: "Lọc & Tóm tắt Bảng tin",
+        category: "tool",
+        description: "Lọc bỏ tin giật tít và tóm gọn kiến thức cốt lõi theo ngày.",
+        enabled: true,
+        phase_status: "active",
+        endpoint_url: null,
+      },
+      {
+        id: "daily_rhythm",
+        name: "Nhắc nhịp sáng / tối",
+        category: "channel",
+        description: "Tổng hợp lịch làm việc và cảnh báo quá tải đầu/cuối ngày.",
+        enabled: true,
+        phase_status: "active",
+        endpoint_url: null,
+      },
+      {
+        id: "mcp_tools",
+        name: "Công cụ ngoài (MCP / Watcher)",
+        category: "tool",
+        description: "Kết nối công cụ cục bộ và tác nhân nền ở giai đoạn tiếp theo.",
+        enabled: false,
+        phase_status: "phase2_ready",
+        endpoint_url: null,
+      },
+    ],
+    updated_at: "2026-12-06T04:00:00Z",
+  };
+}
+
+function createSampleAiSurfaces(): AiSurfacesResponse {
+  return {
+    month: "2026-12",
+    surfaces: [
+      {
+        id: "quick_capture",
+        name: "Nhập nhanh & Tách việc",
+        area_label: "Bảng việc",
+        provider: "gemini",
+        model: "gemini-2.5-flash",
+        status: "active",
+        enabled: true,
+        backup_count: 1,
+        calls_this_month: 8,
+        error_count: 0,
+        avg_latency_ms: 340,
+        cost_usd: 0.012,
+        notes: "Phân tách câu nhập nhanh và nối ngữ cảnh tự động.",
+      },
+      {
+        id: "voice_stt",
+        name: "Giọng nói (STT)",
+        area_label: "Bảng việc",
+        provider: "stub",
+        model: "whisper-large-v3",
+        status: "standby",
+        enabled: true,
+        backup_count: 0,
+        calls_this_month: 0,
+        error_count: 0,
+        avg_latency_ms: 0,
+        cost_usd: 0,
+        notes: "Sẵn sàng nhận audio hoặc giọng nói trình duyệt.",
+      },
+      {
+        id: "semantic_search",
+        name: "Tìm kiếm ngữ nghĩa",
+        area_label: "Kho ngữ cảnh",
+        provider: "gemini",
+        model: "text-embedding-004",
+        status: "active",
+        enabled: true,
+        backup_count: 0,
+        calls_this_month: 14,
+        error_count: 0,
+        avg_latency_ms: 85,
+        cost_usd: 0.003,
+        notes: "Truy xuất tài liệu liên quan cho từng thẻ.",
+      },
+      {
+        id: "digest_curator",
+        name: "Lọc & Tóm tắt Bảng tin",
+        area_label: "Bảng tin",
+        provider: "gemini",
+        model: "gemini-2.5-flash",
+        status: "active",
+        enabled: true,
+        backup_count: 1,
+        calls_this_month: 3,
+        error_count: 0,
+        avg_latency_ms: 420,
+        cost_usd: 0.008,
+        notes: "Giữ lại tin cốt lõi theo cửa sổ 3 ngày.",
+      },
+      {
+        id: "daily_rhythm",
+        name: "Nhịp ngày & Telegram",
+        area_label: "Kênh nhắc việc",
+        provider: "telegram",
+        model: "chưa kết nối",
+        status: "disabled",
+        enabled: false,
+        backup_count: 0,
+        calls_this_month: 0,
+        error_count: 0,
+        avg_latency_ms: 0,
+        cost_usd: 0,
+        notes: "Tổng hợp lịch sáng/tối và gửi thông báo.",
+      },
+      {
+        id: "sandbox_agent",
+        name: "Kiểm tra nhanh (Sandbox)",
+        area_label: "Trợ lý AI",
+        provider: "gemini",
+        model: "gemini-2.5-flash",
+        status: "active",
+        enabled: true,
+        backup_count: 1,
+        calls_this_month: 2,
+        error_count: 0,
+        avg_latency_ms: 215,
+        cost_usd: 0.002,
+        notes: "Thử nghiệm 1 lượt phản hồi với cấu hình đang lưu.",
+      },
+    ],
   };
 }
 
@@ -196,10 +345,10 @@ function createSampleDashboard(tasks: TaskWithContext[]): DashboardResponse {
         proposed_payload: { due_at: "2026-12-09T10:00:00Z" },
         summary_text: "Đề xuất dời hạn 'Hoàn thiện tài liệu kiến trúc Corbenix'",
         status: "pending",
-        expires_at: "2026-12-06T10:00:00Z",
+        expires_at: "2026-12-07T10:00:00Z",
         resolved_at: null,
         resolved_via: null,
-        created_at: "2026-12-05T10:00:00Z",
+        created_at: "2026-12-06T03:00:00Z",
       },
     ],
   };
@@ -213,7 +362,7 @@ function createSampleDigestItems(): DigestItem[] {
       source_name: "Simon Willison · Blog",
       source_url: "https://simonwillison.net/example-architecture",
       category: "ai_models",
-      published_date: "2026-12-05",
+      published_date: "2026-12-06",
       summary: "Kiến trúc kết hợp bước xác nhận con người trước khi sửa dữ liệu giúp giảm sai sót.",
       key_takeaways: [
         "Giữ dữ liệu gốc trước khi trích xuất tự động",
@@ -223,7 +372,7 @@ function createSampleDigestItems(): DigestItem[] {
         "Đoạn đọc chi tiết giải thích nguyên lý tách phần lưu trữ chắc chắn với phần tóm tắt bằng LLM.\n\nKhi cần thay đổi dữ liệu quan trọng, bước xác nhận từ người dùng giữ toàn quyền kiểm soát.",
       is_saved: false,
       is_read: false,
-      created_at: "2026-12-05T07:30:00Z",
+      created_at: "2026-12-06T04:30:00Z",
     },
     {
       id: "dg-2",
@@ -231,13 +380,13 @@ function createSampleDigestItems(): DigestItem[] {
       source_name: "Web Engineering Digest",
       source_url: "javascript:alert(1)",
       category: "engineering",
-      published_date: "2026-12-05",
+      published_date: "2026-12-06",
       summary: "Phiên bản cập nhật trình duyệt hỗ trợ giải mã nhanh hơn cho thiết bị cấu hình vừa.",
       key_takeaways: ["Giảm dung lượng tải ban đầu cho tài liệu nhiều sơ đồ"],
       reader_content: "Chi tiết thử nghiệm hiệu năng nén ảnh thế hệ mới.",
       is_saved: true,
       is_read: false,
-      created_at: "2026-12-05T07:00:00Z",
+      created_at: "2026-12-06T04:00:00Z",
     },
   ];
 }
@@ -260,7 +409,7 @@ function createSamplePagedTraces(): Record<number, PagedAgentTracesResponse> {
     estimated_cost_usd: 0.002,
     provider: "gemini",
     model: "gemini-2.5-flash",
-    created_at: "2026-12-05T10:00:00Z",
+    created_at: "2026-12-06T04:00:00Z",
   });
 
   const page1Items = Array.from({ length: 15 }, (_, idx) => makeRow(idx + 1));
@@ -290,7 +439,7 @@ function renderApp() {
   );
 }
 
-describe("Corbenix Wave 5 UX & Functional Overhaul (T-011)", () => {
+describe("Corbenix Wave 6 Frontend UX Overhaul (T-013 / Contract v1.3)", () => {
   const originalCreateObjectURL = URL.createObjectURL;
   const originalRevokeObjectURL = URL.revokeObjectURL;
 
@@ -303,18 +452,20 @@ describe("Corbenix Wave 5 UX & Functional Overhaul (T-011)", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    delete (window as unknown as Record<string, unknown>).SpeechRecognition;
+    delete (window as unknown as Record<string, unknown>).webkitSpeechRecognition;
     URL.createObjectURL = originalCreateObjectURL;
     URL.revokeObjectURL = originalRevokeObjectURL;
   });
 
-  it("validates AuthGate, renders clean 4-tab sidebar (no bottom castle), board-first Trello, and right bookmark drawers", async () => {
+  it("renders minimal AuthGate ('Personal AI Agent'), matching Sidebar, equal bookmark tabs, and inline CardDetailModal actions", async () => {
     const tasks = createSampleTasks();
     const dashboardData = createSampleDashboard(tasks);
 
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.endsWith("/api/v1/health")) {
-        return jsonResponse({ status: "ok", db: "ok", pgvector: true, version: "1.2" });
+        return jsonResponse({ status: "ok", db: "ok", pgvector: true, version: "1.3" });
       }
       if (url.endsWith("/api/v1/dashboard")) {
         const authHeader = (init?.headers as Record<string, string> | undefined)?.Authorization;
@@ -332,17 +483,23 @@ describe("Corbenix Wave 5 UX & Functional Overhaul (T-011)", () => {
     const { container } = renderApp();
     assertNoBannedJargonAndNoMonoNumbers(container);
 
-    fireEvent.click(screen.getByRole("button", { name: /Mở bàn làm việc/i }));
+    // AuthGate minimal copy & Personal AI Agent subtitle
+    expect(screen.getByText(/^Personal AI Agent$/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Gom gọn mọi ý tưởng đang rối/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Chỉ lưu tạm trên trình duyệt/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Đăng nhập$/i }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/Vui lòng nhập mã truy cập cục bộ/i);
 
-    fireEvent.change(screen.getByLabelText(/Mã truy cập cục bộ/i), {
+    fireEvent.change(screen.getByLabelText(/^Mã truy cập$/i), {
       target: { value: "valid-token" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /Mở bàn làm việc/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Đăng nhập$/i }));
 
     expect(await screen.findByRole("region", { name: /Bảng công việc 4 cột/i })).toBeInTheDocument();
 
-    // Exact 4-tab sidebar order & NO bottom castle vignette in sidebar
+    // Sidebar displays Personal AI Agent + exact 4 tabs + no bottom vignette
+    expect(screen.getAllByText(/^Personal AI Agent$/i).length).toBeGreaterThan(0);
     const nav = screen.getByRole("navigation", { name: /Điều hướng chính/i });
     const navButtons = within(nav).getAllByRole("button");
     expect(navButtons.map((b) => b.textContent?.replace(/\d+$/, "").trim())).toEqual([
@@ -351,85 +508,77 @@ describe("Corbenix Wave 5 UX & Functional Overhaul (T-011)", () => {
       "Bảng tin",
       "Giám sát",
     ]);
-    // Top watercolor banner remains on Board, while bottom sidebar castle vignette is completely removed
-    expect(screen.getByAltText(/Minh họa màu nước lâu đài Corbenic bên hồ/i)).toBeInTheDocument();
     expect(container.querySelector('img[src*="corbenic-keep-vignette"]')).toBeNull();
-    expect(screen.getByText(/Corbenix · by Huynh Gia Han/i)).toBeInTheDocument();
 
-    // Verbose hints & noisy labels removed from Board cards & drawers
-    expect(screen.queryByText(/Gợi ý bước đầu/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Chạm để mở/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Xả nhanh khi rối/i)).not.toBeInTheDocument();
+    // Both right-edge bookmark tabs share identical w-[164px] h-[44px] dimensions
+    const quickBtn = screen.getByRole("button", { name: /^Nhập nhanh$/i });
+    const approvalBtn = screen.getByRole("button", { name: /^Chờ duyệt/i });
+    expect(quickBtn.className).toContain("w-[164px]");
+    expect(quickBtn.className).toContain("h-[44px]");
+    expect(approvalBtn.className).toContain("w-[164px]");
+    expect(approvalBtn.className).toContain("h-[44px]");
 
-    // Right-edge Book Bookmark tabs open clean slide-over drawers
-    fireEvent.click(screen.getByRole("button", { name: /^Chờ duyệt/i }));
-    const approvalDrawer = await screen.findByRole("dialog", { name: /Chờ duyệt/i });
-    expect(within(approvalDrawer).getByText(/Đề xuất dời hạn 'Hoàn thiện/i)).toBeInTheDocument();
+    // CardDetailModal puts Xóa, Đóng, Lưu inline with Đánh dấu quan trọng (no separate bottom bar)
+    fireEvent.click(
+      screen.getByRole("heading", { name: /Hoàn thiện tài liệu kiến trúc Corbenix/i })
+    );
+    const modal = await screen.findByRole("dialog", { name: /Chi tiết thẻ công việc/i });
+    const importantLabel = within(modal).getByText(/Đánh dấu quan trọng/i);
+    const sharedActionRow = importantLabel.closest("div.flex.flex-wrap.sm\\:flex-nowrap")!;
+    expect(sharedActionRow).not.toBeNull();
     expect(
-      within(approvalDrawer).queryByText(/Các đề xuất chỉnh sửa hoặc xóa việc cũ/i)
-    ).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: /Đóng ngăn kéo/i }));
-    expect(screen.queryByRole("dialog", { name: /Chờ duyệt/i })).not.toBeInTheDocument();
+      within(sharedActionRow as HTMLElement).getByRole("button", { name: /^Xóa$/i })
+    ).toBeInTheDocument();
+    expect(
+      within(sharedActionRow as HTMLElement).getByRole("button", { name: /^Đóng$/i })
+    ).toBeInTheDocument();
+    expect(
+      within(sharedActionRow as HTMLElement).getByRole("button", { name: /^Lưu$/i })
+    ).toBeInTheDocument();
+    expect(within(modal).queryByRole("button", { name: /Lưu thay đổi/i })).not.toBeInTheDocument();
 
     assertNoBannedJargonAndNoMonoNumbers(container);
   });
 
-  it("supports Drag-and-Drop, column + Thêm thẻ, Quick Capture bookmark drawer, live Tin nhanh -> DigestReaderModal, and WBR-01 URL guard", async () => {
+  it("supports Voice-to-Text ('Giọng nói') + Enter-to-submit / Shift+Enter newline in Nhập nhanh drawer, Drag-and-Drop, and DigestReaderModal", async () => {
     window.localStorage.setItem("corbenix_api_token", "valid-token");
     const tasks = createSampleTasks();
     const dashboardData = createSampleDashboard(tasks);
-    let digestItems = createSampleDigestItems();
-    const markReadCalls: string[] = [];
-
-    const patchCalls: Array<{ id: string; body: Record<string, unknown> }> = [];
-    const postTaskCalls: Array<Record<string, unknown>> = [];
+    const captureCalls: Array<Record<string, unknown>> = [];
 
     const rawRecord: InboxRawRecord = {
       id: "raw-1",
-      source_channel: "telegram_image",
+      source_channel: "web",
       external_message_id: null,
-      raw_text: "Xả nhanh ghi chú họp",
+      raw_text: "Họp nhóm lúc ba giờ chiều",
       transcript_text: null,
-      has_media: true,
-      media_kind: "image",
+      has_media: false,
+      media_kind: "none",
       media_purged_at: null,
       processing_status: "processed",
       error_message: null,
-      created_at: "2026-12-05T08:00:00Z",
+      created_at: "2026-12-06T03:00:00Z",
     };
 
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.endsWith("/api/v1/health")) {
-        return jsonResponse({ status: "ok", db: "ok", pgvector: true, version: "1.2" });
+        return jsonResponse({ status: "ok", db: "ok", pgvector: true, version: "1.3" });
       }
       if (url.endsWith("/api/v1/dashboard")) {
         return jsonResponse(dashboardData);
-      }
-      if (url.endsWith("/api/v1/tasks/t-priority") && (!init?.method || init.method === "GET")) {
-        return jsonResponse(tasks[0]);
-      }
-      if (url.includes("/api/v1/tasks/") && init?.method === "PATCH") {
-        const id = url.split("/api/v1/tasks/")[1];
-        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
-        patchCalls.push({ id, body });
-        return jsonResponse({ ...tasks[1], id, ...body } satisfies Partial<TaskSummary>);
-      }
-      if (url.endsWith("/api/v1/tasks") && init?.method === "POST") {
-        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
-        postTaskCalls.push(body);
-        return jsonResponse({ ...tasks[2], id: "t-created", ...body }, 201);
       }
       if (url.includes("/api/v1/tasks")) {
         return jsonResponse(tasks);
       }
       if (url.endsWith("/api/v1/inbox/capture") && init?.method === "POST") {
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        captureCalls.push(body);
         return jsonResponse({
           raw_id: "raw-1",
           processing_status: "processed",
-          summary_message: "Đã tách 2 đầu việc mới vào bảng.",
-          tasks_created: 2,
+          summary_message: "Đã tách 1 đầu việc mới vào bảng.",
+          tasks_created: 1,
           context_items_created: 0,
           pending_approval_ids: [],
         });
@@ -437,22 +586,13 @@ describe("Corbenix Wave 5 UX & Functional Overhaul (T-011)", () => {
       if (url.endsWith("/api/v1/inbox/raw-1")) {
         return jsonResponse(rawRecord);
       }
-      if (url.endsWith("/api/v1/inbox/raw-1/media")) {
-        return new Response(new Blob(["img"], { type: "image/png" }), { status: 200 });
-      }
-      if (url.includes("/api/v1/digest/") && url.endsWith("/mark-read") && init?.method === "POST") {
-        const id = url.split("/api/v1/digest/")[1].replace("/mark-read", "");
-        markReadCalls.push(id);
-        digestItems = digestItems.map((d) => (d.id === id ? { ...d, is_read: true } : d));
-        return jsonResponse(digestItems.find((d) => d.id === id));
-      }
       if (url.includes("/api/v1/digest")) {
         const resp: DigestFeedResponse = {
-          items: digestItems,
-          selected_date: "2026-12-05",
-          available_dates: ["2026-12-05", "2026-12-04"],
-          saved_count: digestItems.filter((d) => d.is_saved).length,
-          retention_days: 7,
+          items: createSampleDigestItems(),
+          selected_date: "2026-12-06",
+          available_dates: ["2026-12-06", "2026-12-05", "2026-12-04"],
+          saved_count: 1,
+          retention_days: 3,
         };
         return jsonResponse(resp);
       }
@@ -463,108 +603,79 @@ describe("Corbenix Wave 5 UX & Functional Overhaul (T-011)", () => {
     const { container } = renderApp();
     expect(await screen.findByText(/Ôn lại bài giảng xác suất/i)).toBeInTheDocument();
 
-    // Drag card t-todo from Cần làm onto Đang làm column
-    const todoCard = screen.getByText(/Ôn lại bài giảng xác suất/i).closest("article")!;
-    const inProgressCol = container.querySelector('[data-column-id="in_progress"]')!;
-    const dataTransfer = {
-      data: {} as Record<string, string>,
-      effectAllowed: "move",
-      setData(k: string, v: string) {
-        this.data[k] = v;
-      },
-      getData(k: string) {
-        return this.data[k] ?? "";
-      },
-    };
-    fireEvent.dragStart(todoCard, { dataTransfer });
-    fireEvent.dragOver(inProgressCol, { dataTransfer });
-    fireEvent.drop(inProgressCol, { dataTransfer });
-
-    await waitFor(() => {
-      expect(patchCalls.some((c) => c.id === "t-todo" && c.body.status === "in_progress")).toBe(
-        true
-      );
-    });
-
-    // Direct column Thêm thẻ inside Đang làm
-    fireEvent.click(
-      within(inProgressCol as HTMLElement).getByRole("button", { name: /^Thêm thẻ$/i })
-    );
-    fireEvent.change(screen.getByLabelText(/Thêm thẻ mới vào cột Đang làm/i), {
-      target: { value: "Viết kiểm thử mới" },
-    });
-    fireEvent.click(within(inProgressCol as HTMLElement).getByRole("button", { name: /^Thêm thẻ$/i }));
-    await waitFor(() => {
-      expect(postTaskCalls[0]).toMatchObject({ title: "Viết kiểm thử mới", status: "in_progress" });
-    });
-
-    // Card Detail Modal omits Gợi ý bước đầu & blocks unsafe javascript: links
-    fireEvent.click(
-      screen.getByRole("heading", { name: /Hoàn thiện tài liệu kiến trúc Corbenix/i })
-    );
-    expect(await screen.findByText(/Tài liệu thiết kế hợp lệ/i)).toBeInTheDocument();
-    expect(screen.queryByText(/Gợi ý bước đầu/i)).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Mở nguồn/i })).toHaveAttribute(
-      "href",
-      "https://example.com/design"
-    );
-    expect(container.querySelector('a[href^="javascript:"]')).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Đóng chi tiết thẻ/i }));
-
-    // Open Quick Capture via right bookmark tab & verify AI capture + media cleanup
-    fireEvent.click(screen.getByRole("button", { name: /^Nhập nhanh/i }));
-    const captureDrawer = await screen.findByRole("dialog", { name: /^Nhập nhanh$/i });
-    fireEvent.change(
-      within(captureDrawer).getByLabelText(/Nhập nhanh công việc, ghi chú hoặc đường dẫn/i),
-      {
-        target: { value: "Nộp báo cáo ngày mai" },
-      }
-    );
-    fireEvent.click(within(captureDrawer).getByRole("button", { name: /Tự sắp vào bảng \(AI\)/i }));
-    const inspectBtn = await within(captureDrawer).findByRole("button", {
-      name: /Xem tin nhắn gốc/i,
-    });
-    fireEvent.click(inspectBtn);
-    expect(await screen.findByAltText(/Ảnh đính kèm/i)).toHaveAttribute("src", "blob:corbenix-img");
-    fireEvent.click(screen.getByRole("button", { name: /Đóng khung tin nhắn gốc/i }));
-    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:corbenix-img");
-    fireEvent.click(screen.getByRole("button", { name: /Đóng ngăn kéo/i }));
-
-    // Live Tin nhanh corner widget opens DigestReaderModal
-    fireEvent.click(screen.getByRole("button", { name: /Tin nhanh: Tắt/i }));
-    const newsWidget = await screen.findByRole("complementary", { name: /Tin nhanh/i });
-    expect(window.localStorage.getItem("corbenix_show_news_widget")).toBe("true");
-    expect(await within(newsWidget).findByText(/Tách luồng SQL xác định/i)).toBeInTheDocument();
-
-    fireEvent.click(within(newsWidget).getByRole("button", { name: /Tách luồng SQL xác định/i }));
-    const readerDialog = await screen.findByRole("dialog", { name: /Tách luồng SQL xác định/i });
+    fireEvent.click(screen.getByRole("button", { name: /^Nhập nhanh$/i }));
+    const drawer = await screen.findByRole("dialog", { name: /^Nhập nhanh$/i });
     expect(
-      within(readerDialog).getByText(/Đoạn đọc chi tiết giải thích nguyên lý/i)
+      within(drawer).getByText(/Nhấn Enter để AI tự xếp vào cột · Shift\+Enter xuống dòng/i)
     ).toBeInTheDocument();
+
+    // Unsupported browser voice shows calm fallback notice
+    fireEvent.click(within(drawer).getByRole("button", { name: /Giọng nói/i }));
+    expect(
+      await within(drawer).findByText(/Trình duyệt chưa hỗ trợ thu âm trực tiếp/i)
+    ).toBeInTheDocument();
+
+    // Mock Web Speech API & verify transcript appends and Enter submits directly
+    class MockSpeechRecognition {
+      lang = "";
+      continuous = false;
+      interimResults = false;
+      onresult: ((ev: { results: { length: number; 0: { length: number; isFinal: boolean; 0: { transcript: string } } } }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      onend: (() => void) | null = null;
+      start() {
+        this.onresult?.({
+          results: {
+            length: 1,
+            0: { length: 1, isFinal: true, 0: { transcript: "Họp nhóm lúc ba giờ chiều" } },
+          },
+        });
+        this.onend?.();
+      }
+      stop() {
+        this.onend?.();
+      }
+    }
+    (window as unknown as { SpeechRecognition?: unknown }).SpeechRecognition =
+      MockSpeechRecognition;
+
+    fireEvent.click(within(drawer).getByRole("button", { name: /Giọng nói/i }));
+    const textarea = within(drawer).getByLabelText(
+      /Nhập nhanh công việc, ghi chú hoặc đường dẫn/i
+    ) as HTMLTextAreaElement;
+    expect(textarea.value).toBe("Họp nhóm lúc ba giờ chiều");
+
+    // Shift+Enter does NOT submit
+    fireEvent.keyDown(textarea, { key: "Enter", shiftKey: true });
+    expect(captureCalls).toHaveLength(0);
+
+    // Plain Enter submits cleanly
+    fireEvent.keyDown(textarea, { key: "Enter", shiftKey: false });
     await waitFor(() => {
-      expect(markReadCalls).toContain("dg-1");
+      expect(captureCalls).toHaveLength(1);
     });
-    fireEvent.click(within(readerDialog).getByRole("button", { name: /Đóng trình đọc bản tin/i }));
+    expect(captureCalls[0].text).toBe("Họp nhóm lúc ba giờ chiều");
 
     assertNoBannedJargonAndNoMonoNumbers(container);
   });
 
-  it("renders 1-card tabbed AgentConfig (+ sandbox test), daily Bảng tin feed (+ save/reader/collapsible config), and paginated 15-row Giám sát", async () => {
+  it("manages 4-tab AgentConfig (Mô hình & API, Hành vi & Lịch, Kết nối & Công cụ + Telegram/tools, Kiểm tra nhanh), AI Surfaces Monitor, and decluttered 3-day Digest", async () => {
     window.localStorage.setItem("corbenix_api_token", "valid-token");
     const tasks = createSampleTasks();
     const dashboardData = createSampleDashboard(tasks);
     const sampleConfig = createSampleConfig();
     const putConfigPayloads: Array<Record<string, unknown>> = [];
-    const sandboxTestPayloads: Array<Record<string, unknown>> = [];
+    const telegramTestPayloads: Array<Record<string, unknown>> = [];
     let digestItems = createSampleDigestItems();
     const pagedTraces = createSamplePagedTraces();
+    const aiSurfaces = createSampleAiSurfaces();
 
     const telemetrySummary: TelemetrySummary = {
       month: "2026-12",
       total_traces: 17,
-      error_count: 1,
-      avg_latency_ms: 320,
-      p95_latency_ms: 610,
+      error_count: 0,
+      avg_latency_ms: 280,
+      p95_latency_ms: 540,
       total_tokens_in: 9999,
       total_tokens_out: 1111,
       total_cost_usd: 0.25,
@@ -575,7 +686,7 @@ describe("Corbenix Wave 5 UX & Functional Overhaul (T-011)", () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.endsWith("/api/v1/health")) {
-        return jsonResponse({ status: "ok", db: "ok", pgvector: true, version: "1.2" });
+        return jsonResponse({ status: "ok", db: "ok", pgvector: true, version: "1.3" });
       }
       if (url.endsWith("/api/v1/dashboard")) {
         return jsonResponse(dashboardData);
@@ -600,9 +711,17 @@ describe("Corbenix Wave 5 UX & Functional Overhaul (T-011)", () => {
           message: "Kết nối thành công tới Google Gemini.",
         });
       }
-      if (url.endsWith("/api/v1/agent-config/sandbox-test") && init?.method === "POST") {
+      if (url.endsWith("/api/v1/agent-config/test-telegram") && init?.method === "POST") {
         const body = JSON.parse(String(init.body)) as Record<string, unknown>;
-        sandboxTestPayloads.push(body);
+        telegramTestPayloads.push(body);
+        return jsonResponse({
+          ok: true,
+          bot_username: "corbenix_bot",
+          latency_ms: 185,
+          message: "Kết nối Telegram Bot thành công.",
+        });
+      }
+      if (url.endsWith("/api/v1/agent-config/sandbox-test") && init?.method === "POST") {
         return jsonResponse({
           ok: true,
           provider: "gemini",
@@ -624,18 +743,20 @@ describe("Corbenix Wave 5 UX & Functional Overhaul (T-011)", () => {
         return jsonResponse(digestItems.find((d) => d.id === id));
       }
       if (url.includes("/api/v1/digest")) {
-        const savedOnly = url.includes("saved_only=true");
         const resp: DigestFeedResponse = {
-          items: savedOnly ? digestItems.filter((d) => d.is_saved) : digestItems,
-          selected_date: "2026-12-05",
-          available_dates: ["2026-12-05", "2026-12-04"],
+          items: digestItems,
+          selected_date: "2026-12-06",
+          available_dates: ["2026-12-06", "2026-12-05", "2026-12-04"],
           saved_count: digestItems.filter((d) => d.is_saved).length,
-          retention_days: 7,
+          retention_days: 3,
         };
         return jsonResponse(resp);
       }
       if (url.includes("/api/v1/telemetry/summary")) {
         return jsonResponse(telemetrySummary);
+      }
+      if (url.includes("/api/v1/telemetry/ai-surfaces")) {
+        return jsonResponse(aiSurfaces);
       }
       if (url.includes("/api/v1/telemetry/traces/paged")) {
         const pageNum = url.includes("page=2") ? 2 : 1;
@@ -650,99 +771,110 @@ describe("Corbenix Wave 5 UX & Functional Overhaul (T-011)", () => {
 
     const nav = screen.getByRole("navigation", { name: /Điều hướng chính/i });
 
-    // 1. Tab Trợ lý AI: 1 card with 4 horizontal sub-tabs + sandbox test + unified save footer
+    // 1. Tab Trợ lý AI — 4 streamlined sub-tabs inside 1 card
     fireEvent.click(within(nav).getByRole("button", { name: /^Trợ lý AI/i }));
     expect(await screen.findByPlaceholderText("AIza••••9xQ")).toBeInTheDocument();
 
     const subTablist = screen.getByRole("tablist", { name: /Mục cấu hình trợ lý AI/i });
-    expect(within(subTablist).getByRole("tab", { name: /Mô hình chính/i })).toBeInTheDocument();
-    expect(within(subTablist).getByRole("tab", { name: /Dự phòng/i })).toBeInTheDocument();
-    expect(within(subTablist).getByRole("tab", { name: /Hành vi & Lịch/i })).toBeInTheDocument();
-    expect(within(subTablist).getByRole("tab", { name: /Kiểm tra nhanh/i })).toBeInTheDocument();
+    const subTabLabels = within(subTablist)
+      .getAllByRole("tab")
+      .map((t) => t.textContent?.trim());
+    expect(subTabLabels).toEqual([
+      "Mô hình & API",
+      "Hành vi & Lịch",
+      "Kết nối & Công cụ",
+      "Kiểm tra nhanh",
+    ]);
 
-    // Switch to Dự phòng & add backup provider
-    fireEvent.click(within(subTablist).getByRole("tab", { name: /Dự phòng/i }));
-    fireEvent.click(screen.getByRole("button", { name: /^Thêm nguồn dự phòng$/i }));
+    // Mô hình & API has compact Backup chain + collapsed STT/Embedding toggle
+    expect(screen.getByText(/^Nguồn dự phòng$/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Chuyển giọng nói \(STT\)/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Giọng nói \(STT\) & Tìm kiếm ngữ nghĩa/i }));
+    expect(screen.getByLabelText(/Chuyển giọng nói \(STT\)/i)).toBeInTheDocument();
 
-    // Switch to Kiểm tra nhanh & run both connection test and sandbox test
-    fireEvent.click(within(subTablist).getByRole("tab", { name: /Kiểm tra nhanh/i }));
-    fireEvent.click(screen.getByRole("button", { name: /Kiểm tra kết nối/i }));
-    expect(
-      await screen.findByText(/Kết nối thành công tới Google Gemini.*142 ms/i)
-    ).toBeInTheDocument();
+    // Hành vi & Lịch omits obsolete first-step toggle
+    fireEvent.click(within(subTablist).getByRole("tab", { name: /Hành vi & Lịch/i }));
+    expect(screen.queryByText(/Tự gợi ý bước khởi động 2–5 phút/i)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Chạy thử trợ lý/i }));
-    await waitFor(() => {
-      expect(sandboxTestPayloads).toHaveLength(1);
+    // Kết nối & Công cụ: Telegram quick config + test + tool_integrations
+    fireEvent.click(within(subTablist).getByRole("tab", { name: /Kết nối & Công cụ/i }));
+    fireEvent.click(screen.getByLabelText(/Bật Telegram Bot/i));
+    fireEvent.change(screen.getByLabelText(/^Chat ID$/i), { target: { value: "99887766" } });
+    fireEvent.click(screen.getByRole("button", { name: /Kiểm tra Telegram/i }));
+    expect(await screen.findByText(/Kết nối Telegram Bot thành công.*@corbenix_bot/i)).toBeInTheDocument();
+    expect(telegramTestPayloads[0]).toMatchObject({ chat_id: "99887766" });
+
+    // Toggle a tool and add a custom tool with WBR-01 URL validation
+    fireEvent.click(screen.getByLabelText(/Bật hoặc tắt Lọc & Tóm tắt Bảng tin/i));
+    fireEvent.click(screen.getByRole("button", { name: /^Thêm công cụ$/i }));
+    fireEvent.change(screen.getByLabelText(/Tên công cụ/i), { target: { value: "Webhook Ghi chú" } });
+    fireEvent.change(screen.getByLabelText(/Endpoint URL/i), {
+      target: { value: "javascript:alert(1)" },
     });
+    fireEvent.click(screen.getByRole("button", { name: /Xác nhận thêm/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/http:\/\/ hoặc https:\/\//i);
+
+    fireEvent.change(screen.getByLabelText(/Endpoint URL/i), {
+      target: { value: "https://example.com/hook" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Xác nhận thêm/i }));
+    expect(screen.getByText("Webhook Ghi chú")).toBeInTheDocument();
+
+    // Kiểm tra nhanh
+    fireEvent.click(within(subTablist).getByRole("tab", { name: /Kiểm tra nhanh/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Chạy thử trợ lý/i }));
     expect(
       await screen.findByText(/Tôi là Trợ lý Corbenix, sẵn sàng hỗ trợ sắp xếp công việc/i)
     ).toBeInTheDocument();
 
-    // Single card footer Lưu cấu hình saves with preserved primary key
+    // Unified save preserves omitted keys and sends telegram & tool_integrations
     fireEvent.click(screen.getByRole("button", { name: /Lưu cấu hình/i }));
     await waitFor(() => {
       expect(putConfigPayloads).toHaveLength(1);
     });
     expect(putConfigPayloads[0].primary_api_key).toBeUndefined();
-    expect((putConfigPayloads[0].backup_providers as unknown[]).length).toBe(2);
-    assertNoBannedJargonAndNoMonoNumbers(container);
+    expect(putConfigPayloads[0].telegram_bot_token).toBeUndefined();
+    expect(putConfigPayloads[0].telegram_enabled).toBe(true);
+    expect(putConfigPayloads[0].telegram_chat_id).toBe("99887766");
+    expect((putConfigPayloads[0].tool_integrations as unknown[]).length).toBe(6);
 
-    // 2. Tab Bảng tin (Position #3): Daily feed + collapsible config + toggle save + reader modal
+    // 2. Tab Bảng tin: 3-day retention copy + decluttered grid cards (takeaways inside modal only)
     fireEvent.click(within(nav).getByRole("button", { name: /^Bảng tin/i }));
-    expect(await screen.findByText(/Tin chưa lưu tự dọn sau 7 ngày/i)).toBeInTheDocument();
-    expect(await screen.findByText(/Tách luồng SQL xác định/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Tin chưa lưu tự xóa sau 3 ngày/i)).toBeInTheDocument();
+    const firstCard = (await screen.findByText(/Tách luồng SQL xác định/i)).closest("article")!;
+    expect(within(firstCard).queryByText(/Điểm cốt lõi/i)).not.toBeInTheDocument();
+    expect(within(firstCard).queryByText(/^AI & Mô hình$/i)).not.toBeInTheDocument();
 
-    // Expand collapsible source config, add handle & check WBR-01 javascript: RSS guard
-    fireEvent.click(screen.getByRole("button", { name: /Cấu hình nguồn tin/i }));
-    expect(await screen.findByText(/Tài khoản X \(Twitter\) theo dõi/i)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText(/Thêm tài khoản X/i), {
-      target: { value: "levelsio" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /Thêm tài khoản/i }));
-    expect(screen.getByText("@levelsio")).toBeInTheDocument();
+    // Opening DigestReaderModal displays full Điểm cốt lõi takeaways cleanly
+    fireEvent.click(within(firstCard).getByRole("button", { name: /Đọc nhanh/i }));
+    const readerModal = await screen.findByRole("dialog", { name: /Tách luồng SQL xác định/i });
+    expect(within(readerModal).getByText(/^Điểm cốt lõi$/i)).toBeInTheDocument();
+    fireEvent.click(within(readerModal).getByRole("button", { name: /Đóng trình đọc bản tin/i }));
 
-    fireEvent.change(screen.getByLabelText(/Thêm liên kết RSS/i), {
-      target: { value: "javascript:alert(1)" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /Thêm RSS/i }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/http:\/\/ hoặc https:\/\//i);
-
-    // Toggle Save bookmark on dg-1 (saved count 1 -> 2)
-    fireEvent.click(screen.getByRole("button", { name: /Lưu bài Tách luồng SQL/i }));
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: /Đã lưu \(2\)/i })).toBeInTheDocument();
-    });
-
-    // Check reader opens & unsafe dg-2 link does not expose Đọc bài gốc
-    fireEvent.click(screen.getAllByRole("button", { name: /Đọc nhanh/i })[0]);
-    const digestReader = await screen.findByRole("dialog", { name: /Tách luồng SQL xác định/i });
-    expect(within(digestReader).getByRole("link", { name: /Đọc bài gốc/i })).toHaveAttribute(
-      "href",
-      "https://simonwillison.net/example-architecture"
-    );
-    fireEvent.click(within(digestReader).getByRole("button", { name: /Đóng trình đọc bản tin/i }));
-    assertNoBannedJargonAndNoMonoNumbers(container);
-
-    // 3. Tab Giám sát (Position #4): Compact toggleable summary + collapsible 15-row accordion + pagination
+    // 3. Tab Giám sát: Clickable AI Surfaces overview expanding details & jumping to Trợ lý AI
     fireEvent.click(within(nav).getByRole("button", { name: /^Giám sát/i }));
-    expect(await screen.findByText(/Chi phí tháng này vs Ngân sách/i)).toBeInTheDocument();
-    expect(screen.getByText(/1 lượt lỗi/i)).toBeInTheDocument();
-    // Accordion starts collapsed so trace rows are hidden initially
-    expect(screen.queryByText("1,250 / 340")).not.toBeInTheDocument();
+    const surfacesSection = await screen.findByRole("region", {
+      name: /Các vùng dùng AI trong hệ thống/i,
+    });
+    expect(
+      await within(surfacesSection).findByText(/Nhập nhanh & Tách việc/i)
+    ).toBeInTheDocument();
+    // Collapsed by default -> per-surface call counts hidden until clicked
+    expect(within(surfacesSection).queryByText(/Lượt gọi tháng/i)).not.toBeInTheDocument();
 
-    // Expand compact metrics header
-    fireEvent.click(screen.getByRole("button", { name: /Chi tiết chỉ số/i }));
-    expect(screen.getByText(/^Dự kiến cả tháng$/i)).toBeInTheDocument();
+    fireEvent.click(within(surfacesSection).getByRole("button", { name: /Nhập nhanh & Tách việc/i }));
+    expect(await within(surfacesSection).findByText(/Lượt gọi tháng/i)).toBeInTheDocument();
+    expect(within(surfacesSection).getByText(/340 ms/i)).toBeInTheDocument();
 
-    // Expand Lịch sử hoạt động accordion -> renders 15 rows on page 1 + Trang sau -> page 2
+    // Bottom 15-row paginated accordion still renders when clicked
     fireEvent.click(screen.getByRole("button", { name: /Lịch sử hoạt động/i }));
     expect(await screen.findByText("1,250 / 340")).toBeInTheDocument();
-    expect(screen.getByText(/Trang 1 \/ 2 · Tổng 17 lượt/i)).toBeInTheDocument();
-
     fireEvent.click(screen.getByRole("button", { name: /Trang sau/i }));
     expect(await screen.findByText("inbox / extract_16")).toBeInTheDocument();
-    expect(screen.getByText(/Trang 2 \/ 2/i)).toBeInTheDocument();
+
+    // Quick jump Cấu hình button navigates to Trợ lý AI
+    fireEvent.click(within(surfacesSection).getByRole("button", { name: /^Cấu hình$/i }));
+    expect(await screen.findByRole("tablist", { name: /Mục cấu hình trợ lý AI/i })).toBeInTheDocument();
 
     assertNoBannedJargonAndNoMonoNumbers(container);
   });

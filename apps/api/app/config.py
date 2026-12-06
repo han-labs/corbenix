@@ -63,6 +63,7 @@ class Settings(BaseSettings):
 
     telegram_bot_token: str = ""
     telegram_allowed_user_id: str = ""
+    telegram_allowed_chat_id: str = ""
 
     @property
     def cors_origin_list(self) -> list[str]:

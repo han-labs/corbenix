@@ -6,6 +6,7 @@ import type {
   AgentTestConnectionInput,
   AgentTestConnectionResponse,
   AgentTraceItem,
+  AiSurfacesResponse,
   ApprovalResolveInput,
   ContextItemCreateInput,
   ContextItemSummary,
@@ -24,6 +25,8 @@ import type {
   TaskUpdateInput,
   TaskWithContext,
   TelemetrySummary,
+  TelegramTestInput,
+  TelegramTestResponse,
 } from "../types/corbenix";
 
 const TOKEN_STORAGE_KEY = "corbenix_api_token";
@@ -247,6 +250,11 @@ export const corbenixApi = {
       `/api/v1/telemetry/traces/paged?page=${encodeURIComponent(String(page))}&page_size=${encodeURIComponent(String(pageSize))}`
     ),
 
+  getAiSurfaces: (month: string) =>
+    apiRequest<AiSurfacesResponse>(
+      `/api/v1/telemetry/ai-surfaces?month=${encodeURIComponent(month)}`
+    ),
+
   getAgentConfig: () => apiRequest<AgentConfigResponse>("/api/v1/agent-config"),
 
   updateAgentConfig: (payload: AgentConfigUpdateInput) =>
@@ -257,6 +265,12 @@ export const corbenixApi = {
 
   testAgentConnection: (payload: AgentTestConnectionInput) =>
     apiRequest<AgentTestConnectionResponse>("/api/v1/agent-config/test-connection", {
+      method: "POST",
+      body: payload,
+    }),
+
+  testTelegram: (payload: TelegramTestInput) =>
+    apiRequest<TelegramTestResponse>("/api/v1/agent-config/test-telegram", {
       method: "POST",
       body: payload,
     }),

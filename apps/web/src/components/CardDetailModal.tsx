@@ -169,7 +169,7 @@ export function CardDetailModal({
       aria-modal="true"
       aria-labelledby="card-detail-heading"
     >
-      <div className="codex-card w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-xl">
+      <div className="codex-card w-full max-w-3xl max-h-[90vh] overflow-y-auto shadow-xl">
         <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-aged-stone bg-parchment/55">
           <h2 id="card-detail-heading" className="font-serif text-[20px] font-semibold text-iron-ink">
             Chi tiết thẻ công việc
@@ -262,28 +262,66 @@ export function CardDetailModal({
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-4">
-              <label className="inline-flex items-center gap-2 text-sm font-medium text-iron-ink cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={isImportant}
-                  onChange={(e) => setIsImportant(e.target.checked)}
-                  className="rounded border-aged-stone text-forest-moss focus:ring-forest-moss cursor-pointer"
-                />
-                <span>Đánh dấu quan trọng</span>
-              </label>
-
-              {task.inbox_unreviewed && (
-                <label className="inline-flex items-center gap-2 text-sm font-medium text-plum-ink cursor-pointer">
+            <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 pt-3 border-t border-aged-stone">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
+                <label className="inline-flex items-center gap-1.5 text-[13px] font-medium text-iron-ink cursor-pointer whitespace-nowrap">
                   <input
                     type="checkbox"
-                    checked={markReviewed}
-                    onChange={(e) => setMarkReviewed(e.target.checked)}
-                    className="rounded border-aged-stone text-plum-ink focus:ring-plum-ink cursor-pointer"
+                    checked={isImportant}
+                    onChange={(e) => setIsImportant(e.target.checked)}
+                    className="rounded border-aged-stone text-forest-moss focus:ring-forest-moss cursor-pointer"
                   />
-                  <span>Đã rà soát tin hộp thư</span>
+                  <span>Đánh dấu quan trọng</span>
                 </label>
-              )}
+
+                {task.inbox_unreviewed && (
+                  <label className="inline-flex items-center gap-1.5 text-[13px] font-medium text-plum-ink cursor-pointer whitespace-nowrap">
+                    <input
+                      type="checkbox"
+                      checked={markReviewed}
+                      onChange={(e) => setMarkReviewed(e.target.checked)}
+                      className="rounded border-aged-stone text-plum-ink focus:ring-plum-ink cursor-pointer"
+                    />
+                    <span>Đã rà soát tin hộp thư</span>
+                  </label>
+                )}
+
+                {task.raw_inbox_id && (
+                  <button
+                    type="button"
+                    onClick={() => onInspectRaw(task.raw_inbox_id!)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-aged-stone bg-vellum px-2.5 py-1 text-[13px] font-medium text-iron-ink hover:bg-parchment cursor-pointer whitespace-nowrap"
+                  >
+                    <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Tin nhắn gốc</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 ml-auto shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onRequestDelete(task)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-wax-crimson/45 bg-ivory hover:bg-crimson-tint px-2.5 py-1.5 text-[13px] font-medium text-crimson-ink cursor-pointer whitespace-nowrap"
+                >
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Xóa</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="rounded-lg border border-aged-stone bg-ivory hover:bg-parchment px-3 py-1.5 text-[13px] font-medium text-iron-ink cursor-pointer whitespace-nowrap"
+                >
+                  Đóng
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSaving}
+                  className="rounded-lg bg-forest-moss hover:bg-forest-deep disabled:opacity-60 px-3.5 py-1.5 text-[13px] font-medium text-sidebar-ink cursor-pointer whitespace-nowrap"
+                >
+                  {isSaving ? "Đang lưu..." : "Lưu"}
+                </button>
+              </div>
             </div>
 
             {combinedError && (
@@ -295,46 +333,6 @@ export function CardDetailModal({
                 <span>{combinedError}</span>
               </div>
             )}
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-aged-stone">
-              <div className="flex flex-wrap items-center gap-2">
-                {task.raw_inbox_id && (
-                  <button
-                    type="button"
-                    onClick={() => onInspectRaw(task.raw_inbox_id!)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-aged-stone bg-vellum px-3 py-2 text-sm font-medium text-iron-ink hover:bg-parchment cursor-pointer"
-                  >
-                    <FileText className="w-4 h-4" aria-hidden="true" />
-                    <span>Xem tin nhắn gốc</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => onRequestDelete(task)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-wax-crimson/45 bg-ivory hover:bg-crimson-tint px-3 py-2 text-sm font-medium text-crimson-ink cursor-pointer"
-                >
-                  <Trash2 className="w-4 h-4" aria-hidden="true" />
-                  <span>Xóa</span>
-                </button>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="rounded-xl border border-aged-stone bg-ivory hover:bg-parchment px-4 py-2 text-sm font-medium text-iron-ink cursor-pointer"
-                >
-                  Đóng
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSaving}
-                  className="rounded-xl bg-forest-moss hover:bg-forest-deep disabled:opacity-60 px-5 py-2 text-sm font-medium text-sidebar-ink cursor-pointer"
-                >
-                  {isSaving ? "Đang lưu..." : "Lưu thay đổi"}
-                </button>
-              </div>
-            </div>
           </form>
 
           {/* Linked Tài liệu liên quan Section */}

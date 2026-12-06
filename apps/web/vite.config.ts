@@ -10,6 +10,8 @@ export default defineConfig({
       workbox: {
         navigateFallbackDenylist: [/^\/api/, /^\/manifest\.webmanifest$/],
         cleanupOutdatedCaches: true,
+        clientsClaim: true,
+        skipWaiting: true,
       },
       includeAssets: [
         "logo-corbenix-official.jpg",

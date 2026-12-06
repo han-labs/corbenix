@@ -1,4 +1,4 @@
-"""Digest data access: daily feed queries, save/read toggles, and 7-day purge (own table only)."""
+"""Digest data access: daily feed queries, save/read toggles, and 3-day purge (own table only)."""
 
 from datetime import date
 import uuid

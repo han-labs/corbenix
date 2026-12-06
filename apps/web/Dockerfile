@@ -29,7 +29,13 @@ RUN printf 'server {\n\
         try_files $uri =404;\n\
     }\n\
 \n\
+    location = /index.html {\n\
+        add_header Cache-Control "no-cache";\n\
+        try_files $uri =404;\n\
+    }\n\
+\n\
     location / {\n\
+        add_header Cache-Control "no-cache";\n\
         try_files $uri $uri/ /index.html;\n\
     }\n\
 }\n' > /etc/nginx/conf.d/default.conf

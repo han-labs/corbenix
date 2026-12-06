@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useState, type DragEvent, type FormEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -8,6 +16,8 @@ import {
   FileText,
   GripVertical,
   Inbox,
+  Mic,
+  MicOff,
   MoveRight,
   Newspaper,
   Pencil,
@@ -20,6 +30,41 @@ import {
   Sun,
   X,
 } from "lucide-react";
+
+interface SpeechRecognitionAlternativeLike {
+  transcript: string;
+}
+
+interface SpeechRecognitionResultLike {
+  readonly length: number;
+  readonly isFinal: boolean;
+  [index: number]: SpeechRecognitionAlternativeLike | undefined;
+}
+
+interface SpeechRecognitionEventLike {
+  readonly results: {
+    readonly length: number;
+    [index: number]: SpeechRecognitionResultLike | undefined;
+  };
+}
+
+interface SpeechRecognitionInstance {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+type SpeechRecognitionConstructor = new () => SpeechRecognitionInstance;
+
+type SpeechWindow = Window & {
+  SpeechRecognition?: SpeechRecognitionConstructor;
+  webkitSpeechRecognition?: SpeechRecognitionConstructor;
+};
 import { useDigestFeedQuery, useTasksQuery } from "../api/hooks";
 import {
   LIFE_AREAS,
@@ -131,6 +176,9 @@ export function BoardView({
   const [openBookmarkDrawer, setOpenBookmarkDrawer] = useState<BookmarkDrawerKind>(null);
   const [captureText, setCaptureText] = useState("");
   const [captureValidationError, setCaptureValidationError] = useState<string | null>(null);
+  const [isListening, setIsListening] = useState(false);
+  const [voiceStatusMessage, setVoiceStatusMessage] = useState<string | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
 
   const [selectedArea, setSelectedArea] = useState<LifeArea | "all">("all");
   const [searchTerm, setSearchTerm] = useState("");
@@ -154,13 +202,35 @@ export function BoardView({
   const miniDigestQuery = useDigestFeedQuery(undefined, showNewsWidget);
 
   useEffect(() => {
+    if (openBookmarkDrawer !== "quick_capture" && recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // Ignore stop error on closed session
+      }
+      recognitionRef.current = null;
+      setIsListening(false);
+    }
     if (!openBookmarkDrawer) return;
-    const onKeyDown = (e: KeyboardEvent) => {
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
       if (e.key === "Escape") setOpenBookmarkDrawer(null);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [openBookmarkDrawer]);
+
+  useEffect(() => {
+    return () => {
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.stop();
+        } catch {
+          // Ignore unmount stop error
+        }
+        recognitionRef.current = null;
+      }
+    };
+  }, []);
 
   const fallbackOpenTasks = useMemo<TaskSummary[]>(() => {
     const merged: TaskSummary[] = [...dashboard.tier1];
@@ -257,8 +327,7 @@ export function BoardView({
   const hasStale = dashboard.alerts.stale_tasks.length > 0;
   const totalAlerts = dashboard.alerts.overload_days.length + dashboard.alerts.stale_tasks.length;
 
-  const handleCaptureSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const submitQuickCapture = async () => {
     const trimmed = captureText.trim();
     if (!trimmed) {
       setCaptureValidationError("Vui lòng nhập nội dung hoặc liên kết cần ghi nhận.");
@@ -268,6 +337,89 @@ export function BoardView({
     const ok = await onBrainDump(trimmed);
     if (ok) {
       setCaptureText("");
+    }
+  };
+
+  const handleCaptureSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    void submitQuickCapture();
+  };
+
+  const handleCaptureKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      if (!isCapturingAi) {
+        void submitQuickCapture();
+      }
+    }
+  };
+
+  const handleToggleVoice = () => {
+    if (isListening) {
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // Ignore stop errors
+      }
+      recognitionRef.current = null;
+      setIsListening(false);
+      return;
+    }
+
+    const speechWindow = window as SpeechWindow;
+    const RecognitionCtor =
+      speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
+
+    if (!RecognitionCtor) {
+      setVoiceStatusMessage(
+        "Trình duyệt chưa hỗ trợ thu âm trực tiếp — sẵn sàng kết nối Whisper ở phase sau."
+      );
+      return;
+    }
+
+    try {
+      const recognition = new RecognitionCtor();
+      recognition.lang = "vi-VN";
+      recognition.continuous = false;
+      recognition.interimResults = false;
+
+      recognition.onresult = (event) => {
+        const chunks: string[] = [];
+        for (let i = 0; i < event.results.length; i += 1) {
+          const chunk = event.results[i]?.[0]?.transcript?.trim();
+          if (chunk) chunks.push(chunk);
+        }
+        if (chunks.length > 0) {
+          const transcript = chunks.join(" ");
+          setCaptureText((prev) => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript));
+          setCaptureValidationError(null);
+          setVoiceStatusMessage(null);
+        }
+      };
+
+      recognition.onerror = () => {
+        setIsListening(false);
+        recognitionRef.current = null;
+        setVoiceStatusMessage(
+          "Không thể thu âm từ micro lúc này — bạn vẫn có thể nhập tay hoặc nhấn Enter để lưu."
+        );
+      };
+
+      recognition.onend = () => {
+        setIsListening(false);
+        recognitionRef.current = null;
+      };
+
+      recognitionRef.current = recognition;
+      setVoiceStatusMessage(null);
+      setIsListening(true);
+      recognition.start();
+    } catch {
+      setIsListening(false);
+      recognitionRef.current = null;
+      setVoiceStatusMessage(
+        "Trình duyệt chưa hỗ trợ thu âm trực tiếp — sẵn sàng kết nối Whisper ở phase sau."
+      );
     }
   };
 
@@ -840,7 +992,7 @@ export function BoardView({
         )}
       </div>
 
-      {/* Two Right-Edge Vertical Vintage Book-Bookmark Tabs */}
+      {/* Two Equal-Sized Right-Edge Vertical Vintage Book-Bookmark Tabs */}
       <div
         aria-label="Thanh đánh dấu nhanh"
         className="fixed right-0 bottom-8 z-30 flex flex-col items-end gap-2"
@@ -853,14 +1005,16 @@ export function BoardView({
             )
           }
           aria-expanded={openBookmarkDrawer === "quick_capture"}
-          className={`inline-flex items-center gap-2 rounded-l-xl border-[1.5px] border-r-0 px-3.5 py-2.5 text-sm font-medium shadow-codex transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-plum-ink ${
+          className={`w-[164px] h-[44px] inline-flex items-center justify-between gap-2 rounded-l-xl border-[1.5px] border-r-0 px-3.5 text-sm font-medium whitespace-nowrap shadow-codex transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-plum-ink ${
             openBookmarkDrawer === "quick_capture"
               ? "bg-plum text-white border-plum-ink"
               : "bg-plum-tint text-plum-ink border-aged-stone hover:bg-plum hover:text-white"
           }`}
         >
-          <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span>Nhập nhanh</span>
+          <span className="inline-flex items-center gap-2">
+            <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>Nhập nhanh</span>
+          </span>
         </button>
 
         <button
@@ -869,14 +1023,16 @@ export function BoardView({
             setOpenBookmarkDrawer((prev) => (prev === "approvals" ? null : "approvals"))
           }
           aria-expanded={openBookmarkDrawer === "approvals"}
-          className={`inline-flex items-center gap-2 rounded-l-xl border-[1.5px] border-r-0 px-3.5 py-2.5 text-sm font-medium shadow-codex transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ochre-ink ${
+          className={`w-[164px] h-[44px] inline-flex items-center justify-between gap-2 rounded-l-xl border-[1.5px] border-r-0 px-3.5 text-sm font-medium whitespace-nowrap shadow-codex transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ochre-ink ${
             openBookmarkDrawer === "approvals"
               ? "bg-ochre text-white border-ochre-ink"
               : "bg-ochre-tint text-ochre-ink border-aged-stone hover:bg-ochre hover:text-white"
           }`}
         >
-          <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span>Chờ duyệt</span>
+          <span className="inline-flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>Chờ duyệt</span>
+          </span>
           {activeApprovals.length > 0 && (
             <span className="inline-flex items-center justify-center rounded-full bg-ivory text-ochre-ink border border-ochre/60 px-2 py-0.5 text-[13px] font-semibold tabular-nums">
               {activeApprovals.length}
@@ -928,7 +1084,7 @@ export function BoardView({
             <div className="p-6 overflow-y-auto flex-1 space-y-4">
               {openBookmarkDrawer === "quick_capture" ? (
                 <>
-                  <form onSubmit={(e) => void handleCaptureSubmit(e)} className="space-y-3" noValidate>
+                  <form onSubmit={handleCaptureSubmit} className="space-y-3" noValidate>
                     <label htmlFor="bookmark-capture-textarea" className="sr-only">
                       Nhập nhanh công việc, ghi chú hoặc đường dẫn
                     </label>
@@ -941,9 +1097,22 @@ export function BoardView({
                         setCaptureText(e.target.value);
                         if (captureValidationError) setCaptureValidationError(null);
                       }}
+                      onKeyDown={handleCaptureKeyDown}
                       placeholder="Nhập nhanh công việc, ghi chú hoặc đường dẫn cần lưu..."
                       className="w-full rounded-xl border-[1.5px] border-aged-stone bg-white/90 px-4 py-3 text-sm text-iron-ink placeholder:text-muted-stone/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss resize-y"
                     />
+                    <p className="text-[12px] text-muted-stone">
+                      Nhấn Enter để AI tự xếp vào cột · Shift+Enter xuống dòng
+                    </p>
+
+                    {voiceStatusMessage && (
+                      <p
+                        role="status"
+                        className="rounded-xl border border-aged-stone bg-parchment/70 px-3.5 py-2 text-[13px] text-iron-ink"
+                      >
+                        {voiceStatusMessage}
+                      </p>
+                    )}
 
                     {(captureValidationError || captureError) && (
                       <div
@@ -955,14 +1124,34 @@ export function BoardView({
                       </div>
                     )}
 
-                    <button
-                      type="submit"
-                      disabled={isCapturingAi}
-                      className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-plum hover:bg-plum-ink disabled:opacity-60 text-white px-4 py-2.5 text-sm font-medium shadow-codex transition-colors cursor-pointer"
-                    >
-                      <Sparkles className="w-4 h-4" aria-hidden="true" />
-                      <span>{isCapturingAi ? "Đang tách việc..." : "Tự sắp vào bảng (AI)"}</span>
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        aria-pressed={isListening}
+                        onClick={handleToggleVoice}
+                        className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-sm font-medium transition-colors cursor-pointer shrink-0 ${
+                          isListening
+                            ? "border-wax-crimson bg-crimson-tint text-crimson-ink animate-pulse"
+                            : "border-aged-stone bg-vellum hover:bg-parchment text-iron-ink"
+                        }`}
+                      >
+                        {isListening ? (
+                          <MicOff className="w-4 h-4" aria-hidden="true" />
+                        ) : (
+                          <Mic className="w-4 h-4 text-plum-ink" aria-hidden="true" />
+                        )}
+                        <span>{isListening ? "Đang nghe..." : "Giọng nói"}</span>
+                      </button>
+
+                      <button
+                        type="submit"
+                        disabled={isCapturingAi}
+                        className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-plum hover:bg-plum-ink disabled:opacity-60 text-white px-4 py-2.5 text-sm font-medium shadow-codex transition-colors cursor-pointer"
+                      >
+                        <Sparkles className="w-4 h-4" aria-hidden="true" />
+                        <span>{isCapturingAi ? "Đang tách việc..." : "Tự sắp vào bảng (AI)"}</span>
+                      </button>
+                    </div>
                   </form>
 
                   {captureResult && (

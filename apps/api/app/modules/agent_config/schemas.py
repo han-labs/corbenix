@@ -13,7 +13,34 @@ SttProviderLiteral = Literal["groq", "stub"]
 EmbeddingProviderLiteral = Literal["gemini", "stub"]
 ResponseStyleLiteral = Literal["concise", "balanced", "detailed"]
 LanguageLiteral = Literal["vi", "en"]
+IntegrationCategoryLiteral = Literal["core", "channel", "tool"]
+IntegrationPhaseLiteral = Literal["active", "beta", "phase2_ready"]
 _HHMM_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+
+
+class ToolIntegrationItem(BaseModel):
+    """Toggleable assistant capability/channel item persisted on `agent_configs.tool_integrations`."""
+
+    id: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=120)
+    category: IntegrationCategoryLiteral
+    description: str = Field(default="", max_length=240)
+    enabled: bool = True
+    phase_status: IntegrationPhaseLiteral = "active"
+    endpoint_url: str | None = Field(default=None, max_length=512)
+
+    @field_validator("id", "name")
+    @classmethod
+    def _non_blank_str(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Field must not be blank.")
+        return cleaned
+
+    @field_validator("endpoint_url")
+    @classmethod
+    def _validate_endpoint_url(cls, value: str | None) -> str | None:
+        return validate_http_url(value)
 
 
 def _validate_hhmm(value: str | None) -> str | None:
@@ -98,6 +125,11 @@ class AgentConfigResponse(BaseModel):
     evening_wrapup_time: str
     monthly_budget_usd: float
     custom_instructions: str
+    telegram_enabled: bool
+    telegram_bot_token_masked: str | None = None
+    has_telegram_bot_token: bool
+    telegram_chat_id: str | None = None
+    tool_integrations: list[ToolIntegrationItem] = Field(default_factory=list)
     updated_at: datetime
 
 
@@ -134,6 +166,10 @@ class AgentConfigUpdateRequest(BaseModel):
     evening_wrapup_time: str | None = None
     monthly_budget_usd: float | None = Field(default=None, ge=0.5, le=500.0)
     custom_instructions: str | None = Field(default=None, max_length=2000)
+    telegram_enabled: bool | None = None
+    telegram_bot_token: str | None = Field(default=None, max_length=512)
+    telegram_chat_id: str | None = Field(default=None, max_length=64)
+    tool_integrations: list[ToolIntegrationItem] | None = None
 
     @field_validator("primary_base_url")
     @classmethod
@@ -204,3 +240,19 @@ class SandboxTestResponse(BaseModel):
     model: str
     latency_ms: int
     reply_text: str
+
+
+class TelegramTestRequest(BaseModel):
+    """Payload for `POST /api/v1/agent-config/test-telegram`."""
+
+    bot_token: str | None = Field(default=None, max_length=512)
+    chat_id: str | None = Field(default=None, max_length=64)
+
+
+class TelegramTestResponse(BaseModel):
+    """Telegram bot verification outcome returned to Web UI without raw secret leakage."""
+
+    ok: bool
+    bot_username: str | None = None
+    latency_ms: int
+    message: str

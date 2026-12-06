@@ -1,4 +1,4 @@
-"""Digest service: daily feed browsing, save/read mutations, and 7-day purge preserving saved items."""
+"""Digest service: daily feed browsing, save/read mutations, and 3-day purge preserving saved items."""
 
 from datetime import UTC, date, datetime, timedelta
 import uuid
@@ -14,7 +14,7 @@ from app.modules.digest.schemas import (
     DigestItemSchema,
 )
 
-DIGEST_RETENTION_DAYS = 7
+DIGEST_RETENTION_DAYS = 3
 
 
 class DigestService:
@@ -69,7 +69,8 @@ class DigestService:
         retention_days: int = DIGEST_RETENTION_DAYS,
     ) -> DigestFeedResponse:
         today_vn = self._today_vn(now_utc)
-        min_date = today_vn - timedelta(days=retention_days)
+        window_days = max(1, retention_days)
+        min_date = today_vn - timedelta(days=window_days - 1)
         avail_dates = await repository.list_available_dates(self._session, self._user_id, min_date)
         saved_count = await repository.count_saved(self._session, self._user_id)
 
@@ -127,7 +128,8 @@ class DigestService:
         if now.tzinfo is None:
             now = now.replace(tzinfo=UTC)
         today_vn = now.astimezone(ZoneInfo(timezone)).date()
-        cutoff_date = today_vn - timedelta(days=retention_days)
+        window_days = max(1, retention_days)
+        cutoff_date = today_vn - timedelta(days=window_days - 1)
         deleted = await repository.purge_unsaved_before(session, cutoff_date, user_id=user_id)
         await session.commit()
         return deleted

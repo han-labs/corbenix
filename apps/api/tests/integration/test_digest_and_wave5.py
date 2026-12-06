@@ -157,12 +157,12 @@ async def test_digest_auth_wbr01_filtering_and_save_read_mutations(
     assert r_old_saved.status_code == 201
     assert r_old_saved.json()["is_saved"] is True
 
-    # Default GET selects newest date in 7-day window; available_dates excludes >7d dates
+    # Default GET selects newest date in 3-day window; available_dates excludes >3d dates
     feed_default = await client.get("/api/v1/digest", headers=headers)
     assert feed_default.status_code == 200
     body_default = feed_default.json()
     assert body_default["selected_date"] == today_vn.isoformat()
-    assert body_default["retention_days"] == 7
+    assert body_default["retention_days"] == 3
     assert body_default["saved_count"] == 1
     assert [it["title"] for it in body_default["items"]] == ["Bài hôm nay 1"]
     assert body_default["available_dates"] == [
@@ -216,19 +216,19 @@ async def test_digest_auth_wbr01_filtering_and_save_read_mutations(
     ).status_code == 404
 
 
-async def test_digest_seven_day_purge_preserves_saved_and_scheduler_registered(
+async def test_digest_three_day_purge_preserves_saved_and_scheduler_registered(
     isolated_client: tuple[AsyncClient, uuid.UUID, dict[str, str], Settings],
     db_session: AsyncSession,
 ) -> None:
-    """AC-T010-01: Unsaved articles >7d purged; boundary 7d and saved >7d preserved; daily job registered."""
+    """AC-T012-05: Unsaved articles >3d purged; 3-day window & saved >3d preserved; daily job registered."""
     client, user_id, headers, _settings = isolated_client
     today_vn = date(2026, 12, 5)
     now_utc = datetime(2026, 12, 5, 10, 0, tzinfo=VN_TZ).astimezone(UTC)
 
     scenarios = [
         ("Expired unsaved -10d", today_vn - timedelta(days=10), False),
-        ("Expired unsaved -8d", today_vn - timedelta(days=8), False),
-        ("Boundary unsaved -7d", today_vn - timedelta(days=7), False),
+        ("Expired unsaved -3d", today_vn - timedelta(days=3), False),
+        ("Boundary unsaved -2d", today_vn - timedelta(days=2), False),
         ("Fresh unsaved 0d", today_vn, False),
         ("Saved antique -30d", today_vn - timedelta(days=30), True),
     ]
@@ -250,7 +250,7 @@ async def test_digest_seven_day_purge_preserves_saved_and_scheduler_registered(
 
     purged = await DigestService.purge_expired_unsaved(
         db_session,
-        retention_days=7,
+        retention_days=3,
         timezone="Asia/Ho_Chi_Minh",
         now_utc=now_utc,
         user_id=user_id,
@@ -267,7 +267,7 @@ async def test_digest_seven_day_purge_preserves_saved_and_scheduler_registered(
         .all()
     )
     assert remaining_titles == {
-        "Boundary unsaved -7d",
+        "Boundary unsaved -2d",
         "Fresh unsaved 0d",
         "Saved antique -30d",
     }
