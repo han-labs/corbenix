@@ -54,7 +54,6 @@ export function CardDetailModal({
   const [lifeArea, setLifeArea] = useState<LifeArea>("work");
   const [columnChoice, setColumnChoice] = useState<CardColumnChoice>("todo");
   const [dueLocal, setDueLocal] = useState("");
-  const [firstStep, setFirstStep] = useState("");
   const [isImportant, setIsImportant] = useState(false);
   const [markReviewed, setMarkReviewed] = useState(true);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -80,7 +79,6 @@ export function CardDetailModal({
       setColumnChoice("todo");
     }
     setDueLocal(toDatetimeLocalValue(task.due_at));
-    setFirstStep(task.first_step ?? "");
     setIsImportant(task.is_important);
     setMarkReviewed(!task.inbox_unreviewed);
     setValidationError(null);
@@ -129,7 +127,6 @@ export function CardDetailModal({
       life_area: lifeArea,
       ...statusPayload,
       due_at: fromDatetimeLocalValue(dueLocal),
-      first_step: firstStep.trim() || null,
       is_important: isImportant,
       inbox_unreviewed: task.inbox_unreviewed ? !markReviewed : false,
     });
@@ -250,20 +247,6 @@ export function CardDetailModal({
                   className="w-full rounded-xl border-[1.5px] border-aged-stone bg-white/85 px-3 py-2 text-sm tabular-nums text-iron-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
                 />
               </div>
-            </div>
-
-            <div>
-              <label htmlFor="detail-first-step" className="block text-sm font-medium text-iron-ink mb-1.5">
-                Gợi ý bước đầu (2–5 phút)
-              </label>
-              <input
-                id="detail-first-step"
-                type="text"
-                value={firstStep}
-                onChange={(e) => setFirstStep(e.target.value)}
-                placeholder="Bước nhỏ dễ bắt đầu ngay (để trống nếu chưa cần)"
-                className="w-full rounded-xl border-[1.5px] border-aged-stone bg-white/85 px-3.5 py-2 text-sm text-iron-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
-              />
             </div>
 
             <div>

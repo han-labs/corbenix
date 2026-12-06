@@ -56,7 +56,36 @@ async def list_traces(
     stmt = select(AgentTrace).where(AgentTrace.user_id == user_id)
     if trace_id:
         stmt = stmt.where(AgentTrace.trace_id == trace_id)
-    stmt = stmt.order_by(AgentTrace.created_at.desc(), AgentTrace.id).limit(limit)
+    stmt = stmt.order_by(AgentTrace.created_at.desc(), AgentTrace.id.desc()).limit(limit)
+    return list((await session.execute(stmt)).scalars())
+
+
+async def count_traces(
+    session: AsyncSession, user_id: uuid.UUID, trace_id: str | None = None
+) -> int:
+    stmt = select(func.count(AgentTrace.id)).where(AgentTrace.user_id == user_id)
+    if trace_id:
+        stmt = stmt.where(AgentTrace.trace_id == trace_id)
+    return int((await session.execute(stmt)).scalar_one())
+
+
+async def list_traces_paged(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    page: int = 1,
+    page_size: int = 15,
+    trace_id: str | None = None,
+) -> list[AgentTrace]:
+    stmt = select(AgentTrace).where(AgentTrace.user_id == user_id)
+    if trace_id:
+        stmt = stmt.where(AgentTrace.trace_id == trace_id)
+    offset = max(0, (page - 1) * page_size)
+    stmt = (
+        stmt.order_by(AgentTrace.created_at.desc(), AgentTrace.id.desc())
+        .offset(offset)
+        .limit(page_size)
+    )
     return list((await session.execute(stmt)).scalars())
 
 

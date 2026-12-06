@@ -53,3 +53,13 @@ class AgentTraceSchema(BaseModel):
     provider: str | None = None
     model: str | None = None
     created_at: datetime
+
+
+class PagedAgentTracesSchema(BaseModel):
+    """Paginated response for `GET /api/v1/telemetry/traces/paged`."""
+
+    items: list[AgentTraceSchema]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int

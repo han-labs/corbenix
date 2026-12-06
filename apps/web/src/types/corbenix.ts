@@ -8,7 +8,7 @@ export type SourceChannel =
   | "telegram_forward"
   | "web";
 
-export type AppView = "board" | "agent_config" | "monitor" | "digest";
+export type AppView = "board" | "agent_config" | "digest" | "monitor";
 
 export const LIFE_AREAS: readonly LifeArea[] = [
   "work",
@@ -334,4 +334,49 @@ export interface AgentTestConnectionResponse {
   model: string;
   latency_ms: number;
   message: string;
+}
+
+export interface AgentSandboxTestInput {
+  prompt: string;
+}
+
+export interface AgentSandboxTestResponse {
+  ok: boolean;
+  provider: string;
+  model: string;
+  latency_ms: number;
+  reply_text: string;
+}
+
+export type DigestCategory = "ai_models" | "engineering" | "big_tech" | "tooling";
+
+export interface DigestItem {
+  id: string;
+  title: string;
+  source_name: string;
+  source_url: string;
+  category: DigestCategory;
+  published_date: string;
+  summary: string;
+  key_takeaways: string[];
+  reader_content: string;
+  is_saved: boolean;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface DigestFeedResponse {
+  items: DigestItem[];
+  selected_date: string | null;
+  available_dates: string[];
+  saved_count: number;
+  retention_days: number;
+}
+
+export interface PagedAgentTracesResponse {
+  items: AgentTraceItem[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
 }

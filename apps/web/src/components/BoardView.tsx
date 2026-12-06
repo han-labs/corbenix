@@ -1,4 +1,4 @@
-import { useMemo, useState, type DragEvent, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type DragEvent, type FormEvent } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -14,27 +14,37 @@ import {
   Pin,
   Plus,
   Search,
+  ShieldCheck,
   Sparkles,
   Star,
   Sun,
   X,
 } from "lucide-react";
-import { useTasksQuery } from "../api/hooks";
+import { useDigestFeedQuery, useTasksQuery } from "../api/hooks";
 import {
   LIFE_AREAS,
   LIFE_AREA_LABELS,
   type ActiveBoardStatus,
   type DashboardResponse,
+  type DigestItem,
   type InboxCaptureResponse,
   type LifeArea,
   type TaskCreateInput,
   type TaskSummary,
   type TaskUpdateInput,
 } from "../types/corbenix";
-import { formatApprovalActionType, formatRelativeDeadline, formatVnDateTime, formatVnFullDate, formatVnGreeting } from "../utils/format";
+import {
+  formatApprovalActionType,
+  formatRelativeDeadline,
+  formatVnDateTime,
+  formatVnFullDate,
+  formatVnGreeting,
+  formatVnShortDate,
+} from "../utils/format";
 import { AreaBadge } from "./AreaBadge";
 
 export type BoardColumnId = "priority" | "todo" | "in_progress" | "done";
+type BookmarkDrawerKind = "quick_capture" | "approvals" | null;
 
 interface ColumnDef {
   id: BoardColumnId;
@@ -50,49 +60,28 @@ const BOARD_COLUMNS: readonly ColumnDef[] = [
     title: "Ưu tiên hôm nay",
     dotClass: "bg-ochre",
     headerBgClass: "bg-ochre-tint/70 border-ochre/40",
-    emptyText: "Kéo việc quan trọng vào đây hoặc bấm + Thêm thẻ bên dưới.",
+    emptyText: "Kéo việc quan trọng vào đây.",
   },
   {
     id: "todo",
     title: "Cần làm",
     dotClass: "bg-olive",
     headerBgClass: "bg-olive-tint/70 border-olive/40",
-    emptyText: "Chưa có việc nào trong cột Cần làm.",
+    emptyText: "Chưa có việc nào trong cột này.",
   },
   {
     id: "in_progress",
     title: "Đang làm",
     dotClass: "bg-slate-blue",
     headerBgClass: "bg-slate-tint/80 border-slate-blue/40",
-    emptyText: "Kéo việc đang thực hiện sang cột này.",
+    emptyText: "Kéo việc đang thực hiện vào đây.",
   },
   {
     id: "done",
     title: "Đã xong",
     dotClass: "bg-olive-ink",
     headerBgClass: "bg-parchment/75 border-aged-stone",
-    emptyText: "Các việc đã hoàn tất sẽ nằm gọn tại đây.",
-  },
-] as const;
-
-const PREVIEW_TECH_SNIPPETS = [
-  {
-    id: "dig-1",
-    handle: "@karpathy",
-    title: "Thiết kế agent cá nhân đáng tin: ít phép thuật, giữ checkpoint bền",
-    time: "Xem trước",
-  },
-  {
-    id: "dig-2",
-    handle: "@simonw",
-    title: "So sánh chi phí mô hình nhỏ & hybrid SQLite/pgvector trên máy cục bộ",
-    time: "Xem trước",
-  },
-  {
-    id: "dig-3",
-    handle: "@LangChainAI",
-    title: "Mẫu Human-in-the-Loop bền vững qua restart với PostgresSaver",
-    time: "Xem trước",
+    emptyText: "Việc hoàn tất sẽ nằm gọn tại đây.",
   },
 ] as const;
 
@@ -109,6 +98,7 @@ interface BoardViewProps {
   onToggleNewsWidget: () => void;
   onOpenRhythmPreview: () => void;
   onOpenDigestTab: () => void;
+  onOpenDigestReader: (item: DigestItem) => void;
   onBrainDump: (text: string) => Promise<boolean>;
   onCreateColumnTask: (payload: TaskCreateInput) => Promise<boolean>;
   onQuickPatchTask: (taskId: string, payload: TaskUpdateInput) => Promise<void>;
@@ -130,6 +120,7 @@ export function BoardView({
   onToggleNewsWidget,
   onOpenRhythmPreview,
   onOpenDigestTab,
+  onOpenDigestReader,
   onBrainDump,
   onCreateColumnTask,
   onQuickPatchTask,
@@ -137,9 +128,9 @@ export function BoardView({
   onOpenTaskDetail,
   onInspectRaw,
 }: BoardViewProps) {
-  const [brainText, setBrainText] = useState("");
-  const [brainExpanded, setBrainExpanded] = useState(false);
-  const [brainError, setBrainError] = useState<string | null>(null);
+  const [openBookmarkDrawer, setOpenBookmarkDrawer] = useState<BookmarkDrawerKind>(null);
+  const [captureText, setCaptureText] = useState("");
+  const [captureValidationError, setCaptureValidationError] = useState<string | null>(null);
 
   const [selectedArea, setSelectedArea] = useState<LifeArea | "all">("all");
   const [searchTerm, setSearchTerm] = useState("");
@@ -160,6 +151,16 @@ export function BoardView({
   });
 
   const tasksQuery = useTasksQuery(undefined, true);
+  const miniDigestQuery = useDigestFeedQuery(undefined, showNewsWidget);
+
+  useEffect(() => {
+    if (!openBookmarkDrawer) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenBookmarkDrawer(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [openBookmarkDrawer]);
 
   const fallbackOpenTasks = useMemo<TaskSummary[]>(() => {
     const merged: TaskSummary[] = [...dashboard.tier1];
@@ -188,8 +189,7 @@ export function BoardView({
     return allTasks.filter(
       (t) =>
         t.title.toLowerCase().includes(q) ||
-        (t.description ?? "").toLowerCase().includes(q) ||
-        (t.first_step ?? "").toLowerCase().includes(q)
+        (t.description ?? "").toLowerCase().includes(q)
     );
   }, [allTasks, searchTerm]);
 
@@ -248,22 +248,26 @@ export function BoardView({
     [dashboard.pending_approvals]
   );
 
+  const miniDigestItems = useMemo(
+    () => (miniDigestQuery.data?.items ?? []).slice(0, 2),
+    [miniDigestQuery.data]
+  );
+
   const hasOverload = dashboard.alerts.overload_days.length > 0;
   const hasStale = dashboard.alerts.stale_tasks.length > 0;
   const totalAlerts = dashboard.alerts.overload_days.length + dashboard.alerts.stale_tasks.length;
 
-  const handleBrainDumpSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  const handleCaptureSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const trimmed = brainText.trim();
+    const trimmed = captureText.trim();
     if (!trimmed) {
-      setBrainError("Hãy nhập vài dòng suy nghĩ hoặc đầu việc cần sắp xếp.");
+      setCaptureValidationError("Vui lòng nhập nội dung hoặc liên kết cần ghi nhận.");
       return;
     }
-    setBrainError(null);
+    setCaptureValidationError(null);
     const ok = await onBrainDump(trimmed);
     if (ok) {
-      setBrainText("");
-      setBrainExpanded(false);
+      setCaptureText("");
     }
   };
 
@@ -334,9 +338,9 @@ export function BoardView({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* Top Corbenic Castle Watercolor Header Banner */}
-      <header className="codex-card relative overflow-hidden min-h-[126px]">
+      <header className="codex-card relative overflow-hidden min-h-[118px]">
         <img
           src="/corbenic-banner.jpg"
           alt="Minh họa màu nước lâu đài Corbenic bên hồ"
@@ -351,7 +355,7 @@ export function BoardView({
           aria-hidden="true"
         />
 
-        <div className="relative z-10 px-6 py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-h-[126px]">
+        <div className="relative z-10 px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-h-[118px]">
           <div>
             <h1 className="font-serif text-[24px] leading-tight font-semibold text-iron-ink tracking-tight">
               {formatVnGreeting()}
@@ -388,159 +392,8 @@ export function BoardView({
         </div>
       </header>
 
-      {/* Brain-Dump Box ("Xả nhanh khi rối") */}
-      <section aria-label="Xả nhanh khi rối" className="codex-card p-4 sm:p-5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-plum/50 bg-plum-tint px-2.5 py-0.5 text-[13px] font-medium text-plum-ink">
-              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Xả nhanh khi rối</span>
-            </span>
-            <p className="text-[13px] text-muted-stone hidden sm:block">
-              Trợ lý tự tách từng việc vào đúng mảng và giữ nguyên bản tin nhắn gốc.
-            </p>
-          </div>
-        </div>
-
-        <form onSubmit={(e) => void handleBrainDumpSubmit(e)} className="space-y-3" noValidate>
-          <label htmlFor="brain-dump-textarea" className="sr-only">
-            Xả suy nghĩ, đầu việc hoặc liên kết để trợ lý tự tách vào bảng
-          </label>
-          <textarea
-            id="brain-dump-textarea"
-            rows={brainExpanded || brainText.includes("\n") ? 3 : 2}
-            value={brainText}
-            onFocus={() => setBrainExpanded(true)}
-            onChange={(e) => {
-              setBrainText(e.target.value);
-              if (brainError) setBrainError(null);
-            }}
-            placeholder="Đang rối? Cứ xả hết suy nghĩ, đầu việc hay link vào đây — Corbenix sẽ tự tách thành từng thẻ đúng cột..."
-            className="w-full rounded-xl border-[1.5px] border-aged-stone bg-white/85 px-4 py-2.5 text-sm text-iron-ink placeholder:text-muted-stone/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss resize-y"
-          />
-
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="text-[13px] text-muted-stone">
-              Có thể nhập nhiều việc cách nhau bằng dấu chấm phẩy (;) hoặc xuống dòng, kèm hạn chót hoặc URL.
-            </span>
-            <button
-              type="submit"
-              disabled={isCapturingAi}
-              className="inline-flex items-center gap-2 rounded-xl bg-plum hover:bg-plum-ink disabled:opacity-60 text-white px-4 py-2 text-sm font-medium shadow-codex transition-colors cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-plum-ink"
-            >
-              <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>{isCapturingAi ? "Đang tách việc..." : "Tự sắp vào bảng (AI)"}</span>
-            </button>
-          </div>
-        </form>
-
-        {(brainError || captureError) && (
-          <div
-            role="alert"
-            className="flex items-start gap-2 rounded-xl border border-wax-crimson/45 bg-crimson-tint px-3.5 py-2.5 text-sm text-crimson-ink"
-          >
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-            <span>{brainError ?? captureError}</span>
-          </div>
-        )}
-
-        {captureResult && (
-          <div
-            role="status"
-            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-olive/50 bg-olive-tint px-4 py-2.5 text-sm text-olive-ink"
-          >
-            <span>{captureResult.summary_message}</span>
-            <button
-              type="button"
-              onClick={() => onInspectRaw(captureResult.raw_id)}
-              className="inline-flex items-center gap-1.5 font-semibold underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-olive-ink rounded px-1"
-            >
-              <FileText className="w-4 h-4" aria-hidden="true" />
-              <span>Xem tin nhắn gốc</span>
-            </button>
-          </div>
-        )}
-      </section>
-
-      {/* Inline Chờ duyệt Strip (renders ONLY when pending_approvals exist) */}
-      {activeApprovals.length > 0 && (
-        <section
-          aria-label="Đề xuất chờ duyệt"
-          className="rounded-[14px] border-[1.5px] border-ochre bg-ochre-tint/90 p-4 space-y-3 shadow-codex"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="font-serif text-[16px] font-semibold text-ochre-ink">
-                Chờ duyệt ({activeApprovals.length})
-              </h2>
-              <p className="text-[13px] text-ochre-ink/90">
-                Các đề xuất chỉnh sửa hoặc xóa việc cũ từ trợ lý AI cần bạn bấm xác nhận.
-              </p>
-            </div>
-          </div>
-
-          {approvalError && (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-xl border border-wax-crimson/45 bg-crimson-tint px-3.5 py-2 text-sm text-crimson-ink"
-            >
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-              <span>{approvalError}</span>
-            </div>
-          )}
-
-          <ul className="space-y-2.5">
-            {activeApprovals.map((approval) => {
-              const isResolving =
-                approval.status === "resolving" || resolvingApprovalId === approval.id;
-              return (
-                <li
-                  key={approval.id}
-                  className="rounded-xl border border-ochre/50 bg-ivory px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2 text-[13px]">
-                      <span className="inline-flex rounded-md border border-ochre/45 bg-ochre-tint px-2 py-0.5 font-medium text-ochre-ink">
-                        {formatApprovalActionType(approval.action_type)}
-                      </span>
-                      <span className="text-muted-stone tabular-nums">
-                        Hết hạn: {formatVnDateTime(approval.expires_at)}
-                      </span>
-                    </div>
-                    <p className="text-sm font-medium text-iron-ink break-words">
-                      {approval.summary_text}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      disabled={isResolving}
-                      onClick={() => onResolveApproval(approval.id, "approved")}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-olive-ink hover:opacity-90 disabled:opacity-50 px-3.5 py-1.5 text-sm font-medium text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-olive-ink"
-                    >
-                      <Check className="w-4 h-4" aria-hidden="true" />
-                      <span>{isResolving ? "Đang xử lý..." : "Duyệt"}</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isResolving}
-                      onClick={() => onResolveApproval(approval.id, "rejected")}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-wax-crimson/50 bg-ivory hover:bg-crimson-tint disabled:opacity-50 px-3.5 py-1.5 text-sm font-medium text-crimson-ink cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-ink"
-                    >
-                      <X className="w-4 h-4" aria-hidden="true" />
-                      <span>Từ chối</span>
-                    </button>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
-
-      {/* Compact Filter Bar + Conditional Alert Badge */}
-      <section aria-label="Bộ lọc bảng việc" className="codex-card p-3.5 sm:px-4 space-y-2.5">
+      {/* Compact Filter Bar */}
+      <section aria-label="Bộ lọc bảng việc" className="codex-card p-3 sm:px-4 space-y-2.5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div
             role="group"
@@ -637,14 +490,14 @@ export function BoardView({
         )}
       </section>
 
-      {/* Main Trello Board + Optional Mini Tin nhanh Corner Widget */}
-        <div
-          className={
-            showNewsWidget
-              ? "grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_248px] gap-3.5 items-start"
-              : ""
-          }
-        >
+      {/* Main Trello Board IMMEDIATELY AT TOP + Optional Mini Tin nhanh Widget */}
+      <div
+        className={
+          showNewsWidget
+            ? "grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_248px] gap-3.5 items-start"
+            : ""
+        }
+      >
         <section
           aria-label="Bảng công việc 4 cột"
           className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 items-start"
@@ -667,11 +520,10 @@ export function BoardView({
                   if (dragOverColumn === column.id) setDragOverColumn(null);
                 }}
                 onDrop={(e) => handleDropOnColumn(e, column.id)}
-                className={`codex-card p-2.5 flex flex-col gap-2.5 min-h-[260px] transition-colors ${
+                className={`codex-card p-2.5 flex flex-col gap-2.5 min-h-[300px] transition-colors ${
                   isDropActive ? "ring-2 ring-forest-moss bg-vellum/70" : ""
                 }`}
               >
-                {/* Column Header */}
                 <div
                   className={`rounded-xl border px-2.5 py-2 flex items-center justify-between gap-1.5 ${column.headerBgClass}`}
                 >
@@ -686,7 +538,6 @@ export function BoardView({
                   </span>
                 </div>
 
-                {/* Cards Stack */}
                 <div className="space-y-2.5 flex-1">
                   {colTasks.length === 0 ? (
                     <p className="rounded-xl border border-dashed border-aged-stone/80 bg-vellum/45 px-3 py-4 text-center text-[13px] text-muted-stone">
@@ -719,7 +570,6 @@ export function BoardView({
                             if (!isEditingHere) onOpenTaskDetail(task);
                           }}
                         >
-                          {/* Top card metadata row */}
                           <div className="flex items-center justify-between gap-1.5">
                             <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                               <GripVertical
@@ -777,7 +627,6 @@ export function BoardView({
                             </div>
                           </div>
 
-                          {/* Card Title (double-click or pencil button edits inline!) */}
                           {isEditingHere ? (
                             <input
                               type="text"
@@ -811,14 +660,6 @@ export function BoardView({
                             </h3>
                           )}
 
-                          {/* Optional first_step (omitted cleanly when null — WBR-02!) */}
-                          {task.first_step?.trim() && (
-                            <p className="rounded-lg bg-vellum/75 border border-aged-stone/70 px-2.5 py-1.5 text-[13px] text-muted-stone leading-snug break-words">
-                              Bước đầu: <span className="text-iron-ink">{task.first_step}</span>
-                            </p>
-                          )}
-
-                          {/* Bottom deadline + accessible quick move buttons */}
                           <div
                             className="flex flex-wrap items-center justify-between gap-1.5 pt-1 text-[13px]"
                             onClick={(e) => e.stopPropagation()}
@@ -837,10 +678,10 @@ export function BoardView({
                                 <span>{deadline.label}</span>
                               </span>
                             ) : (
-                              <span className="text-[13px] text-muted-stone/80">Chạm để mở</span>
+                              <span />
                             )}
 
-                            <div className="flex items-center gap-1">
+                            <div className="flex items-center gap-1 ml-auto">
                               {column.id !== "priority" && (
                                 <button
                                   type="button"
@@ -885,7 +726,6 @@ export function BoardView({
                   )}
                 </div>
 
-                {/* Direct "+ Thêm thẻ" input at bottom of EVERY column */}
                 <div className="pt-1 border-t border-aged-stone/60">
                   {quickAddOpen ? (
                     <form
@@ -942,53 +782,276 @@ export function BoardView({
           })}
         </section>
 
-        {/* Optional Mini "Tin nhanh" Corner Widget */}
+        {/* Mini "Tin nhanh" Corner Widget (1–2 core items from GET /api/v1/digest, directly clickable) */}
         {showNewsWidget && (
-          <aside
-            aria-label="Tin nhanh công nghệ"
-            className="codex-card p-4 space-y-3"
-          >
-            <div className="space-y-1">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Newspaper className="w-4 h-4 text-forest-ink shrink-0" aria-hidden="true" />
-                  <h2 className="font-serif text-[16px] font-semibold text-iron-ink">
-                    Tin nhanh
-                  </h2>
-                </div>
-                <span className="rounded-full border border-aged-stone bg-vellum px-2 py-0.5 text-[12px] text-muted-stone shrink-0">
-                  Phase 3
-                </span>
+          <aside aria-label="Tin nhanh công nghệ" className="codex-card p-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Newspaper className="w-4 h-4 text-forest-ink shrink-0" aria-hidden="true" />
+                <h2 className="font-serif text-[16px] font-semibold text-iron-ink">
+                  Tin nhanh
+                </h2>
               </div>
-              <p className="text-[12px] text-muted-stone">Xem trước bảng tin công nghệ</p>
+              <button
+                type="button"
+                onClick={onOpenDigestTab}
+                className="inline-flex items-center gap-1 text-[13px] font-medium text-slate-ink hover:underline cursor-pointer"
+              >
+                <span>Tất cả</span>
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
             </div>
 
-            <ul className="space-y-2.5">
-              {PREVIEW_TECH_SNIPPETS.map((item) => (
-                <li
-                  key={item.id}
-                  className="rounded-xl border border-aged-stone/75 bg-white/75 p-3 space-y-1"
-                >
-                  <div className="flex items-center justify-between gap-1 text-[13px] text-muted-stone">
-                    <span className="font-medium text-forest-ink">{item.handle}</span>
-                    <span>{item.time}</span>
-                  </div>
-                  <p className="text-sm text-iron-ink leading-snug">{item.title}</p>
-                </li>
-              ))}
-            </ul>
-
-            <button
-              type="button"
-              onClick={onOpenDigestTab}
-              className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-aged-stone bg-vellum/80 hover:bg-parchment px-3 py-2 text-sm font-medium text-iron-ink transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
-            >
-              <span>Mở Bảng tin</span>
-              <ArrowRight className="w-4 h-4" aria-hidden="true" />
-            </button>
+            {miniDigestQuery.isLoading ? (
+              <div className="space-y-2 animate-pulse">
+                <div className="h-20 rounded-xl bg-parchment/60" />
+              </div>
+            ) : miniDigestItems.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-aged-stone bg-vellum/50 p-3 text-[13px] text-muted-stone text-center">
+                Chưa có bản tin hôm nay.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {miniDigestItems.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      onClick={() => onOpenDigestReader(item)}
+                      className="w-full text-left rounded-xl border border-aged-stone/80 bg-white/80 hover:bg-white hover:border-forest-moss/60 p-3 space-y-1 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
+                    >
+                      <div className="flex items-center justify-between gap-1 text-[13px] text-muted-stone">
+                        <span className="font-medium text-forest-ink truncate">
+                          {item.source_name}
+                        </span>
+                        <span className="tabular-nums shrink-0">
+                          {formatVnShortDate(item.published_date)}
+                        </span>
+                      </div>
+                      <p className="text-sm font-medium text-iron-ink leading-snug line-clamp-2">
+                        {item.title}
+                      </p>
+                      <p className="text-[13px] text-muted-stone line-clamp-2">{item.summary}</p>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </aside>
         )}
       </div>
+
+      {/* Two Right-Edge Vertical Vintage Book-Bookmark Tabs */}
+      <div
+        aria-label="Thanh đánh dấu nhanh"
+        className="fixed right-0 bottom-8 z-30 flex flex-col items-end gap-2"
+      >
+        <button
+          type="button"
+          onClick={() =>
+            setOpenBookmarkDrawer((prev) =>
+              prev === "quick_capture" ? null : "quick_capture"
+            )
+          }
+          aria-expanded={openBookmarkDrawer === "quick_capture"}
+          className={`inline-flex items-center gap-2 rounded-l-xl border-[1.5px] border-r-0 px-3.5 py-2.5 text-sm font-medium shadow-codex transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-plum-ink ${
+            openBookmarkDrawer === "quick_capture"
+              ? "bg-plum text-white border-plum-ink"
+              : "bg-plum-tint text-plum-ink border-aged-stone hover:bg-plum hover:text-white"
+          }`}
+        >
+          <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>Nhập nhanh</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() =>
+            setOpenBookmarkDrawer((prev) => (prev === "approvals" ? null : "approvals"))
+          }
+          aria-expanded={openBookmarkDrawer === "approvals"}
+          className={`inline-flex items-center gap-2 rounded-l-xl border-[1.5px] border-r-0 px-3.5 py-2.5 text-sm font-medium shadow-codex transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ochre-ink ${
+            openBookmarkDrawer === "approvals"
+              ? "bg-ochre text-white border-ochre-ink"
+              : "bg-ochre-tint text-ochre-ink border-aged-stone hover:bg-ochre hover:text-white"
+          }`}
+        >
+          <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>Chờ duyệt</span>
+          {activeApprovals.length > 0 && (
+            <span className="inline-flex items-center justify-center rounded-full bg-ivory text-ochre-ink border border-ochre/60 px-2 py-0.5 text-[13px] font-semibold tabular-nums">
+              {activeApprovals.length}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {/* Right Slide-Over Drawer for Bookmark #1 (Nhập nhanh) & Bookmark #2 (Chờ duyệt) */}
+      {openBookmarkDrawer && (
+        <div
+          className="fixed inset-0 z-40 flex justify-end bg-iron-ink/40"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="bookmark-drawer-heading"
+          onClick={() => setOpenBookmarkDrawer(null)}
+        >
+          <div
+            className="bg-ivory border-l-[1.5px] border-aged-stone w-full max-w-md h-full flex flex-col shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-aged-stone bg-parchment/55">
+              <div className="flex items-center gap-2">
+                {openBookmarkDrawer === "quick_capture" ? (
+                  <Sparkles className="w-5 h-5 text-plum-ink" aria-hidden="true" />
+                ) : (
+                  <ShieldCheck className="w-5 h-5 text-ochre-ink" aria-hidden="true" />
+                )}
+                <h2
+                  id="bookmark-drawer-heading"
+                  className="font-serif text-[20px] font-semibold text-iron-ink"
+                >
+                  {openBookmarkDrawer === "quick_capture"
+                    ? "Nhập nhanh"
+                    : `Chờ duyệt (${activeApprovals.length})`}
+                </h2>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setOpenBookmarkDrawer(null)}
+                aria-label="Đóng ngăn kéo"
+                className="p-1.5 rounded-lg text-muted-stone hover:text-iron-ink hover:bg-aged-stone/40 cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="p-6 overflow-y-auto flex-1 space-y-4">
+              {openBookmarkDrawer === "quick_capture" ? (
+                <>
+                  <form onSubmit={(e) => void handleCaptureSubmit(e)} className="space-y-3" noValidate>
+                    <label htmlFor="bookmark-capture-textarea" className="sr-only">
+                      Nhập nhanh công việc, ghi chú hoặc đường dẫn
+                    </label>
+                    <textarea
+                      id="bookmark-capture-textarea"
+                      rows={5}
+                      autoFocus
+                      value={captureText}
+                      onChange={(e) => {
+                        setCaptureText(e.target.value);
+                        if (captureValidationError) setCaptureValidationError(null);
+                      }}
+                      placeholder="Nhập nhanh công việc, ghi chú hoặc đường dẫn cần lưu..."
+                      className="w-full rounded-xl border-[1.5px] border-aged-stone bg-white/90 px-4 py-3 text-sm text-iron-ink placeholder:text-muted-stone/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss resize-y"
+                    />
+
+                    {(captureValidationError || captureError) && (
+                      <div
+                        role="alert"
+                        className="flex items-start gap-2 rounded-xl border border-wax-crimson/45 bg-crimson-tint px-3.5 py-2.5 text-sm text-crimson-ink"
+                      >
+                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                        <span>{captureValidationError ?? captureError}</span>
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={isCapturingAi}
+                      className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-plum hover:bg-plum-ink disabled:opacity-60 text-white px-4 py-2.5 text-sm font-medium shadow-codex transition-colors cursor-pointer"
+                    >
+                      <Sparkles className="w-4 h-4" aria-hidden="true" />
+                      <span>{isCapturingAi ? "Đang tách việc..." : "Tự sắp vào bảng (AI)"}</span>
+                    </button>
+                  </form>
+
+                  {captureResult && (
+                    <div
+                      role="status"
+                      className="rounded-xl border border-olive/50 bg-olive-tint p-4 space-y-2 text-sm text-olive-ink"
+                    >
+                      <p>{captureResult.summary_message}</p>
+                      <button
+                        type="button"
+                        onClick={() => onInspectRaw(captureResult.raw_id)}
+                        className="inline-flex items-center gap-1.5 font-semibold underline cursor-pointer"
+                      >
+                        <FileText className="w-4 h-4" aria-hidden="true" />
+                        <span>Xem tin nhắn gốc</span>
+                      </button>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  {approvalError && (
+                    <div
+                      role="alert"
+                      className="flex items-start gap-2 rounded-xl border border-wax-crimson/45 bg-crimson-tint px-3.5 py-2.5 text-sm text-crimson-ink"
+                    >
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>{approvalError}</span>
+                    </div>
+                  )}
+
+                  {activeApprovals.length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-aged-stone bg-vellum/50 p-6 text-center text-sm text-muted-stone">
+                      Không có đề xuất nào đang chờ duyệt.
+                    </p>
+                  ) : (
+                    <ul className="space-y-3">
+                      {activeApprovals.map((approval) => {
+                        const isResolving =
+                          approval.status === "resolving" || resolvingApprovalId === approval.id;
+                        return (
+                          <li
+                            key={approval.id}
+                            className="rounded-xl border-[1.5px] border-ochre/65 bg-ochre-tint/45 p-4 space-y-3"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+                              <span className="inline-flex rounded-md border border-ochre/45 bg-ivory px-2 py-0.5 font-medium text-ochre-ink">
+                                {formatApprovalActionType(approval.action_type)}
+                              </span>
+                              <span className="text-muted-stone tabular-nums">
+                                Hết hạn: {formatVnDateTime(approval.expires_at)}
+                              </span>
+                            </div>
+
+                            <p className="text-sm font-medium text-iron-ink break-words">
+                              {approval.summary_text}
+                            </p>
+
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={isResolving}
+                                onClick={() => onResolveApproval(approval.id, "approved")}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-olive-ink hover:opacity-90 disabled:opacity-50 px-3.5 py-1.5 text-sm font-medium text-white cursor-pointer"
+                              >
+                                <Check className="w-4 h-4" aria-hidden="true" />
+                                <span>{isResolving ? "Đang xử lý..." : "Duyệt"}</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isResolving}
+                                onClick={() => onResolveApproval(approval.id, "rejected")}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-wax-crimson/50 bg-ivory hover:bg-crimson-tint disabled:opacity-50 px-3.5 py-1.5 text-sm font-medium text-crimson-ink cursor-pointer"
+                              >
+                                <X className="w-4 h-4" aria-hidden="true" />
+                                <span>Từ chối</span>
+                              </button>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

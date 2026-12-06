@@ -59,5 +59,14 @@ class TelemetryService:
     async def recent_traces(self, limit: int = 50, trace_id: str | None = None) -> list[AgentTrace]:
         return await repository.list_traces(self._session, self._user_id, limit, trace_id)
 
+    async def paged_traces(
+        self, page: int = 1, page_size: int = 15, trace_id: str | None = None
+    ) -> tuple[list[AgentTrace], int]:
+        total = await repository.count_traces(self._session, self._user_id, trace_id)
+        rows = await repository.list_traces_paged(
+            self._session, self._user_id, page=page, page_size=page_size, trace_id=trace_id
+        )
+        return rows, total
+
     async def usage_for_trace(self, trace_id: str) -> list[LlmUsageLog]:
         return await repository.list_usage(self._session, self._user_id, trace_id)

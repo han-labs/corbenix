@@ -180,3 +180,27 @@ class TestConnectionResponse(BaseModel):
     model: str
     latency_ms: int
     message: str
+
+
+class SandboxTestRequest(BaseModel):
+    """Quick 1-turn interactive test payload for `POST /api/v1/agent-config/sandbox-test`."""
+
+    prompt: str = Field(min_length=1, max_length=500)
+
+    @field_validator("prompt")
+    @classmethod
+    def _non_blank_prompt(cls, value: str) -> str:
+        trimmed = value.strip()
+        if not trimmed:
+            raise ValueError("Prompt thử nghiệm không được để trống.")
+        return trimmed
+
+
+class SandboxTestResponse(BaseModel):
+    """1-turn sandbox reply returned to Web UI."""
+
+    ok: bool
+    provider: str
+    model: str
+    latency_ms: int
+    reply_text: str

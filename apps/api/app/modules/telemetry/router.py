@@ -18,6 +18,7 @@ from app.modules.agent_config.service import AgentConfigService
 from app.modules.telemetry.models import AgentTrace, LlmUsageLog
 from app.modules.telemetry.schemas import (
     AgentTraceSchema,
+    PagedAgentTracesSchema,
     ProviderUsageBreakdownSchema,
     TelemetrySummarySchema,
 )
@@ -165,18 +166,9 @@ async def get_telemetry_summary(
     )
 
 
-@router.get("/traces", response_model=list[AgentTraceSchema])
-async def list_telemetry_traces(
-    limit: int = Query(default=50, ge=1, le=200),
-    trace_id: str | None = Query(default=None),
-    session: AsyncSession = Depends(get_db),
-    settings: Settings = Depends(get_settings),
+async def _enrich_traces_with_usage(
+    session: AsyncSession, user_id: object, traces: list[AgentTrace]
 ) -> list[AgentTraceSchema]:
-    """Return recent OTel-aligned agent execution trace spans with per-record token metrics."""
-    user_id = settings.corbenix_default_user_id
-    service = TelemetryService(session, user_id=user_id)
-    traces = await service.recent_traces(limit=limit, trace_id=trace_id)
-
     trace_ids = list({t.trace_id for t in traces})
     usage_by_trace: dict[str, tuple[int, int, Decimal]] = {}
     usage_by_trace_model: dict[tuple[str, str, str], tuple[int, int, Decimal]] = {}
@@ -236,3 +228,40 @@ async def list_telemetry_traces(
             )
         )
     return out_items
+
+
+@router.get("/traces", response_model=list[AgentTraceSchema])
+async def list_telemetry_traces(
+    limit: int = Query(default=50, ge=1, le=200),
+    trace_id: str | None = Query(default=None),
+    session: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> list[AgentTraceSchema]:
+    """Return recent OTel-aligned agent execution trace spans with per-record token metrics."""
+    user_id = settings.corbenix_default_user_id
+    service = TelemetryService(session, user_id=user_id)
+    traces = await service.recent_traces(limit=limit, trace_id=trace_id)
+    return await _enrich_traces_with_usage(session, user_id, traces)
+
+
+@router.get("/traces/paged", response_model=PagedAgentTracesSchema)
+async def list_telemetry_traces_paged(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=15, ge=1, le=50),
+    trace_id: str | None = Query(default=None),
+    session: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> PagedAgentTracesSchema:
+    """Return paginated trace spans (default 15/page, newest first) with per-record tokens."""
+    user_id = settings.corbenix_default_user_id
+    service = TelemetryService(session, user_id=user_id)
+    rows, total = await service.paged_traces(page=page, page_size=page_size, trace_id=trace_id)
+    items = await _enrich_traces_with_usage(session, user_id, rows)
+    total_pages = math.ceil(total / page_size) if total > 0 else 0
+    return PagedAgentTracesSchema(
+        items=items,
+        total=total,
+        page=page,
+        page_size=page_size,
+        total_pages=total_pages,
+    )

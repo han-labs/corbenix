@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { corbenixApi } from "./client";
 import type {
   AgentConfigUpdateInput,
+  AgentSandboxTestInput,
   AgentTestConnectionInput,
   ApprovalResolveInput,
   ContextItemCreateInput,
@@ -25,7 +26,11 @@ export const queryKeys = {
   rhythm: (kind: "morning" | "evening") => ["rhythm", kind] as const,
   telemetrySummary: (month: string) => ["telemetry-summary", month] as const,
   telemetryTraces: (limit: number) => ["telemetry-traces", limit] as const,
+  telemetryTracesPaged: (page: number, pageSize: number) =>
+    ["telemetry-traces-paged", page, pageSize] as const,
   agentConfig: ["agent-config"] as const,
+  digestFeed: (date?: string, savedOnly?: boolean) =>
+    ["digest-feed", date ?? "latest", Boolean(savedOnly)] as const,
 };
 
 export function useHealthQuery() {
@@ -190,6 +195,19 @@ export function useTelemetryTracesQuery(limit: number, enabled: boolean) {
   });
 }
 
+export function useTelemetryTracesPagedQuery(
+  page: number,
+  pageSize: number,
+  enabled: boolean
+) {
+  return useQuery({
+    queryKey: queryKeys.telemetryTracesPaged(page, pageSize),
+    queryFn: () => corbenixApi.getTelemetryTracesPaged(page, pageSize),
+    enabled,
+    staleTime: 15_000,
+  });
+}
+
 export function useAgentConfigQuery(enabled: boolean) {
   return useQuery({
     queryKey: queryKeys.agentConfig,
@@ -214,5 +232,50 @@ export function useTestAgentConnectionMutation() {
   return useMutation({
     mutationFn: (payload: AgentTestConnectionInput) =>
       corbenixApi.testAgentConnection(payload),
+  });
+}
+
+export function useSandboxTestAgentMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: AgentSandboxTestInput) =>
+      corbenixApi.sandboxTestAgent(payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["telemetry-summary"] });
+      void qc.invalidateQueries({ queryKey: ["telemetry-traces"] });
+      void qc.invalidateQueries({ queryKey: ["telemetry-traces-paged"] });
+    },
+  });
+}
+
+export function useDigestFeedQuery(
+  params: { date?: string; saved_only?: boolean } | undefined,
+  enabled: boolean
+) {
+  return useQuery({
+    queryKey: queryKeys.digestFeed(params?.date, params?.saved_only),
+    queryFn: () => corbenixApi.getDigestFeed(params),
+    enabled,
+    staleTime: 30_000,
+  });
+}
+
+export function useToggleDigestSaveMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (itemId: string) => corbenixApi.toggleDigestSave(itemId),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["digest-feed"] });
+    },
+  });
+}
+
+export function useMarkDigestReadMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (itemId: string) => corbenixApi.markDigestRead(itemId),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["digest-feed"] });
+    },
   });
 }

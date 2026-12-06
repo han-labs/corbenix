@@ -26,8 +26,8 @@ interface NavItemConfig {
 const NAV_ITEMS: readonly NavItemConfig[] = [
   { id: "board", label: "Bảng việc", icon: Kanban },
   { id: "agent_config", label: "Trợ lý AI", icon: Bot },
-  { id: "monitor", label: "Giám sát", icon: BarChart3 },
   { id: "digest", label: "Bảng tin", icon: Newspaper },
+  { id: "monitor", label: "Giám sát", icon: BarChart3 },
 ] as const;
 
 export function Sidebar({
@@ -66,7 +66,7 @@ export function Sidebar({
         </div>
       </div>
 
-      {/* Exact 4 Navigation Tabs */}
+      {/* Exact 4 Navigation Tabs in PO Order */}
       <nav aria-label="Điều hướng chính" className="flex-1 px-3 py-2 space-y-1.5 overflow-y-auto">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
@@ -106,16 +106,8 @@ export function Sidebar({
         })}
       </nav>
 
-      {/* Bottom Corbenic Keep Illustrated Card + Lock + Attribution */}
-      <div className="p-3.5 space-y-3 border-t border-white/15 bg-forest-deep/40">
-        <div className="rounded-[14px] border-[1.5px] border-aged-stone/85 bg-ivory overflow-hidden shadow-codex">
-          <img
-            src="/corbenic-keep-vignette.jpg"
-            alt="Tháp đá Corbenic Keep cùng đèn lồng và cuộn giấy da"
-            className="w-full h-32 object-cover object-center block"
-          />
-        </div>
-
+      {/* Crisp Minimal Footer (no decorative vignette image) */}
+      <div className="p-4 space-y-3 border-t border-white/15 bg-forest-deep/35">
         <button
           type="button"
           onClick={onLockSession}
@@ -134,7 +126,6 @@ export function Sidebar({
 
   return (
     <>
-      {/* Mobile / compact top bar */}
       <div className="lg:hidden sticky top-0 z-30 bg-forest-moss text-sidebar-ink border-b border-aged-stone/40 px-4 py-3 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-8 h-8 rounded-lg bg-ivory/95 p-1 flex items-center justify-center shrink-0">
@@ -162,7 +153,6 @@ export function Sidebar({
         </button>
       </div>
 
-      {/* Mobile drawer */}
       {mobileOpen && (
         <div className="lg:hidden fixed inset-0 z-40 flex">
           <div
@@ -176,7 +166,6 @@ export function Sidebar({
         </div>
       )}
 
-      {/* Desktop persistent Deep Forest Moss sidebar (236px) */}
       <aside className="hidden lg:block w-[236px] shrink-0 sticky top-0 h-screen">
         {navBody}
       </aside>

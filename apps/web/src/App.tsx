@@ -14,8 +14,10 @@ import {
   useDashboardQuery,
   useDeleteTaskMutation,
   useHealthQuery,
+  useMarkDigestReadMutation,
   useQuickCaptureMutation,
   useResolveApprovalMutation,
+  useToggleDigestSaveMutation,
   useUpdateTaskMutation,
 } from "./api/hooks";
 import { AgentConfigView } from "./components/AgentConfigView";
@@ -23,6 +25,7 @@ import { AuthGate } from "./components/AuthGate";
 import { BoardView } from "./components/BoardView";
 import { CardDetailModal } from "./components/CardDetailModal";
 import { DeleteConfirmModal } from "./components/DeleteConfirmModal";
+import { DigestReaderModal } from "./components/DigestReaderModal";
 import { DigestView } from "./components/DigestView";
 import { MonitorView } from "./components/MonitorView";
 import { RawProvenanceDrawer } from "./components/RawProvenanceDrawer";
@@ -30,6 +33,7 @@ import { RhythmPreviewModal } from "./components/RhythmPreviewModal";
 import { Sidebar } from "./components/Sidebar";
 import type {
   AppView,
+  DigestItem,
   InboxCaptureResponse,
   TaskCreateInput,
   TaskSummary,
@@ -63,6 +67,7 @@ export function App() {
 
   const [inspectingRawId, setInspectingRawId] = useState<string | null>(null);
   const [rhythmOpen, setRhythmOpen] = useState(false);
+  const [readingDigestItem, setReadingDigestItem] = useState<DigestItem | null>(null);
 
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -79,6 +84,8 @@ export function App() {
   const deleteTaskMutation = useDeleteTaskMutation();
   const quickCaptureMutation = useQuickCaptureMutation();
   const resolveApprovalMutation = useResolveApprovalMutation();
+  const toggleDigestSaveMutation = useToggleDigestSaveMutation();
+  const markDigestReadMutation = useMarkDigestReadMutation();
 
   useEffect(() => {
     if (
@@ -139,6 +146,26 @@ export function App() {
     setActionError(null);
     setDetailTask(null);
     setDeleteTarget(null);
+    setReadingDigestItem(null);
+  };
+
+  const handleOpenDigestReader = (item: DigestItem) => {
+    setReadingDigestItem(item);
+  };
+
+  const handleToggleDigestSave = async (itemId: string) => {
+    setActionError(null);
+    try {
+      const updated = await toggleDigestSaveMutation.mutateAsync(itemId);
+      setReadingDigestItem((prev) => (prev && prev.id === itemId ? updated : prev));
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Không thể cập nhật trạng thái lưu bài.");
+    }
+  };
+
+  const handleMarkDigestRead = (itemId: string) => {
+    markDigestReadMutation.mutate(itemId);
+    setReadingDigestItem((prev) => (prev && prev.id === itemId ? { ...prev, is_read: true } : prev));
   };
 
   const handleCreateColumnTask = async (payload: TaskCreateInput): Promise<boolean> => {
@@ -316,6 +343,7 @@ export function App() {
               onToggleNewsWidget={handleToggleNewsWidget}
               onOpenRhythmPreview={() => setRhythmOpen(true)}
               onOpenDigestTab={() => setActiveView("digest")}
+              onOpenDigestReader={handleOpenDigestReader}
               onBrainDump={handleBrainDump}
               onCreateColumnTask={handleCreateColumnTask}
               onQuickPatchTask={handleQuickPatchTask}
@@ -330,11 +358,21 @@ export function App() {
 
           {activeView === "agent_config" && <AgentConfigView />}
 
-          {activeView === "monitor" && <MonitorView />}
+          {activeView === "digest" && (
+            <DigestView onOpenDigestReader={handleOpenDigestReader} />
+          )}
 
-          {activeView === "digest" && <DigestView />}
+          {activeView === "monitor" && <MonitorView />}
         </div>
       </main>
+
+      <DigestReaderModal
+        item={readingDigestItem}
+        togglingSave={toggleDigestSaveMutation.isPending}
+        onClose={() => setReadingDigestItem(null)}
+        onToggleSave={(itemId) => void handleToggleDigestSave(itemId)}
+        onMarkRead={handleMarkDigestRead}
+      />
 
       <CardDetailModal
         task={detailTask}

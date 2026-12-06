@@ -1,6 +1,8 @@
 import type {
   AgentConfigResponse,
   AgentConfigUpdateInput,
+  AgentSandboxTestInput,
+  AgentSandboxTestResponse,
   AgentTestConnectionInput,
   AgentTestConnectionResponse,
   AgentTraceItem,
@@ -8,10 +10,13 @@ import type {
   ContextItemCreateInput,
   ContextItemSummary,
   DashboardResponse,
+  DigestFeedResponse,
+  DigestItem,
   HealthResponse,
   InboxCaptureInput,
   InboxCaptureResponse,
   InboxRawRecord,
+  PagedAgentTracesResponse,
   PendingApproval,
   RhythmPreviewResponse,
   TaskCreateInput,
@@ -237,6 +242,11 @@ export const corbenixApi = {
       `/api/v1/telemetry/traces?limit=${encodeURIComponent(String(limit))}`
     ),
 
+  getTelemetryTracesPaged: (page = 1, pageSize = 15) =>
+    apiRequest<PagedAgentTracesResponse>(
+      `/api/v1/telemetry/traces/paged?page=${encodeURIComponent(String(page))}&page_size=${encodeURIComponent(String(pageSize))}`
+    ),
+
   getAgentConfig: () => apiRequest<AgentConfigResponse>("/api/v1/agent-config"),
 
   updateAgentConfig: (payload: AgentConfigUpdateInput) =>
@@ -249,5 +259,29 @@ export const corbenixApi = {
     apiRequest<AgentTestConnectionResponse>("/api/v1/agent-config/test-connection", {
       method: "POST",
       body: payload,
+    }),
+
+  sandboxTestAgent: (payload: AgentSandboxTestInput) =>
+    apiRequest<AgentSandboxTestResponse>("/api/v1/agent-config/sandbox-test", {
+      method: "POST",
+      body: payload,
+    }),
+
+  getDigestFeed: (params?: { date?: string; saved_only?: boolean }) => {
+    const qs = new URLSearchParams();
+    if (params?.date) qs.set("date", params.date);
+    if (params?.saved_only) qs.set("saved_only", "true");
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiRequest<DigestFeedResponse>(`/api/v1/digest${suffix}`);
+  },
+
+  toggleDigestSave: (itemId: string) =>
+    apiRequest<DigestItem>(`/api/v1/digest/${encodeURIComponent(itemId)}/toggle-save`, {
+      method: "POST",
+    }),
+
+  markDigestRead: (itemId: string) =>
+    apiRequest<DigestItem>(`/api/v1/digest/${encodeURIComponent(itemId)}/mark-read`, {
+      method: "POST",
     }),
 };

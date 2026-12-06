@@ -4,32 +4,41 @@ import base64
 from dataclasses import dataclass
 import hashlib
 import hmac
+import json
 import logging
 import secrets
 import time
 import uuid
 
 import httpx
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings, get_settings
 from app.core.llm_router import (
     CompletionRequest,
+    LLMRouter,
+    LLMRouterError,
     ProviderConfigError,
     ProviderError,
     ProviderSpec,
     RuntimeLLMConfig,
+    StubProvider,
     build_provider_from_spec,
 )
+from app.core.telemetry import TraceContext
 from app.modules.agent_config import repository
 from app.modules.agent_config.models import AgentConfig
 from app.modules.agent_config.schemas import (
     AgentConfigResponse,
     AgentConfigUpdateRequest,
     BackupProviderItemResponse,
+    SandboxTestRequest,
+    SandboxTestResponse,
     TestConnectionRequest,
     TestConnectionResponse,
 )
+from app.modules.telemetry.service import TelemetryService
 
 logger = logging.getLogger(__name__)
 
@@ -550,3 +559,87 @@ class AgentConfigService:
             latency_ms=latency,
             message=f"Kết nối {provider_name} ({model}) thành công trong {latency} ms.",
         )
+
+    async def run_sandbox_test(
+        self,
+        payload: SandboxTestRequest,
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> SandboxTestResponse:
+        """Execute a quick 1-turn sandbox test against the active saved AgentConfig + failover."""
+        cfg_row, _ = await self.get_or_seed_model()
+        runtime_cfg = await self.build_runtime_llm_config()
+        telemetry = TelemetryService(
+            self._session,
+            user_id=self._user_id,
+            timezone=self._settings.timezone,
+            budget_usd=float(cfg_row.monthly_budget_usd),
+        )
+
+        class _SandboxOutput(BaseModel):
+            reply_text: str = Field(min_length=1, max_length=2000)
+
+        started = time.perf_counter()
+        try:
+            router = LLMRouter.from_runtime_config(
+                runtime_cfg, recorder=telemetry, transport=transport
+            )
+            if isinstance(router.llm, StubProvider) or hasattr(router.llm, "register_rule"):
+                style = cfg_row.response_style
+                lang = cfg_row.language
+
+                def _stub_sandbox_rule(vars_dict: dict[str, object]) -> str:
+                    p_txt = " ".join(str(vars_dict.get("prompt", "")).split())
+                    if lang == "en":
+                        reply = (
+                            f"[Offline Stub | style={style}] Received test prompt: \"{p_txt}\". "
+                            "Corbenix routing and telemetry are ready."
+                        )
+                    else:
+                        reply = (
+                            f"[Chế độ ngoại tuyến | phong cách={style}] Đã tiếp nhận câu thử: \"{p_txt}\". "
+                            "Luồng định tuyến trợ lý và ghi vết thống kê đang hoạt động bình thường."
+                        )
+                    return json.dumps({"reply_text": reply}, ensure_ascii=False)
+
+                router.llm.register_rule("sandbox_test", _stub_sandbox_rule)
+
+            trace = TraceContext(graph_name="sandbox", node_name="sandbox_test")
+            out = await router.complete_structured(
+                "sandbox_test",
+                {"prompt": payload.prompt},
+                _SandboxOutput,
+                trace=trace,
+                recorder=telemetry,
+            )
+            await self._session.commit()
+            spans = await telemetry.recent_traces(limit=10, trace_id=trace.trace_id)
+            ok_span = next((s for s in spans if s.status == "ok"), spans[0] if spans else None)
+            used_provider = (
+                (ok_span.trace_metadata or {}).get("provider")
+                if ok_span is not None
+                else runtime_cfg.primary.provider
+            ) or runtime_cfg.primary.provider
+            used_model = (
+                (ok_span.trace_metadata or {}).get("model")
+                if ok_span is not None
+                else runtime_cfg.primary.model
+            ) or runtime_cfg.primary.model
+            latency = int((time.perf_counter() - started) * 1000)
+            return SandboxTestResponse(
+                ok=True,
+                provider=str(used_provider),
+                model=str(used_model),
+                latency_ms=latency,
+                reply_text=out.reply_text,
+            )
+        except (LLMRouterError, ProviderConfigError, Exception) as exc:
+            await self._session.commit()
+            latency = int((time.perf_counter() - started) * 1000)
+            return SandboxTestResponse(
+                ok=False,
+                provider=runtime_cfg.primary.provider,
+                model=runtime_cfg.primary.model,
+                latency_ms=latency,
+                reply_text=f"Không thể hoàn tất thử nghiệm ({type(exc).__name__}): {exc}",
+            )

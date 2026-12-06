@@ -75,7 +75,8 @@ def _reset_default_user_data(default_user_id: str) -> None:
         f"DELETE FROM inbox_raw WHERE user_id = '{default_user_id}'; "
         f"DELETE FROM watcher_sessions WHERE user_id = '{default_user_id}'; "
         f"DELETE FROM agent_traces WHERE user_id = '{default_user_id}'; "
-        f"DELETE FROM llm_usage_logs WHERE user_id = '{default_user_id}';"
+        f"DELETE FROM llm_usage_logs WHERE user_id = '{default_user_id}'; "
+        f"DELETE FROM digest_items WHERE user_id = '{default_user_id}';"
     )
     proc = subprocess.run(
         ["docker", "compose", "exec", "-T", "postgres", "psql", "-U", "corbenix", "-d", "corbenix", "-c", sql],
@@ -250,6 +251,132 @@ def seed_demo(*, reset: bool) -> None:
         },
     )
 
+    # 5. Daily Tech Digest items across today (3) + past 2 days (2), including 1 saved bookmark
+    digest_seeds = [
+        {
+            "title": "Xây dựng Agent hiệu quả trong Production với Tool Contract rõ ràng",
+            "source_name": "Anthropic Engineering",
+            "source_url": "https://www.anthropic.com/engineering/building-effective-agents",
+            "category": "ai_models",
+            "published_date": now_vn.date().isoformat(),
+            "summary": (
+                "Tổng hợp các mẫu kiến trúc agent thực chiến: ưu tiên workflow có cấu trúc trước, "
+                "giữ tool schema chặt chẽ bằng Pydantic/JSON Schema và luôn đặt điểm dừng kiểm chứng."
+            ),
+            "key_takeaways": [
+                "Luôn tách workflow tất định khỏi vòng lặp agent mở để giảm chi phí token và lỗi dây chuyền.",
+                "Mỗi tool cần doc/contract rõ ràng như tài liệu cho kỹ sư mới, tránh overload nhiều mục đích.",
+                "Áp dụng Human-in-the-Loop cho thao tác ghi dữ liệu hoặc gửi tin ra ngoài hệ thống.",
+            ],
+            "reader_content": (
+                "Trong thực tế vận hành, phần lớn bài toán trợ lý cá nhân không cần một vòng lặp tự trị không giới hạn.\n\n"
+                "Khi định tuyến rành mạch thành các bước phân loại, trích xuất có schema (structured output) và xác nhận "
+                "HITL trước hành động ghi, độ ổn định tăng vọt đồng thời dễ đo lường latency theo từng span.\n\n"
+                "Với các tác vụ đa bước, việc lưu checkpoint trạng thái vào PostgreSQL giúp khôi phục phiên làm việc an toàn "
+                "mà không mất ngữ cảnh hoặc lặp lại thao tác đã duyệt."
+            ),
+            "is_saved": True,
+            "is_read": False,
+        },
+        {
+            "title": "MVCC và Checkpointer bền vững trên PostgreSQL cho hàng đợi tác vụ",
+            "source_name": "PostgreSQL Docs",
+            "source_url": "https://www.postgresql.org/docs/current/mvcc.html",
+            "category": "engineering",
+            "published_date": now_vn.date().isoformat(),
+            "summary": (
+                "Cách tận dụng isolation snapshot của PostgreSQL để lưu trạng thái agent, "
+                "tránh lock contention khi nhiều job nền ghi log telemetry và approval đồng thời."
+            ),
+            "key_takeaways": [
+                "Snapshot isolation đảm bảo tác vụ đọc dashboard không chặn tác vụ ghi trace/usage.",
+                "Giữ transaction ngắn bằng cách thực thi LLM call ngoài phạm vi phiên DB đang mở.",
+                "Đánh index composite trên (user_id, created_at) và (user_id, published_date) cho truy vấn phân trang nhanh.",
+            ],
+            "reader_content": (
+                "Một lỗi phổ biến khi tích hợp LLM vào FastAPI async là giữ session SQLAlchemy mở suốt thời gian gọi API bên ngoài.\n\n"
+                "Thay vì mở transaction dài, hãy tách rành mạch: đọc cấu hình và commit nhẹ, thực thi HTTP request đến model provider, "
+                "sau đó mở phiên ghi ngắn để lưu span telemetry và bản ghi kết quả.\n\n"
+                "Kết hợp composite index theo user_id và ngày xuất bản giúp truy vấn lịch sử hàng nghìn dòng luôn ổn định dưới vài mili-giây."
+            ),
+            "is_saved": False,
+            "is_read": True,
+        },
+        {
+            "title": "Hybrid Search với pgvector và Reciprocal Rank Fusion cho trí nhớ dài hạn",
+            "source_name": "pgvector Repository",
+            "source_url": "https://github.com/pgvector/pgvector",
+            "category": "tooling",
+            "published_date": now_vn.date().isoformat(),
+            "summary": (
+                "Kết hợp vector cosine similarity với từ khóa chính xác giúp tìm lại ghi chú kỹ thuật, "
+                "mã lỗi và link tài liệu tiếng Việt chuẩn xác hơn hẳn thuần embedding."
+            ),
+            "key_takeaways": [
+                "Embedding mạnh về ngữ nghĩa nhưng dễ bỏ sót mã ID, tên biến hoặc thuật ngữ ngắn.",
+                "Trọng số RRF (k=60) hòa trộn hai danh sách xếp hạng mà không cần chuẩn hóa điểm thô.",
+                "Lọc theo nguồn tin (personal_project, work, digest) giảm nhiễu ngữ cảnh đưa vào prompt.",
+            ],
+            "reader_content": (
+                "Khi kho tri thức cá nhân vượt quá vài trăm ghi chú, người dùng thường tìm cả ý niệm mơ hồ lẫn tên module cụ thể.\n\n"
+                "Hybrid retrieval chạy song song truy vấn vector trên pgvector và so khớp từ khóa có dấu/không dấu, sau đó hợp nhất qua "
+                "công thức Reciprocal Rank Fusion để đẩy các đoạn vừa trúng từ khóa vừa sát ngữ cảnh lên top 5."
+            ),
+            "is_saved": False,
+            "is_read": False,
+        },
+        {
+            "title": "Structured Outputs nghiêm ngặt giúp giảm lỗi parse JSON trong Agent Pipeline",
+            "source_name": "Google AI for Developers",
+            "source_url": "https://ai.google.dev/gemini-api/docs/structured-output",
+            "category": "big_tech",
+            "published_date": (now_vn - timedelta(days=1)).date().isoformat(),
+            "summary": (
+                "Cơ chế ràng buộc JSON Schema ở tầng decoding loại bỏ markdown fence thừa và sai kiểu dữ liệu, "
+                "đảm bảo luồng bóc tách đầu việc và bước đầu tiên chạy ổn định."
+            ),
+            "key_takeaways": [
+                "Luôn kiểm chứng lại kết quả sau khi parse bằng Pydantic v2 thay vì tin tưởng hoàn toàn JSON trả về.",
+                "Khi primary provider gặp lỗi schema hoặc HTTP 5xx, failover sang backup giúp giữ trải nghiệm liền mạch.",
+                "Không nhúng thẳng prompt dài trong source Python mà quản lý theo file YAML có version hash.",
+            ],
+            "reader_content": (
+                "Structured outputs kết hợp validation Pydantic ở lớp ứng dụng tạo thành hai lớp bảo vệ cho pipeline tự động.\n\n"
+                "Ngoài việc giảm retry tốn kém, mỗi prompt YAML được gắn mã băm version giúp theo dõi chính xác trên màn hình Trace "
+                "xem phiên bản prompt nào gây tăng độ trễ hoặc tăng lượng token bất thường."
+            ),
+            "is_saved": False,
+            "is_read": False,
+        },
+        {
+            "title": "Thiết kế hàng rào Human-in-the-Loop an toàn với Idempotency & Expiry",
+            "source_name": "Patterns of Distributed Systems",
+            "source_url": "https://martinfowler.com/articles/patterns-of-distributed-systems/",
+            "category": "engineering",
+            "published_date": (now_vn - timedelta(days=2)).date().isoformat(),
+            "summary": (
+                "Đảm bảo mọi thao tác thay đổi lịch hoặc dữ liệu quan trọng qua chat/Telegram đều đi qua đề xuất có hạn chờ "
+                "và không bao giờ thực thi trùng lặp khi người dùng bấm xác nhận hai lần."
+            ),
+            "key_takeaways": [
+                "Mỗi PendingApproval gắn trạng thái chờ và thời điểm hết hạn tự động theo lịch dọn nền.",
+                "Hàng đợi duyệt cần giữ payload chuẩn hóa để hiển thị minh bạch trên cả Web UI lẫn Telegram.",
+                "Kiểm tra URL an toàn (chỉ cho phép http/https) trước khi lưu bất kỳ nguồn đọc nào từ bên ngoài.",
+            ],
+            "reader_content": (
+                "Trong kiến trúc trợ lý cá nhân đồng bộ đa kênh (Web + Telegram), người dùng có thể bấm duyệt gần như cùng lúc.\n\n"
+                "Việc khóa chuyển trạng thái một chiều pending -> approved và tự động hết hạn các đề xuất quá cũ tránh hoàn toàn "
+                "rủi ro thực thi muộn một thay đổi ngữ cảnh đã lỗi thời."
+            ),
+            "is_saved": False,
+            "is_read": True,
+        },
+    ]
+    digest_created = 0
+    for article in digest_seeds:
+        _api_call(base_url, token, "POST", "/api/v1/digest", article)
+        digest_created += 1
+
     dashboard = _api_call(base_url, token, "GET", "/api/v1/dashboard")
     alerts = dashboard.get("alerts", {}) if isinstance(dashboard, dict) else {}
     pending = dashboard.get("pending_approvals", []) if isinstance(dashboard, dict) else []
@@ -259,6 +386,7 @@ def seed_demo(*, reset: bool) -> None:
     print(f"  - Open tasks: {alerts.get('open_total', '?')}")
     print(f"  - Overload days flagged: {len(alerts.get('overload_days', []))}")
     print(f"  - Pending approvals in 'Chờ duyệt': {len(pending)}")
+    print(f"  - Curated Daily Tech Digest items: {digest_created} (1 saved)")
     print(f"  - Open Web Dashboard: http://localhost:{web_port}/")
     print(f"  - Local access token: {token}")
 

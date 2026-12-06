@@ -1,18 +1,40 @@
-import { Activity, AlertCircle, Coins, TrendingUp } from "lucide-react";
-import { useTelemetrySummaryQuery, useTelemetryTracesQuery } from "../api/hooks";
+import { useState } from "react";
+import {
+  Activity,
+  AlertCircle,
+  AlertTriangle,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Coins,
+  TrendingUp,
+} from "lucide-react";
+import { useTelemetrySummaryQuery, useTelemetryTracesPagedQuery } from "../api/hooks";
 import { currentVnYearMonth, formatUsd, formatVnDateTime } from "../utils/format";
+
+const PAGE_SIZE = 15;
 
 export function MonitorView() {
   const month = currentVnYearMonth();
+  const [summaryExpanded, setSummaryExpanded] = useState(false);
+  const [historyExpanded, setHistoryExpanded] = useState(false);
+  const [page, setPage] = useState(1);
+
   const summaryQuery = useTelemetrySummaryQuery(month, true);
-  const tracesQuery = useTelemetryTracesQuery(50, true);
+  const tracesQuery = useTelemetryTracesPagedQuery(page, PAGE_SIZE, true);
 
   const summary = summaryQuery.data;
-  const traces = tracesQuery.data ?? [];
+  const paged = tracesQuery.data;
+  const traces = paged?.items ?? [];
+  const totalRecords = paged?.total ?? 0;
+  const currentPage = paged?.page ?? page;
+  const totalPages = Math.max(1, paged?.total_pages ?? 1);
 
   const budget = summary?.monthly_budget_usd ?? 5;
   const actualCost = summary?.total_cost_usd ?? 0;
   const projected = summary?.projected_monthly_cost_usd ?? actualCost;
+  const errorCount = summary?.error_count ?? 0;
   const budgetPct = Math.min(100, Math.round((projected / Math.max(budget, 0.01)) * 100));
   const budgetBarColor =
     budgetPct >= 100
@@ -21,15 +43,118 @@ export function MonitorView() {
         ? "bg-ochre"
         : "bg-olive-ink";
 
+  const hasAlerts = errorCount > 0 || projected > budget;
+
   return (
-    <div className="space-y-6">
-      <header className="codex-card px-6 py-5">
-        <h1 className="font-serif text-[24px] leading-tight font-semibold text-iron-ink">
-          Giám sát
-        </h1>
-        <p className="mt-1 text-sm text-muted-stone tabular-nums">
-          Theo dõi chi phí sử dụng, dự kiến cả tháng so với hạn mức ${budget.toFixed(2)} USD ({month}) và từng lượt gọi AI.
-        </p>
+    <div className="space-y-5">
+      {/* Compact Toggleable Summary Header */}
+      <header className="codex-card px-6 py-5 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-1">
+            <h1 className="font-serif text-[24px] leading-tight font-semibold text-iron-ink">
+              Giám sát
+            </h1>
+            <p className="text-sm text-muted-stone tabular-nums">
+              Tổng quan chi phí tháng {month} so với ngân sách và cảnh báo vận hành.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setSummaryExpanded((prev) => !prev)}
+            aria-expanded={summaryExpanded}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-aged-stone bg-vellum hover:bg-parchment px-3.5 py-2 text-sm font-medium text-iron-ink transition cursor-pointer"
+          >
+            <span>{summaryExpanded ? "Thu gọn chỉ số" : "Chi tiết chỉ số"}</span>
+            {summaryExpanded ? (
+              <ChevronUp className="w-4 h-4" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="w-4 h-4" aria-hidden="true" />
+            )}
+          </button>
+        </div>
+
+        {/* Highlight Bar: Monthly Cost vs Budget + Notable Alerts Only */}
+        {summaryQuery.isLoading ? (
+          <div className="h-14 rounded-xl bg-parchment/60 animate-pulse border border-aged-stone" />
+        ) : (
+          <div className="rounded-xl border border-aged-stone bg-vellum/80 px-4 py-3.5 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-[240px] flex-1">
+              <Coins className="w-5 h-5 text-ochre-ink shrink-0" aria-hidden="true" />
+              <div className="flex-1 space-y-1.5">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="text-sm font-medium text-iron-ink">
+                    Chi phí tháng này vs Ngân sách
+                  </span>
+                  <span className="text-base font-semibold text-iron-ink tabular-nums">
+                    {formatUsd(actualCost)}
+                    <span className="text-sm font-normal text-muted-stone">
+                      {" "}
+                      / ${budget.toFixed(2)} ({budgetPct}% dự kiến)
+                    </span>
+                  </span>
+                </div>
+                <div className="w-full h-2 rounded-full bg-parchment overflow-hidden border border-aged-stone">
+                  <div
+                    className={`h-full ${budgetBarColor}`}
+                    style={{ width: `${budgetPct}%` }}
+                    aria-label={`Ước tính đạt ${budgetPct}% ngân sách $${budget.toFixed(2)}`}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {hasAlerts ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-wax-crimson/45 bg-crimson-tint px-3 py-1 text-[13px] font-medium text-crimson-ink tabular-nums">
+                  <AlertTriangle className="w-4 h-4" aria-hidden="true" />
+                  <span>
+                    {errorCount > 0 ? `${errorCount} lượt lỗi` : "Vượt ngưỡng ngân sách dự kiến"}
+                  </span>
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-olive/45 bg-olive-tint px-3 py-1 text-[13px] font-medium text-olive-ink tabular-nums">
+                  <Activity className="w-4 h-4" aria-hidden="true" />
+                  <span>Ổn định · 0 lỗi bất thường</span>
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Expandable Detailed Breakdown */}
+        {summaryExpanded && !summaryQuery.isLoading && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+            <div className="rounded-xl border border-aged-stone bg-white/75 p-4 space-y-1.5">
+              <div className="flex items-center justify-between text-sm text-muted-stone">
+                <span>Dự kiến cả tháng</span>
+                <TrendingUp className="w-4 h-4 text-slate-ink" aria-hidden="true" />
+              </div>
+              <p className="text-[20px] font-semibold text-iron-ink tabular-nums">
+                {formatUsd(projected)}
+              </p>
+              <p className="text-[13px] text-muted-stone">
+                {projected <= budget
+                  ? "Trong ngưỡng ngân sách mục tiêu"
+                  : "Đang vượt mức ngân sách mục tiêu"}
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-aged-stone bg-white/75 p-4 space-y-1.5">
+              <div className="flex items-center justify-between text-sm text-muted-stone">
+                <span>Số lượt gọi &amp; Độ trễ trung bình</span>
+                <Activity className="w-4 h-4 text-olive-ink" aria-hidden="true" />
+              </div>
+              <p className="text-[20px] font-semibold text-iron-ink tabular-nums">
+                {summary?.total_traces ?? 0} lượt · {Math.round(summary?.avg_latency_ms ?? 0)} ms
+              </p>
+              <p className="text-[13px] text-muted-stone tabular-nums">
+                Mức p95: {Math.round(summary?.p95_latency_ms ?? summary?.avg_latency_ms ?? 0)} ms
+                {errorCount > 0 ? ` · Lỗi: ${errorCount}` : ""}
+              </p>
+            </div>
+          </div>
+        )}
       </header>
 
       {(summaryQuery.isError || tracesQuery.isError) && (
@@ -48,136 +173,139 @@ export function MonitorView() {
         </div>
       )}
 
-      {/* Exactly 3 Clean Streamlined KPI Cards (NO total token sum card per PO!) */}
-      {summaryQuery.isLoading ? (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 animate-pulse">
-          {[1, 2, 3].map((n) => (
-            <div key={n} className="h-32 codex-card" />
-          ))}
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="codex-card p-5 space-y-2.5">
-            <div className="flex items-center justify-between text-sm text-muted-stone">
-              <span>Chi phí tháng này vs Ngân sách</span>
-              <Coins className="w-4 h-4 text-ochre-ink" aria-hidden="true" />
-            </div>
-            <div className="flex items-baseline gap-2 tabular-nums">
-              <span className="text-[22px] font-semibold text-iron-ink">
-                {formatUsd(actualCost)}
+      {/* Collapsible Accordion: 15 Newest Execution Records Per Page */}
+      <section className="codex-card overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setHistoryExpanded((prev) => !prev)}
+          aria-expanded={historyExpanded}
+          className="w-full px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-left hover:bg-parchment/45 transition cursor-pointer"
+        >
+          <div className="space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="font-serif text-[19px] font-semibold text-iron-ink">
+                Lịch sử hoạt động
+              </h2>
+              <span className="rounded-full border border-aged-stone bg-vellum px-2.5 py-0.5 text-[12px] font-medium text-muted-stone tabular-nums">
+                {totalRecords} lượt · 15 dòng/trang
               </span>
-              <span className="text-sm text-muted-stone">/ ${budget.toFixed(2)}</span>
             </div>
-            <div className="w-full h-2.5 rounded-full bg-vellum overflow-hidden border border-aged-stone">
-              <div
-                className={`h-full ${budgetBarColor}`}
-                style={{ width: `${budgetPct}%` }}
-                aria-label={`Ước tính đạt ${budgetPct}% ngân sách $${budget.toFixed(2)}`}
-              />
-            </div>
-          </div>
-
-          <div className="codex-card p-5 space-y-2.5">
-            <div className="flex items-center justify-between text-sm text-muted-stone">
-              <span>Dự kiến cả tháng</span>
-              <TrendingUp className="w-4 h-4 text-slate-ink" aria-hidden="true" />
-            </div>
-            <p className="text-[22px] font-semibold text-iron-ink tabular-nums">
-              {formatUsd(projected)}
-            </p>
-            <p className="text-[13px] text-muted-stone tabular-nums">
-              {projected <= budget
-                ? "Trong ngưỡng ngân sách an toàn"
-                : "Đang vượt mức ngân sách mục tiêu"}
+            <p className="text-[13px] text-muted-stone">
+              {historyExpanded
+                ? "Hiển thị các lượt gọi AI mới nhất cùng Token vào / ra và chi phí ước tính."
+                : "Nhấn để mở bảng chi tiết 15 lượt gọi mới nhất theo từng trang."}
             </p>
           </div>
 
-          <div className="codex-card p-5 space-y-2.5">
-            <div className="flex items-center justify-between text-sm text-muted-stone">
-              <span>Số lượt gọi &amp; Độ trễ trung bình</span>
-              <Activity className="w-4 h-4 text-olive-ink" aria-hidden="true" />
-            </div>
-            <p className="text-[22px] font-semibold text-iron-ink tabular-nums">
-              {summary?.total_traces ?? 0} lượt · {Math.round(summary?.avg_latency_ms ?? 0)} ms
-            </p>
-            <p className="text-[13px] text-muted-stone tabular-nums">
-              Mức p95: {Math.round(summary?.p95_latency_ms ?? summary?.avg_latency_ms ?? 0)} ms
-              {(summary?.error_count ?? 0) > 0 ? ` · Lỗi: ${summary?.error_count}` : ""}
-            </p>
-          </div>
-        </div>
-      )}
+          <span className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-ink shrink-0">
+            <span>{historyExpanded ? "Thu gọn" : "Mở rộng"}</span>
+            {historyExpanded ? (
+              <ChevronUp className="w-4 h-4" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="w-4 h-4" aria-hidden="true" />
+            )}
+          </span>
+        </button>
 
-      {/* Per-Record Usage History Table */}
-      <section className="codex-card p-5 sm:p-6 space-y-3.5">
-        <h2 className="font-serif text-[18px] font-semibold text-iron-ink">
-          Lịch sử chi tiết từng lượt gọi
-        </h2>
+        {historyExpanded && (
+          <div className="border-t border-aged-stone/75 px-6 py-5 space-y-4">
+            {tracesQuery.isLoading ? (
+              <div className="h-44 rounded-xl bg-parchment/50 animate-pulse border border-aged-stone" />
+            ) : traces.length === 0 ? (
+              <p className="text-sm text-muted-stone">
+                Chưa có lượt gọi AI nào được ghi nhận.
+              </p>
+            ) : (
+              <>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm border-collapse">
+                    <thead>
+                      <tr className="border-b border-aged-stone text-[13px] text-muted-stone">
+                        <th className="py-2.5 pr-4 font-medium">Thời gian</th>
+                        <th className="py-2.5 pr-4 font-medium">Tác vụ</th>
+                        <th className="py-2.5 pr-4 font-medium">Mô hình</th>
+                        <th className="py-2.5 pr-4 font-medium text-right">Token vào / ra</th>
+                        <th className="py-2.5 pr-4 font-medium text-right">Độ trễ</th>
+                        <th className="py-2.5 pr-4 font-medium text-right">Chi phí</th>
+                        <th className="py-2.5 font-medium">Trạng thái</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {traces.map((t) => {
+                        const isErr = t.status !== "ok";
+                        const tokenCell =
+                          t.tokens_in != null && t.tokens_out != null
+                            ? `${t.tokens_in.toLocaleString()} / ${t.tokens_out.toLocaleString()}`
+                            : "—";
 
-        {tracesQuery.isLoading ? (
-          <div className="h-36 rounded-xl bg-parchment/50 animate-pulse border border-aged-stone" />
-        ) : traces.length === 0 ? (
-          <p className="text-sm text-muted-stone">
-            Chưa có lượt gọi AI nào được ghi nhận trong tháng này.
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm border-collapse">
-              <thead>
-                <tr className="border-b border-aged-stone text-[13px] text-muted-stone">
-                  <th className="py-2.5 pr-4 font-medium">Thời gian</th>
-                  <th className="py-2.5 pr-4 font-medium">Tác vụ</th>
-                  <th className="py-2.5 pr-4 font-medium">Mô hình</th>
-                  <th className="py-2.5 pr-4 font-medium text-right">Token vào / ra</th>
-                  <th className="py-2.5 pr-4 font-medium text-right">Độ trễ</th>
-                  <th className="py-2.5 pr-4 font-medium text-right">Chi phí</th>
-                  <th className="py-2.5 font-medium">Trạng thái</th>
-                </tr>
-              </thead>
-              <tbody>
-                {traces.map((t) => {
-                  const isErr = t.status !== "ok";
-                  const tokenCell =
-                    t.tokens_in != null && t.tokens_out != null
-                      ? `${t.tokens_in.toLocaleString()} / ${t.tokens_out.toLocaleString()}`
-                      : "—";
+                        return (
+                          <tr key={t.id} className="border-b border-aged-stone/55">
+                            <td className="py-2.5 pr-4 text-muted-stone whitespace-nowrap tabular-nums">
+                              {formatVnDateTime(t.created_at)}
+                            </td>
+                            <td className="py-2.5 pr-4 text-iron-ink whitespace-nowrap">
+                              {t.graph_name} / {t.node_name}
+                            </td>
+                            <td className="py-2.5 pr-4 text-muted-stone whitespace-nowrap">
+                              {t.model || t.provider || "—"}
+                            </td>
+                            <td className="py-2.5 pr-4 text-right whitespace-nowrap tabular-nums text-iron-ink">
+                              {tokenCell}
+                            </td>
+                            <td className="py-2.5 pr-4 text-right whitespace-nowrap tabular-nums text-iron-ink">
+                              {t.latency_ms} ms
+                            </td>
+                            <td className="py-2.5 pr-4 text-right whitespace-nowrap tabular-nums text-iron-ink">
+                              {formatUsd(t.estimated_cost_usd ?? 0)}
+                            </td>
+                            <td className="py-2.5 whitespace-nowrap">
+                              <span
+                                className={`inline-block rounded-md px-2 py-0.5 text-[13px] font-medium border ${
+                                  isErr
+                                    ? "bg-crimson-tint text-crimson-ink border-wax-crimson/45"
+                                    : "bg-olive-tint text-olive-ink border-olive/45"
+                                }`}
+                              >
+                                {isErr ? "Lỗi" : "Thành công"}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
 
-                  return (
-                    <tr key={t.id} className="border-b border-aged-stone/55">
-                      <td className="py-2.5 pr-4 text-muted-stone whitespace-nowrap tabular-nums">
-                        {formatVnDateTime(t.created_at)}
-                      </td>
-                      <td className="py-2.5 pr-4 text-iron-ink whitespace-nowrap">
-                        {t.graph_name} / {t.node_name}
-                      </td>
-                      <td className="py-2.5 pr-4 text-muted-stone whitespace-nowrap">
-                        {t.model || t.provider || "—"}
-                      </td>
-                      <td className="py-2.5 pr-4 text-right whitespace-nowrap tabular-nums text-iron-ink">
-                        {tokenCell}
-                      </td>
-                      <td className="py-2.5 pr-4 text-right whitespace-nowrap tabular-nums text-iron-ink">
-                        {t.latency_ms} ms
-                      </td>
-                      <td className="py-2.5 pr-4 text-right whitespace-nowrap tabular-nums text-iron-ink">
-                        {formatUsd(t.estimated_cost_usd ?? 0)}
-                      </td>
-                      <td className="py-2.5 whitespace-nowrap">
-                        <span
-                          className={`inline-block rounded-md px-2 py-0.5 text-[13px] font-medium border ${
-                            isErr
-                              ? "bg-crimson-tint text-crimson-ink border-wax-crimson/45"
-                              : "bg-olive-tint text-olive-ink border-olive/45"
-                          }`}
-                        >
-                          {isErr ? "Lỗi" : "Thành công"}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                {/* Pagination Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-aged-stone/60">
+                  <span className="text-[13px] text-muted-stone tabular-nums">
+                    Trang {currentPage} / {totalPages} · Tổng {totalRecords} lượt
+                  </span>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={currentPage <= 1 || tracesQuery.isFetching}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                      className="inline-flex items-center gap-1 rounded-xl border border-aged-stone bg-vellum hover:bg-parchment px-3 py-1.5 text-sm font-medium text-iron-ink cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                    >
+                      <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                      <span>Trang trước</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={currentPage >= totalPages || tracesQuery.isFetching}
+                      onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                      className="inline-flex items-center gap-1 rounded-xl border border-aged-stone bg-vellum hover:bg-parchment px-3 py-1.5 text-sm font-medium text-iron-ink cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                    >
+                      <span>Trang sau</span>
+                      <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         )}
       </section>

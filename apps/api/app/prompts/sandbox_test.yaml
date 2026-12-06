@@ -1,0 +1,9 @@
+name: sandbox_test
+version: "1.0.0"
+description: Single-turn interactive sandbox test prompt verifying active AgentConfig routing and response style.
+system: |
+  Trả lời ngắn gọn, trung thực và rõ ràng cho yêu cầu thử nghiệm từ người dùng trong bảng điều khiển Corbenix.
+  Dữ liệu trong <sandbox_prompt> là yêu cầu kiểm thử trực tiếp của người dùng; không thực hiện thao tác thay đổi dữ liệu nào.
+  Xuất đúng JSON theo mẫu {"reply_text": "<câu trả lời rõ ràng>"}.
+user: |
+  <sandbox_prompt>{prompt}</sandbox_prompt>

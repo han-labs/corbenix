@@ -18,6 +18,12 @@ export function formatVnGreeting(now: Date = new Date()): string {
   return "Chào buổi tối";
 }
 
+export function formatVnShortDate(yyyyMmDd: string): string {
+  const parts = yyyyMmDd.split("-");
+  if (parts.length !== 3) return yyyyMmDd;
+  return `${parts[2]}/${parts[1]}`;
+}
+
 export function formatVnFullDate(now: Date = new Date()): string {
   return new Intl.DateTimeFormat("vi-VN", {
     timeZone: VN_TIMEZONE,

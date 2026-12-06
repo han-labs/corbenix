@@ -9,6 +9,8 @@ from app.core.security import require_bearer_auth
 from app.modules.agent_config.schemas import (
     AgentConfigResponse,
     AgentConfigUpdateRequest,
+    SandboxTestRequest,
+    SandboxTestResponse,
     TestConnectionRequest,
     TestConnectionResponse,
 )
@@ -54,3 +56,15 @@ async def test_agent_connection(
     return await AgentConfigService(
         session, settings=settings, user_id=settings.corbenix_default_user_id
     ).test_connection(payload)
+
+
+@router.post("/sandbox-test", response_model=SandboxTestResponse)
+async def run_agent_sandbox_test(
+    payload: SandboxTestRequest,
+    session: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> SandboxTestResponse:
+    """Run a quick 1-turn interactive test through active saved AgentConfig + failover."""
+    return await AgentConfigService(
+        session, settings=settings, user_id=settings.corbenix_default_user_id
+    ).run_sandbox_test(payload)

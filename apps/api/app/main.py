@@ -12,6 +12,7 @@ from app.config import get_settings
 from app.core.db import check_db_health, engine
 from app.modules.agent_config import models as _agent_config_models  # noqa: F401
 from app.modules.approvals import models as _approvals_models  # noqa: F401
+from app.modules.digest import models as _digest_models  # noqa: F401
 from app.modules.inbox import models as _inbox_models  # noqa: F401
 from app.modules.memory import models as _memory_models  # noqa: F401
 from app.modules.planning import models as _planning_models  # noqa: F401

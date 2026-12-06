@@ -19,6 +19,8 @@ from app.modules.approvals.service import (
     provide_pending_approvals_for_dashboard,
     set_graph_resumer,
 )
+from app.modules.digest.router import router as digest_router
+from app.modules.digest.service import DigestService
 from app.modules.inbox import media_service
 from app.modules.inbox.graph import (
     InboxGraph,
@@ -64,11 +66,22 @@ async def _run_daily_audio_purge() -> None:
             logger.info("Purged %d expired raw audio file(s).", purged)
 
 
+async def _run_daily_digest_purge() -> None:
+    settings = get_settings()
+    async with AsyncSessionLocal() as session:
+        purged = await DigestService.purge_expired_unsaved(
+            session, timezone=settings.timezone
+        )
+        if purged:
+            logger.info("Purged %d expired unsaved digest item(s).", purged)
+
+
 def register(app: FastAPI) -> None:
-    """Register Inbox, Approvals & AgentConfig routers and wire Dashboard/Approval hooks."""
+    """Register Inbox, Approvals, AgentConfig & Digest routers and wire hooks."""
     app.include_router(inbox_router)
     app.include_router(approvals_router)
     app.include_router(agent_config_router)
+    app.include_router(digest_router)
     set_graph_resumer(_resume_approval_graph)
     if hasattr(core_routers, "set_pending_approvals_provider"):
         core_routers.set_pending_approvals_provider(provide_pending_approvals_for_dashboard)
@@ -100,6 +113,11 @@ async def register_agent_lifespan(app: FastAPI) -> AsyncIterator[None]:
             _run_daily_audio_purge,
             {"hour": 3, "minute": 30},
         )
+        scheduler.register_maintenance_job(
+            "daily_digest_purge",
+            _run_daily_digest_purge,
+            {"hour": 3, "minute": 45},
+        )
 
     bot = CorbenixTelegramBot(
         settings,
@@ -125,6 +143,7 @@ async def register_agent_lifespan(app: FastAPI) -> AsyncIterator[None]:
         if hasattr(scheduler, "unregister_maintenance_job"):
             scheduler.unregister_maintenance_job("hourly_approval_expiry")
             scheduler.unregister_maintenance_job("daily_audio_purge")
+            scheduler.unregister_maintenance_job("daily_digest_purge")
 
         _runtime_checkpointer = None
         app.state.checkpointer = None
