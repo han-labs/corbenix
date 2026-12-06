@@ -417,9 +417,50 @@ export interface DigestItem {
   summary: string;
   key_takeaways: string[];
   reader_content: string;
+  citation_grounded?: boolean;
   is_saved: boolean;
   is_read: boolean;
   created_at: string;
+}
+
+export type DigestSourceType = "rss" | "blog" | "changelog";
+
+export interface DigestSource {
+  id: string;
+  name: string;
+  feed_url: string;
+  source_type: DigestSourceType;
+  enabled: boolean;
+  last_fetched_at: string | null;
+}
+
+export interface DigestSourceCreateInput {
+  name: string;
+  feed_url: string;
+  source_type?: DigestSourceType;
+  enabled?: boolean;
+}
+
+export interface DigestSourceUpdateInput {
+  name?: string;
+  source_type?: DigestSourceType;
+  enabled?: boolean;
+}
+
+export interface DigestSourceDeleteResponse {
+  deleted: boolean;
+  id: string;
+}
+
+export interface DigestRefreshResponse {
+  sources_checked: number;
+  fetched: number;
+  deduped: number;
+  drama_filtered: number;
+  rejected_ungrounded: number;
+  published: number;
+  items: DigestItem[];
+  errors: string[];
 }
 
 export interface DigestFeedResponse {
@@ -507,4 +548,48 @@ export interface McpServerPingResponse {
   latency_ms: number;
   tools: McpDiscoveredTool[];
   message: string;
+}
+
+export interface DocumentUploadResponse {
+  filename: string;
+  file_type: "pdf" | "md" | "txt";
+  page_count: number;
+  chunks_created: number;
+  total_chars: number;
+  estimated_tokens: number;
+  items: ContextItemSummary[];
+}
+
+export interface ContextAskInput {
+  question: string;
+  task_id?: string | null;
+  life_area?: LifeArea | null;
+  top_k?: number;
+  max_context_tokens?: number;
+}
+
+export interface ContextCitation {
+  item_id: string;
+  title: string;
+  excerpt: string;
+  source_url: string | null;
+  score: number;
+  matched_by: string[];
+}
+
+export interface TokenBudgetStats {
+  used_tokens: number;
+  budget_tokens: number;
+  chunks_used: number;
+  chunks_dropped: number;
+}
+
+export interface ContextAskResponse {
+  question: string;
+  answer: string;
+  citations: ContextCitation[];
+  token_budget: TokenBudgetStats;
+  provider: string;
+  model: string;
+  latency_ms: number;
 }

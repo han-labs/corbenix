@@ -8,15 +8,24 @@ import type {
   AgentTraceItem,
   AiSurfacesResponse,
   ApprovalResolveInput,
+  ContextAskInput,
+  ContextAskResponse,
   ContextItemCreateInput,
   ContextItemSummary,
   DashboardResponse,
   DigestFeedResponse,
   DigestItem,
+  DigestRefreshResponse,
+  DigestSource,
+  DigestSourceCreateInput,
+  DigestSourceDeleteResponse,
+  DigestSourceUpdateInput,
+  DocumentUploadResponse,
   HealthResponse,
   InboxCaptureInput,
   InboxCaptureResponse,
   InboxRawRecord,
+  LifeArea,
   McpServerPingResponse,
   McpServersListResponse,
   McpToolsDiscoveryResponse,
@@ -123,10 +132,11 @@ export async function apiRequest<T>(
   } = {}
 ): Promise<T> {
   const { method = "GET", body, token, auth = true, signal } = options;
+  const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
   const headers: Record<string, string> = {
     Accept: "application/json",
   };
-  if (body !== undefined) {
+  if (body !== undefined && !isFormData) {
     headers["Content-Type"] = "application/json";
   }
   if (auth) {
@@ -142,7 +152,12 @@ export async function apiRequest<T>(
     response = await fetch(`${getApiBaseUrl()}${path}`, {
       method,
       headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body:
+        body === undefined
+          ? undefined
+          : isFormData
+            ? body
+            : JSON.stringify(body),
       signal,
     });
   } catch (err) {
@@ -317,6 +332,59 @@ export const corbenixApi = {
   markDigestRead: (itemId: string) =>
     apiRequest<DigestItem>(`/api/v1/digest/${encodeURIComponent(itemId)}/mark-read`, {
       method: "POST",
+    }),
+
+  getDigestSources: () => apiRequest<DigestSource[]>("/api/v1/digest/sources"),
+
+  createDigestSource: (payload: DigestSourceCreateInput) =>
+    apiRequest<DigestSource>("/api/v1/digest/sources", {
+      method: "POST",
+      body: payload,
+    }),
+
+  updateDigestSource: (sourceId: string, payload: DigestSourceUpdateInput) =>
+    apiRequest<DigestSource>(`/api/v1/digest/sources/${encodeURIComponent(sourceId)}`, {
+      method: "PATCH",
+      body: payload,
+    }),
+
+  deleteDigestSource: (sourceId: string) =>
+    apiRequest<DigestSourceDeleteResponse>(
+      `/api/v1/digest/sources/${encodeURIComponent(sourceId)}`,
+      { method: "DELETE" }
+    ),
+
+  refreshDigest: () =>
+    apiRequest<DigestRefreshResponse>("/api/v1/digest/refresh", {
+      method: "POST",
+    }),
+
+  uploadContextDocument: (
+    file: File,
+    opts?: {
+      life_area?: LifeArea;
+      task_id?: string | null;
+      chunk_size?: number;
+      chunk_overlap?: number;
+    }
+  ) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    if (opts?.life_area) formData.append("life_area", opts.life_area);
+    if (opts?.task_id) formData.append("task_id", opts.task_id);
+    if (opts?.chunk_size !== undefined) formData.append("chunk_size", String(opts.chunk_size));
+    if (opts?.chunk_overlap !== undefined)
+      formData.append("chunk_overlap", String(opts.chunk_overlap));
+    return apiRequest<DocumentUploadResponse>("/api/v1/context-items/upload-document", {
+      method: "POST",
+      body: formData,
+    });
+  },
+
+  askContextDocuments: (payload: ContextAskInput) =>
+    apiRequest<ContextAskResponse>("/api/v1/context-items/ask", {
+      method: "POST",
+      body: payload,
     }),
 
   deleteWatchdogSession: (sessionKey: string) =>

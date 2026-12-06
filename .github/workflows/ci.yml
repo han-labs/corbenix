@@ -1,0 +1,98 @@
+name: Corbenix CI
+
+on:
+  push:
+    branches:
+      - main
+      - "feat/**"
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend-unit-and-policy:
+    name: Backend Unit, Policy & Watcher
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: apps/api/pyproject.toml
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ./apps/api
+
+      - name: Run pure unit, module-boundary, MCP policy & digest eval tests
+        working-directory: apps/api
+        env:
+          DATABASE_URL: postgresql+asyncpg://ci:ci@127.0.0.1:5432/ci
+          CORBENIX_API_TOKEN: ci-ephemeral-token
+        run: |
+          pytest \
+            tests/unit/test_module_boundaries.py \
+            tests/unit/test_mcp_policy.py \
+            tests/unit/test_watchdog_dedup.py \
+            tests/evals/test_digest_eval.py \
+            "tests/unit/test_digest_curator.py" \
+            "tests/unit/test_document_rag.py" \
+            "tests/unit/test_health_and_schema.py" \
+            "tests/unit/test_planning_memory_telemetry.py" \
+            "tests/evals/test_evals.py" \
+            -k "test_checker or test_no_module or test_core_does_not or test_permission_policy or test_authorize_call or test_client_registry or test_stdio_bridge or test_should_notify or test_long_running or test_watchdog_event or test_notifier or test_ws_manager or test_digest_drama or test_digest_citation or test_rss_atom_parser or test_maker_critic_one_revision_recovery_and_ungrounded_rejection or test_json_log_formatter or test_configure_logging or test_estimate_tokens or test_doc_parser or test_psycopg_dsn or test_alembic_include_object or test_rrf_math or test_query_tokens or test_stub_embedding or test_stub_first_step or test_router_rejects or test_gemini_provider or test_openai_compatible_providers or test_provider_http_errors or test_router_config_from_env or test_prompt_registry or test_prompt_loader or test_no_prompt_text or test_pricing_estimates or test_pricing_loads or test_bearer_auth_dependency or test_empty_configured_token or test_verify_token or test_golden_dataset_schema_and_coverage or test_live_flag_resolution_behavior" \
+            -q -p no:cacheprovider
+
+      - name: Run Windows Watchdog stdlib unit tests
+        run: python -m unittest apps/watcher/tests/test_watcher.py
+
+  frontend-quality:
+    name: Frontend Typecheck, Lint, Test & Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm run test
+
+      - name: Production build
+        run: npm run build
+
+  docker-compose-validate:
+    name: Docker Compose Config Validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare example environment file
+        run: cp .env.example .env
+
+      - name: Validate docker-compose.yml
+        run: docker compose config -q

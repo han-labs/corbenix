@@ -32,3 +32,11 @@
 - **Scope:** `apps/api/alembic/versions/0005_digest_sources_and_grounding.py`, `apps/api/app/modules/digest/**`, `apps/api/app/prompts/digest_{maker,critic}.yaml`, `apps/api/app/agent_routers.py`, `apps/api/tests/unit/test_digest_curator.py`, `apps/api/tests/evals/test_digest_eval.py`, `ops/reports/T-018-dev.md`
 - **Summary:** Phase 3 Feature 3.1 — AI-Focused Clean Tech Digest: Alembic `0005` (`digest_sources` seeded with 6 AI engineering/research RSS feeds + `digest_items.{embedding,citation_grounded}`), async RSS/Atom fetcher with URL+vector dedup, Maker–Critic LangGraph (drama filter, citation grounding verifier, max 1 revision loop, drops ungrounded drafts), `GET/POST/PATCH/DELETE /api/v1/digest/sources`, `POST /api/v1/digest/refresh`, daily scheduled job, and `test_digest_eval.py` (`>= 98%` Citation Grounding Rate).
 - **Execution:** Strictly stay inside allowed scope (DEV2 is running `T-019` in parallel on `pyproject.toml`, `core/{logging_config,token_budget}.py`, `main.py`, and `modules/memory/**`). Please ACK, implement, run migration + tests + evals, write `ops/reports/T-018-dev.md`, and notify Coordinator.
+
+
+---
+### [2026-12-06 16:36 +07:00] Coordinator → Dev1 (`ASSIGNMENT` — `T-021` rev 1, lease_gen 1, branch `feat/phase3-digest-rag-selfhost`)
+- **Task card:** `ops/tasks/T-021.md`
+- **Scope:** `docs/adr/**`, `docs/BENCHMARKS.md`, `.github/workflows/ci.yml`, `scripts/backup_db.ps1`, `scripts/restore_db.ps1`, `scripts/run_benchmarks.py`, `apps/api/Dockerfile`, `README.md`, `.env.example`, `ops/reports/T-021-dev.md`
+- **Summary:** Phase 3 Feature 3.2 Open-Source Self-Host Packaging: 5 ADRs (`docs/adr/ADR-001..005.md`), GitHub Actions CI, `pg_dump`/`psql` backup & restore scripts, `scripts/run_benchmarks.py` + `docs/BENCHMARKS.md` with real measured metrics + `--live` Gemini/Groq/Ollama mode, multi-stage `apps/api/Dockerfile`, and updated `README.md` + `.env.example`.
+- **Execution:** Strictly stay inside allowed scope (DEV2 is running `T-020` in parallel strictly in `apps/web/**`). Please ACK, implement, verify multi-stage build + full pytest + benchmark runner + backup script, write `ops/reports/T-021-dev.md`, and notify Coordinator.

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import {
   AlertCircle,
   Bookmark,
@@ -12,63 +12,45 @@ import {
   RefreshCw,
   Rss,
   SlidersHorizontal,
-  X,
+  Trash2,
 } from "lucide-react";
-import { useDigestFeedQuery, useToggleDigestSaveMutation } from "../api/hooks";
-import type { DigestItem } from "../types/corbenix";
-import { formatVnShortDate, isSafeHttpUrl } from "../utils/format";
+import {
+  useCreateDigestSourceMutation,
+  useDeleteDigestSourceMutation,
+  useDigestFeedQuery,
+  useDigestSourcesQuery,
+  useRefreshDigestMutation,
+  useToggleDigestSaveMutation,
+  useUpdateDigestSourceMutation,
+} from "../api/hooks";
+import type {
+  DigestItem,
+  DigestRefreshResponse,
+  DigestSourceType,
+} from "../types/corbenix";
+import { formatVnDateTime, formatVnShortDate, isSafeHttpUrl } from "../utils/format";
 
-const STORAGE_KEY = "corbenix_digest_prefs_v1";
-
-interface DigestPrefs {
-  handles: string[];
-  rssUrls: string[];
-  scheduleTime: string;
-  filterDrama: boolean;
-  verifyCitations: boolean;
-}
-
-const DEFAULT_PREFS: DigestPrefs = {
-  handles: ["@karpathy", "@simonw", "@LangChainAI", "@AnthropicAI"],
-  rssUrls: ["https://simonwillison.net/atom/everything/"],
-  scheduleTime: "12:30",
-  filterDrama: true,
-  verifyCitations: true,
+const SOURCE_TYPE_LABELS: Record<DigestSourceType, string> = {
+  rss: "RSS / Atom",
+  blog: "Blog kỹ thuật",
+  changelog: "Nhật ký phát hành",
 };
-
-function loadDigestPrefs(): DigestPrefs {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_PREFS;
-    const parsed = JSON.parse(raw) as Partial<DigestPrefs>;
-    return {
-      handles: Array.isArray(parsed.handles) ? parsed.handles : DEFAULT_PREFS.handles,
-      rssUrls: Array.isArray(parsed.rssUrls) ? parsed.rssUrls : DEFAULT_PREFS.rssUrls,
-      scheduleTime:
-        typeof parsed.scheduleTime === "string" ? parsed.scheduleTime : DEFAULT_PREFS.scheduleTime,
-      filterDrama:
-        typeof parsed.filterDrama === "boolean" ? parsed.filterDrama : DEFAULT_PREFS.filterDrama,
-      verifyCitations:
-        typeof parsed.verifyCitations === "boolean"
-          ? parsed.verifyCitations
-          : DEFAULT_PREFS.verifyCitations,
-    };
-  } catch {
-    return DEFAULT_PREFS;
-  }
-}
 
 export interface DigestViewProps {
   onOpenDigestReader: (item: DigestItem) => void;
 }
 
 export function DigestView({ onOpenDigestReader }: DigestViewProps) {
-  const [prefs, setPrefs] = useState<DigestPrefs>(() => loadDigestPrefs());
   const [configOpen, setConfigOpen] = useState(false);
-  const [newHandle, setNewHandle] = useState("");
-  const [newRssUrl, setNewRssUrl] = useState("");
-  const [rssError, setRssError] = useState<string | null>(null);
-  const [savedToast, setSavedToast] = useState(false);
+  const [newSourceName, setNewSourceName] = useState("");
+  const [newFeedUrl, setNewFeedUrl] = useState("");
+  const [newSourceType, setNewSourceType] = useState<DigestSourceType>("rss");
+  const [sourceError, setSourceError] = useState<string | null>(null);
+  const [sourceNotice, setSourceNotice] = useState<string | null>(null);
+  const [busySourceId, setBusySourceId] = useState<string | null>(null);
+
+  const [refreshSummary, setRefreshSummary] = useState<DigestRefreshResponse | null>(null);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
 
   const [selectedDate, setSelectedDate] = useState<string | undefined>(undefined);
   const [savedOnly, setSavedOnly] = useState(false);
@@ -78,42 +60,93 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
     savedOnly ? { saved_only: true } : { date: selectedDate, saved_only: false },
     true
   );
+  const sourcesQuery = useDigestSourcesQuery(configOpen);
+  const createSourceMutation = useCreateDigestSourceMutation();
+  const updateSourceMutation = useUpdateDigestSourceMutation();
+  const deleteSourceMutation = useDeleteDigestSourceMutation();
+  const refreshMutation = useRefreshDigestMutation();
   const toggleSaveMutation = useToggleDigestSaveMutation();
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
-    } catch {
-      // Ignore storage failures
-    }
-  }, [prefs]);
-
-  const handleAddHandle = (event: FormEvent<HTMLFormElement>) => {
+  const handleAddSource = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const cleaned = newHandle.trim().replace(/^@+/, "");
-    if (!cleaned) return;
-    const handle = `@${cleaned}`;
-    if (!prefs.handles.includes(handle)) {
-      setPrefs((prev) => ({ ...prev, handles: [...prev.handles, handle] }));
-      setSavedToast(true);
-    }
-    setNewHandle("");
-  };
-
-  const handleAddRss = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const trimmed = newRssUrl.trim();
-    if (!trimmed) return;
-    if (!isSafeHttpUrl(trimmed)) {
-      setRssError("Đường dẫn RSS/Blog cần bắt đầu bằng http:// hoặc https://.");
+    const trimmedName = newSourceName.trim();
+    const trimmedUrl = newFeedUrl.trim();
+    if (!trimmedName) {
+      setSourceError("Vui lòng nhập tên nguồn tin.");
       return;
     }
-    setRssError(null);
-    if (!prefs.rssUrls.includes(trimmed)) {
-      setPrefs((prev) => ({ ...prev, rssUrls: [...prev.rssUrls, trimmed] }));
-      setSavedToast(true);
+    if (!isSafeHttpUrl(trimmedUrl)) {
+      setSourceError("Đường dẫn RSS/Blog cần bắt đầu bằng http:// hoặc https://.");
+      return;
     }
-    setNewRssUrl("");
+    setSourceError(null);
+    setSourceNotice(null);
+    try {
+      await createSourceMutation.mutateAsync({
+        name: trimmedName,
+        feed_url: trimmedUrl,
+        source_type: newSourceType,
+        enabled: true,
+      });
+      setNewSourceName("");
+      setNewFeedUrl("");
+      setNewSourceType("rss");
+      setSourceNotice(`Đã thêm nguồn "${trimmedName}" vào danh sách theo dõi.`);
+    } catch (err) {
+      setSourceError(
+        err instanceof Error ? err.message : "Không thể thêm nguồn tin mới."
+      );
+    }
+  };
+
+  const handleToggleSourceEnabled = async (sourceId: string, nextEnabled: boolean) => {
+    setBusySourceId(sourceId);
+    setSourceError(null);
+    try {
+      await updateSourceMutation.mutateAsync({
+        sourceId,
+        payload: { enabled: nextEnabled },
+      });
+    } catch (err) {
+      setSourceError(
+        err instanceof Error ? err.message : "Không thể cập nhật trạng thái nguồn."
+      );
+    } finally {
+      setBusySourceId((curr) => (curr === sourceId ? null : curr));
+    }
+  };
+
+  const handleDeleteSource = async (sourceId: string, sourceName: string) => {
+    setBusySourceId(sourceId);
+    setSourceError(null);
+    setSourceNotice(null);
+    try {
+      await deleteSourceMutation.mutateAsync(sourceId);
+      setSourceNotice(`Đã xóa nguồn "${sourceName}".`);
+    } catch (err) {
+      setSourceError(
+        err instanceof Error ? err.message : "Không thể xóa nguồn tin này."
+      );
+    } finally {
+      setBusySourceId((curr) => (curr === sourceId ? null : curr));
+    }
+  };
+
+  const handleRefreshFeed = async () => {
+    setRefreshError(null);
+    setRefreshSummary(null);
+    try {
+      const summary = await refreshMutation.mutateAsync();
+      setRefreshSummary(summary);
+      setSavedOnly(false);
+      setSelectedDate(undefined);
+    } catch (err) {
+      setRefreshError(
+        err instanceof Error
+          ? err.message
+          : "Không thể cập nhật bản tin từ các nguồn AI lúc này."
+      );
+    }
   };
 
   const handleToggleSave = async (itemId: string) => {
@@ -131,24 +164,39 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
   const items = feed?.items ?? [];
   const savedCount = feed?.saved_count ?? 0;
   const retentionDays = feed?.retention_days ?? 3;
+  const sources = sourcesQuery.data ?? [];
 
   return (
     <div className="space-y-5">
-      {/* Header + Collapsible Sources Trigger */}
+      {/* Header + Refresh & Sources Controls */}
       <header className="codex-card px-6 py-5 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="font-serif text-[24px] leading-tight font-semibold text-iron-ink">
             Bảng tin
           </h1>
           <p className="mt-1 text-sm text-muted-stone">
-            Tổng hợp tin AI, công nghệ và xã hội theo ngày — gọn thẳng điểm cốt lõi, không giật tít.
+            Tổng hợp tin AI, công nghệ và kỹ thuật theo ngày — gọn thẳng điểm cốt lõi, kiểm chứng nguồn gốc.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="text-[13px] text-muted-stone tabular-nums">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="text-[13px] text-muted-stone tabular-nums mr-1">
             Tin chưa lưu tự xóa sau {retentionDays} ngày
           </span>
+
+          <button
+            type="button"
+            disabled={refreshMutation.isPending}
+            onClick={() => void handleRefreshFeed()}
+            className="inline-flex items-center gap-2 rounded-xl bg-forest-moss hover:bg-forest-deep disabled:opacity-60 px-3.5 py-2 text-sm font-medium text-sidebar-ink transition cursor-pointer disabled:cursor-not-allowed"
+          >
+            <RefreshCw
+              className={`w-4 h-4 ${refreshMutation.isPending ? "animate-spin" : ""}`}
+              aria-hidden="true"
+            />
+            <span>{refreshMutation.isPending ? "Đang cập nhật..." : "Cập nhật tin AI"}</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setConfigOpen((prev) => !prev)}
@@ -170,24 +218,85 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
         </div>
       </header>
 
-      {/* Collapsible Config Panel (single clean card) */}
+      {/* On-Demand Refresh Summary Banner */}
+      {refreshSummary && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-olive/50 bg-olive-tint px-4 py-2.5 text-sm text-olive-ink"
+        >
+          <div className="flex flex-wrap items-center gap-2 tabular-nums">
+            <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>
+              Đã kiểm tra {refreshSummary.sources_checked} nguồn · Đăng{" "}
+              {refreshSummary.published} bài mới · Lọc{" "}
+              {refreshSummary.drama_filtered} tin giật tít
+              {refreshSummary.deduped > 0 ? ` · Bỏ qua ${refreshSummary.deduped} tin trùng` : ""}
+              {refreshSummary.errors.length > 0
+                ? ` (${refreshSummary.errors.length} nguồn chưa phản hồi)`
+                : ""}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRefreshSummary(null)}
+            className="text-[13px] font-medium underline cursor-pointer"
+          >
+            Ẩn
+          </button>
+        </div>
+      )}
+
+      {refreshError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-wax-crimson/45 bg-crimson-tint px-4 py-2.5 text-sm text-crimson-ink"
+        >
+          <span className="inline-flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>{refreshError}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setRefreshError(null)}
+            className="text-[13px] font-medium underline cursor-pointer"
+          >
+            Đóng
+          </button>
+        </div>
+      )}
+
+      {/* Collapsible Live AI Sources Whitelist Card */}
       {configOpen && (
         <section
-          aria-label="Cấu hình nguồn tin và lịch gom tin"
+          aria-label="Cấu hình nguồn tin AI"
           className="codex-card p-5 sm:p-6 space-y-5"
         >
-          {savedToast && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Rss className="w-4 h-4 text-ochre-ink" aria-hidden="true" />
+              <h2 className="font-serif text-[18px] font-semibold text-iron-ink">
+                Danh sách nguồn tin AI đang theo dõi
+              </h2>
+            </div>
+            {sourcesQuery.data && (
+              <span className="rounded-full border border-aged-stone bg-vellum px-2.5 py-0.5 text-[12px] font-medium text-muted-stone tabular-nums">
+                {sources.filter((s) => s.enabled).length}/{sources.length} nguồn đang bật
+              </span>
+            )}
+          </div>
+
+          {sourceNotice && (
             <div
               role="status"
               className="flex items-center justify-between gap-2 rounded-xl border border-olive/50 bg-olive-tint px-4 py-2 text-sm text-olive-ink"
             >
               <span className="inline-flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-                <span>Đã cập nhật danh sách nguồn theo dõi.</span>
+                <span>{sourceNotice}</span>
               </span>
               <button
                 type="button"
-                onClick={() => setSavedToast(false)}
+                onClick={() => setSourceNotice(null)}
                 className="text-[13px] font-medium underline cursor-pointer"
               >
                 Ẩn
@@ -195,169 +304,157 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
             </div>
           )}
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-            {/* X Handles */}
-            <div className="space-y-3.5">
-              <h2 className="font-serif text-[17px] font-semibold text-iron-ink">
-                Tài khoản X (Twitter) theo dõi
-              </h2>
+          {sourceError && (
+            <p role="alert" className="text-sm text-crimson-ink">
+              {sourceError}
+            </p>
+          )}
 
-              <form onSubmit={handleAddHandle} className="flex gap-2">
-                <label htmlFor="add-x-handle" className="sr-only">
-                  Thêm tài khoản X
-                </label>
-                <input
-                  id="add-x-handle"
-                  type="text"
-                  value={newHandle}
-                  onChange={(e) => setNewHandle(e.target.value)}
-                  placeholder="Ví dụ: @levelsio hoặc karpathy"
-                  className="flex-1 rounded-xl border border-aged-stone bg-white/85 px-3.5 py-2 text-sm text-iron-ink"
-                />
-                <button
-                  type="submit"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-forest-moss hover:bg-forest-deep px-4 py-2 text-sm font-medium text-sidebar-ink cursor-pointer shrink-0"
-                >
-                  <Plus className="w-4 h-4" aria-hidden="true" />
-                  <span>Thêm tài khoản</span>
-                </button>
-              </form>
-
-              <ul className="flex flex-wrap gap-2">
-                {prefs.handles.map((handle) => (
-                  <li
-                    key={handle}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-aged-stone bg-vellum/80 px-3 py-1 text-sm font-medium text-iron-ink"
-                  >
-                    <span>{handle}</span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPrefs((prev) => ({
-                          ...prev,
-                          handles: prev.handles.filter((h) => h !== handle),
-                        }))
-                      }
-                      aria-label={`Bỏ theo dõi ${handle}`}
-                      className="p-0.5 rounded-full text-muted-stone hover:text-crimson-ink cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" aria-hidden="true" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
+          {/* Add New AI Source Form */}
+          <form onSubmit={(e) => void handleAddSource(e)} className="grid grid-cols-1 md:grid-cols-12 gap-2.5" noValidate>
+            <div className="md:col-span-3">
+              <label htmlFor="digest-source-name" className="sr-only">
+                Tên nguồn tin
+              </label>
+              <input
+                id="digest-source-name"
+                type="text"
+                value={newSourceName}
+                onChange={(e) => {
+                  setNewSourceName(e.target.value);
+                  if (sourceError) setSourceError(null);
+                }}
+                placeholder="Tên nguồn (VD: Simon Willison)"
+                className="w-full rounded-xl border border-aged-stone bg-white/85 px-3.5 py-2 text-sm text-iron-ink"
+              />
             </div>
 
-            {/* RSS + Filters */}
-            <div className="space-y-3.5">
-              <div className="flex items-center gap-2">
-                <Rss className="w-4 h-4 text-ochre-ink" aria-hidden="true" />
-                <h2 className="font-serif text-[17px] font-semibold text-iron-ink">
-                  Nguồn RSS &amp; Bộ lọc chất lượng
-                </h2>
-              </div>
+            <div className="md:col-span-5">
+              <label htmlFor="digest-source-url" className="sr-only">
+                Đường dẫn RSS hoặc Blog
+              </label>
+              <input
+                id="digest-source-url"
+                type="url"
+                value={newFeedUrl}
+                onChange={(e) => {
+                  setNewFeedUrl(e.target.value);
+                  if (sourceError) setSourceError(null);
+                }}
+                placeholder="https://simonwillison.net/atom/everything/"
+                className="w-full rounded-xl border border-aged-stone bg-white/85 px-3.5 py-2 text-sm text-iron-ink"
+              />
+            </div>
 
-              <form onSubmit={handleAddRss} className="space-y-2" noValidate>
-                <div className="flex gap-2">
-                  <label htmlFor="add-rss-url" className="sr-only">
-                    Thêm liên kết RSS hoặc blog kỹ thuật
-                  </label>
-                  <input
-                    id="add-rss-url"
-                    type="url"
-                    value={newRssUrl}
-                    onChange={(e) => {
-                      setNewRssUrl(e.target.value);
-                      if (rssError) setRssError(null);
-                    }}
-                    placeholder="https://blog.example.com/feed.xml"
-                    className="flex-1 rounded-xl border border-aged-stone bg-white/85 px-3.5 py-2 text-sm text-iron-ink"
-                  />
-                  <button
-                    type="submit"
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-aged-stone bg-vellum hover:bg-parchment px-3.5 py-2 text-sm font-medium text-iron-ink cursor-pointer shrink-0"
+            <div className="md:col-span-2">
+              <label htmlFor="digest-source-type" className="sr-only">
+                Loại nguồn
+              </label>
+              <select
+                id="digest-source-type"
+                value={newSourceType}
+                onChange={(e) => setNewSourceType(e.target.value as DigestSourceType)}
+                className="w-full rounded-xl border border-aged-stone bg-white/85 px-3 py-2 text-sm text-iron-ink cursor-pointer"
+              >
+                <option value="rss">RSS / Atom</option>
+                <option value="blog">Blog kỹ thuật</option>
+                <option value="changelog">Nhật ký phát hành</option>
+              </select>
+            </div>
+
+            <div className="md:col-span-2">
+              <button
+                type="submit"
+                disabled={createSourceMutation.isPending}
+                className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-forest-moss hover:bg-forest-deep disabled:opacity-60 px-3.5 py-2 text-sm font-medium text-sidebar-ink cursor-pointer"
+              >
+                <Plus className="w-4 h-4" aria-hidden="true" />
+                <span>{createSourceMutation.isPending ? "Đang thêm..." : "Thêm nguồn"}</span>
+              </button>
+            </div>
+          </form>
+
+          {/* Persisted DB Sources List */}
+          {sourcesQuery.isLoading && (
+            <p className="text-sm text-muted-stone">Đang tải danh sách nguồn tin AI...</p>
+          )}
+
+          {sourcesQuery.isError && (
+            <p role="alert" className="text-sm text-crimson-ink">
+              Không thể tải danh sách nguồn tin AI từ máy chủ.
+            </p>
+          )}
+
+          {!sourcesQuery.isLoading && !sourcesQuery.isError && sources.length === 0 && (
+            <p className="text-sm text-muted-stone">
+              Chưa có nguồn tin AI nào được khai báo. Thêm RSS hoặc blog kỹ thuật ở khung trên để bắt đầu.
+            </p>
+          )}
+
+          {sources.length > 0 && (
+            <ul className="divide-y divide-aged-stone/60 rounded-xl border border-aged-stone bg-white/80">
+              {sources.map((src) => {
+                const isBusy = busySourceId === src.id;
+                return (
+                  <li
+                    key={src.id}
+                    className="px-4 py-3 flex flex-wrap items-center justify-between gap-3"
                   >
-                    <Plus className="w-4 h-4" aria-hidden="true" />
-                    <span>Thêm RSS</span>
-                  </button>
-                </div>
-                {rssError && (
-                  <p role="alert" className="text-[13px] text-crimson-ink">
-                    {rssError}
-                  </p>
-                )}
-              </form>
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-iron-ink">
+                          {src.name}
+                        </span>
+                        <span className="rounded-md border border-aged-stone bg-parchment/75 px-2 py-0.5 text-[12px] text-muted-stone">
+                          {SOURCE_TYPE_LABELS[src.source_type] ?? src.source_type}
+                        </span>
+                        {src.last_fetched_at && (
+                          <span className="text-[12px] text-muted-stone tabular-nums">
+                            · Lấy gần nhất: {formatVnDateTime(src.last_fetched_at)}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[12px] text-slate-ink truncate">
+                        {isSafeHttpUrl(src.feed_url)
+                          ? src.feed_url
+                          : "URL không hợp lệ"}
+                      </p>
+                    </div>
 
-              {prefs.rssUrls.length > 0 && (
-                <ul className="space-y-1.5">
-                  {prefs.rssUrls.map((url) => (
-                    <li
-                      key={url}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-aged-stone/75 bg-white/75 px-3 py-1.5 text-[13px] text-iron-ink"
-                    >
-                      <span className="truncate">{url}</span>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <label className="inline-flex items-center gap-1.5 text-[13px] font-medium text-iron-ink cursor-pointer">
+                        <input
+                          type="checkbox"
+                          disabled={isBusy}
+                          aria-label={`Bật hoặc tắt nguồn ${src.name}`}
+                          checked={src.enabled}
+                          onChange={(e) =>
+                            void handleToggleSourceEnabled(src.id, e.target.checked)
+                          }
+                          className="w-4 h-4 accent-forest-moss rounded cursor-pointer"
+                        />
+                        <span>{src.enabled ? "Đang bật" : "Đang tắt"}</span>
+                      </label>
+
                       <button
                         type="button"
-                        onClick={() =>
-                          setPrefs((prev) => ({
-                            ...prev,
-                            rssUrls: prev.rssUrls.filter((u) => u !== url),
-                          }))
-                        }
-                        aria-label={`Xóa nguồn RSS ${url}`}
-                        className="p-1 text-muted-stone hover:text-crimson-ink cursor-pointer shrink-0"
+                        disabled={isBusy}
+                        onClick={() => void handleDeleteSource(src.id, src.name)}
+                        aria-label={`Xóa nguồn ${src.name}`}
+                        className="p-1.5 rounded-lg border border-wax-crimson/40 text-crimson-ink hover:bg-crimson-tint cursor-pointer disabled:opacity-50"
                       >
-                        <X className="w-3.5 h-3.5" aria-hidden="true" />
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              <div className="pt-2 border-t border-aged-stone/70 space-y-2.5">
-                <div className="flex items-center justify-between gap-3">
-                  <label htmlFor="digest-time" className="text-sm font-medium text-iron-ink">
-                    Giờ gom bản tin hằng ngày
-                  </label>
-                  <input
-                    id="digest-time"
-                    type="time"
-                    value={prefs.scheduleTime}
-                    onChange={(e) => setPrefs((prev) => ({ ...prev, scheduleTime: e.target.value }))}
-                    className="rounded-xl border border-aged-stone bg-white/85 px-3 py-1 text-sm tabular-nums text-iron-ink"
-                  />
-                </div>
-
-                <label className="flex items-center gap-2.5 text-sm text-iron-ink cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={prefs.filterDrama}
-                    onChange={(e) =>
-                      setPrefs((prev) => ({ ...prev, filterDrama: e.target.checked }))
-                    }
-                    className="w-4 h-4 accent-forest-moss rounded cursor-pointer"
-                  />
-                  <span>Lọc bỏ bài giật tít / tranh cãi không dẫn chứng</span>
-                </label>
-
-                <label className="flex items-center gap-2.5 text-sm text-iron-ink cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={prefs.verifyCitations}
-                    onChange={(e) =>
-                      setPrefs((prev) => ({ ...prev, verifyCitations: e.target.checked }))
-                    }
-                    className="w-4 h-4 accent-forest-moss rounded cursor-pointer"
-                  />
-                  <span>Ưu tiên nguồn gốc &amp; trích dẫn công bố kỹ thuật</span>
-                </label>
-              </div>
-            </div>
-          </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </section>
       )}
 
-      {/* 7-Day Rolling Date Pills + Saved Filter */}
+      {/* 3-Day Rolling Date Pills + Saved Filter */}
       <nav
         aria-label="Chọn ngày bản tin"
         className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-aged-stone bg-parchment/80 px-4 py-3"
@@ -453,7 +550,7 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
           <p className="text-sm text-muted-stone">
             {savedOnly
               ? `Nhấn nút Lưu ở góc bài viết để giữ lại đọc bất cứ lúc nào (bài đã lưu không tự xóa sau ${retentionDays} ngày).`
-              : "Chọn một ngày khác ở thanh phía trên hoặc kiểm tra nguồn RSS / X trong phần cấu hình."}
+              : "Chọn một ngày khác ở thanh phía trên hoặc nhấn Cập nhật tin AI để lấy bài mới từ các nguồn theo dõi."}
           </p>
         </div>
       )}

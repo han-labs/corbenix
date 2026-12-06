@@ -32,3 +32,11 @@
 - **Scope:** `apps/api/pyproject.toml`, `apps/api/app/core/{logging_config,token_budget}.py`, `apps/api/app/main.py`, `apps/api/app/modules/memory/**`, `apps/api/tests/unit/test_document_rag.py`, `apps/api/tests/evals/test_retrieval_eval.py`, `ops/reports/T-019-dev.md`
 - **Summary:** Phase 3 Option 1 AI Engineering Upgrade: pure-Python `pypdf` + MD/TXT document parser & overlapping chunker (`POST /api/v1/context-items/upload-document`), cited RAG Q&A (`POST /api/v1/context-items/ask`), `core/token_budget.py` context-window trimmer, `core/logging_config.py` structured JSON logging, and `tests/evals/test_retrieval_eval.py` measuring `Recall@5` & `MRR` across FTS-only vs Vector-only vs Hybrid RRF.
 - **Execution:** Strictly stay inside allowed scope (DEV1 is running `T-018` in parallel on `alembic/0005*`, `modules/digest/**`, `prompts/digest_*.yaml`, and `agent_routers.py`). Please ACK, implement, rebuild `corbenix-api` (to install `pypdf`), run tests & retrieval evals, write `ops/reports/T-019-dev.md`, and notify Coordinator.
+
+
+---
+### [2026-12-06 16:36 +07:00] Coordinator → Dev2 (`ASSIGNMENT` — `T-020` rev 1, lease_gen 1, branch `feat/phase3-digest-rag-selfhost`)
+- **Task card:** `ops/tasks/T-020.md`
+- **Scope:** `apps/web/**`, `ops/reports/T-020-dev.md`
+- **Summary:** Phase 3 Wave 2 Frontend: Live DB-backed AI Digest Sources (`GET/POST/PATCH/DELETE /api/v1/digest/sources`), on-demand `Cập nhật tin AI` (`POST /api/v1/digest/refresh`), `Đã kiểm chứng nguồn` badge in `DigestReaderModal`, plus PDF/MD/TXT document upload (`POST /api/v1/context-items/upload-document`) and grounded `Hỏi tài liệu (RAG)` (`POST /api/v1/context-items/ask` with citations & token budget) inside `CardDetailModal`.
+- **Execution:** Strictly stay inside `apps/web/**` (DEV1 is running `T-021` in parallel on ADRs/CI/packaging). Please ACK, implement, run `typecheck`/`lint`/`vitest`/`build`, rebuild `corbenix-web`, run live Playwright Chromium E2E, restore clean seeded demo state, write `ops/reports/T-020-dev.md`, and notify Coordinator.

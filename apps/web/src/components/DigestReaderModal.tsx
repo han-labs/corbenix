@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Bookmark, BookmarkCheck, ExternalLink, X } from "lucide-react";
+import { Bookmark, BookmarkCheck, ExternalLink, ShieldCheck, X } from "lucide-react";
 import type { DigestCategory, DigestItem } from "../types/corbenix";
 import { formatVnShortDate, isSafeHttpUrl } from "../utils/format";
 
@@ -67,6 +67,12 @@ export function DigestReaderModal({
               <span className="text-muted-stone tabular-nums">
                 · {formatVnShortDate(item.published_date)}
               </span>
+              {item.citation_grounded !== false && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-olive/45 bg-olive-tint px-2 py-0.5 text-[12px] font-medium text-olive-ink">
+                  <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Đã kiểm chứng nguồn</span>
+                </span>
+              )}
             </div>
             <h2
               id="digest-reader-title"
