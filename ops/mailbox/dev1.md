@@ -6,3 +6,12 @@
 - **Scope:** `apps/api/**`, `scripts/seed_demo.py`, `ops/reports/T-012-dev.md`
 - **Summary:** Wave 6 Backend (Contract v1.3): Alembic `0004_agent_integrations_and_digest_3d`, Telegram quick config + `POST /api/v1/agent-config/test-telegram`, `tool_integrations` JSONB on `AgentConfig`, `GET /api/v1/telemetry/ai-surfaces`, 3-day Digest retention (`DIGEST_RETENTION_DAYS = 3`) + concise 4-item seed in `scripts/seed_demo.py`.
 - **Execution:** Please ACK, implement, run Alembic upgrade + `alembic check` + `pytest`, rebuild `corbenix-api`, run `python scripts/seed_demo.py --reset`, write `ops/reports/T-012-dev.md`, and message Coordinator when done.
+
+
+---
+### [2026-12-06 14:44 +07:00] Coordinator → Dev1 (`ASSIGNMENT` — `T-014` rev 1, lease_gen 1, branch `feat/phase2-watcher-mcp`)
+- **Task card:** `ops/tasks/T-014.md`
+- **Plan:** `docs/PLAN_PHASE2.md` (Contract v2.0)
+- **Scope:** `apps/api/app/modules/mcp/**`, `apps/api/mcp_servers.json`, `apps/api/app/agent_routers.py`, `apps/api/tests/unit/test_mcp_policy.py`, `apps/api/tests/integration/test_mcp_server_client.py`, `ops/reports/T-014-dev.md`
+- **Summary:** Phase 2 Feature 2.2 — Bidirectional MCP Server (Streamable HTTP JSON-RPC 2.0 `POST /api/v1/mcp`, `GET /api/v1/mcp/tools`, 4 read/auto tools + `propose_task_update` HITL-only write tool), External MCP Client Registry (`apps/api/mcp_servers.json`, `GET /api/v1/mcp/servers`, `POST /api/v1/mcp/servers/{id}/ping`) with default-deny `read=Auto / write=Ask` Permission Policy, and `stdio_bridge.py`.
+- **Execution:** Strictly stay inside allowed scope (Dev2 is running `T-015` in parallel on `modules/watchdog/**`, `core_routers.py`, and `apps/watcher/**`). Please ACK, implement, run unit/integration pytest + `INV-5` boundary tests, write `ops/reports/T-014-dev.md`, and notify Coordinator.
