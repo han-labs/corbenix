@@ -1,4 +1,6 @@
 import type {
+  AgentChatHistoryResponse,
+  AgentChatTurnResponse,
   AgentConfigResponse,
   AgentConfigUpdateInput,
   AgentSandboxTestInput,
@@ -401,5 +403,22 @@ export const corbenixApi = {
     apiRequest<McpServerPingResponse>(
       `/api/v1/mcp/servers/${encodeURIComponent(serverId)}/ping`,
       { method: "POST" }
+    ),
+
+  getAgentChatHistory: (threadId = "default", limit = 30) =>
+    apiRequest<AgentChatHistoryResponse>(
+      `/api/v1/agent-chat/history?thread_id=${encodeURIComponent(threadId)}&limit=${encodeURIComponent(String(limit))}`
+    ),
+
+  sendAgentChatMessage: (message: string, threadId = "default") =>
+    apiRequest<AgentChatTurnResponse>("/api/v1/agent-chat/messages", {
+      method: "POST",
+      body: { message, thread_id: threadId },
+    }),
+
+  clearAgentChatHistory: (threadId = "default") =>
+    apiRequest<{ cleared: boolean; thread_id: string }>(
+      `/api/v1/agent-chat/history?thread_id=${encodeURIComponent(threadId)}`,
+      { method: "DELETE" }
     ),
 };

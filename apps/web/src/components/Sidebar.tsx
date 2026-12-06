@@ -60,7 +60,7 @@ export function Sidebar({
               Corbenix
             </div>
             <div className="mt-1 text-[13px] leading-tight text-muted-stone">
-              Personal AI Agent
+              Personal Command Hub
             </div>
           </div>
         </div>

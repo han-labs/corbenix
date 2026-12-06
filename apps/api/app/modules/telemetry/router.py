@@ -273,6 +273,8 @@ async def list_telemetry_traces_paged(
 def _classify_trace_surface(graph_name: str, node_name: str) -> str:
     g = (graph_name or "").strip().lower()
     n = (node_name or "").strip().lower()
+    if g == "liod_agent" or g.startswith("liod"):
+        return "liod_chat"
     if n == "transcribe_audio":
         return "voice_stt"
     if g == "memory" or n in ("embed_context_item", "embed_query", "embed"):
@@ -364,6 +366,7 @@ async def get_telemetry_ai_surfaces(
             "digest_curator",
             "daily_rhythm",
             "sandbox_agent",
+            "liod_chat",
         )
     }
 
@@ -402,8 +405,13 @@ async def get_telemetry_ai_surfaces(
     has_primary_creds = cfg.has_primary_api_key or (
         cfg.primary_provider == "openai_compatible" and bool(cfg.primary_base_url)
     )
-    has_emb_creds = bool(settings.gemini_api_key.strip()) or (
-        cfg.primary_provider == "gemini" and cfg.has_primary_api_key
+    has_emb_creds = (
+        bool(settings.gemini_api_key.strip())
+        or (cfg.primary_provider == "gemini" and cfg.has_primary_api_key)
+        or any(
+            b.provider == "gemini" and b.enabled and b.has_api_key
+            for b in cfg.backup_providers
+        )
     )
 
     qc_enabled = integ_map["inbox_capture"].enabled if "inbox_capture" in integ_map else True
@@ -447,6 +455,11 @@ async def get_telemetry_ai_surfaces(
 
     sb_calls, sb_errs, sb_lat, sb_cost = _stats("sandbox_agent")
     sb_status = _resolve_surface_status(
+        True, cfg.primary_provider, has_primary_creds, enabled_backups
+    )
+
+    lc_calls, lc_errs, lc_lat, lc_cost = _stats("liod_chat")
+    lc_status = _resolve_surface_status(
         True, cfg.primary_provider, has_primary_creds, enabled_backups
     )
 
@@ -562,6 +575,24 @@ async def get_telemetry_ai_surfaces(
             avg_latency_ms=sb_lat,
             cost_usd=sb_cost,
             notes=f"Thử nhanh 1 lượt với phong cách {cfg.response_style}, ngôn ngữ {cfg.language}.",
+        ),
+        AiSurfaceItemSchema(
+            id="liod_chat",
+            name="Trò chuyện với Liod",
+            area_label="Bảng việc",
+            provider=cfg.primary_provider,
+            model=cfg.primary_model,
+            status=lc_status,
+            enabled=True,
+            backup_count=enabled_backups,
+            calls_this_month=lc_calls,
+            error_count=lc_errs,
+            avg_latency_ms=lc_lat,
+            cost_usd=lc_cost,
+            notes=(
+                "LangGraph ReAct + 8 công cụ thực thi (HITL cho thao tác sửa/xóa); "
+                f"ngôn ngữ {cfg.language}."
+            ),
         ),
     ]
 

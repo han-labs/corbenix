@@ -40,3 +40,11 @@
 - **Scope:** `docs/adr/**`, `docs/BENCHMARKS.md`, `.github/workflows/ci.yml`, `scripts/backup_db.ps1`, `scripts/restore_db.ps1`, `scripts/run_benchmarks.py`, `apps/api/Dockerfile`, `README.md`, `.env.example`, `ops/reports/T-021-dev.md`
 - **Summary:** Phase 3 Feature 3.2 Open-Source Self-Host Packaging: 5 ADRs (`docs/adr/ADR-001..005.md`), GitHub Actions CI, `pg_dump`/`psql` backup & restore scripts, `scripts/run_benchmarks.py` + `docs/BENCHMARKS.md` with real measured metrics + `--live` Gemini/Groq/Ollama mode, multi-stage `apps/api/Dockerfile`, and updated `README.md` + `.env.example`.
 - **Execution:** Strictly stay inside allowed scope (DEV2 is running `T-020` in parallel strictly in `apps/web/**`). Please ACK, implement, verify multi-stage build + full pytest + benchmark runner + backup script, write `ops/reports/T-021-dev.md`, and notify Coordinator.
+
+
+---
+### [2026-12-07 01:40 +07:00] Coordinator → Dev1 (`ASSIGNMENT` — `T-022` rev 1, lease_gen 1, branch `feat/phase3-digest-rag-selfhost`)
+- **Task card:** `ops/tasks/T-022.md` (Contract v3.1)
+- **Scope:** `apps/api/alembic/versions/0006_agent_chat_sessions.py`, `apps/api/app/modules/agent_chat/**`, `apps/api/app/prompts/liod_agent.yaml`, `apps/api/app/modules/agent_config/{schemas,service,router}.py`, `apps/api/app/channels/telegram_bot.py`, `apps/api/app/modules/planning/rhythm_service.py`, `apps/api/app/modules/telemetry/router.py`, `apps/api/app/main.py`, `apps/api/app/agent_routers.py`, `apps/api/tests/{unit/test_liod_agent.py,integration/test_agent_chat_and_config_tests.py}`, `ops/reports/T-022-dev.md`
+- **Summary:** Real Multi-Turn Tool-Calling LangGraph AI Agent **Liod** (`modules/agent_chat`, 8 real tools, layered guardrails, token-budget memory, HITL mutations, YAML prompt, OTel telemetry), `slot="embedding"` test-connection support, Telegram Bot DB auto-start & hot-reload (so PO's saved `@corbenix_bot` answers `/start` immediately!), and `liod_chat` surface on `/telemetry/ai-surfaces`.
+- **CRITICAL DATA SAFETY:** PO has ALREADY saved real API keys & Telegram Bot Token in local Postgres `agent_configs`! NEVER truncate `agent_configs` or run destructive DB wipes on the live `corbenix` database. Run tests cleanly against isolated test fixtures / cleanup only your own test rows.

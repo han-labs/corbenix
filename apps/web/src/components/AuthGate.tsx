@@ -65,7 +65,7 @@ export function AuthGate({
                 Corbenix
               </h1>
               <p className="text-[13px] text-muted-stone">
-                Personal AI Agent
+                Personal Command Hub
               </p>
             </div>
           </div>

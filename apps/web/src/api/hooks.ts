@@ -37,6 +37,8 @@ export const queryKeys = {
   digestFeed: (date?: string, savedOnly?: boolean) =>
     ["digest-feed", date ?? "latest", Boolean(savedOnly)] as const,
   digestSources: ["digest-sources"] as const,
+  agentChatHistory: (threadId = "default") =>
+    ["agent-chat-history", threadId] as const,
   mcpTools: ["mcp-tools"] as const,
   mcpServers: ["mcp-servers"] as const,
 };
@@ -431,6 +433,51 @@ export function useAskContextDocumentsMutation() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["telemetry-summary"] });
       void qc.invalidateQueries({ queryKey: ["telemetry-ai-surfaces"] });
+    },
+  });
+}
+
+export function useAgentChatHistoryQuery(threadId = "default", enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.agentChatHistory(threadId),
+    queryFn: () => corbenixApi.getAgentChatHistory(threadId),
+    enabled,
+    staleTime: 10_000,
+  });
+}
+
+export function useSendAgentChatMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      message,
+      threadId = "default",
+    }: {
+      message: string;
+      threadId?: string;
+    }) => corbenixApi.sendAgentChatMessage(message, threadId),
+    onSuccess: (data, vars) => {
+      const tid = vars.threadId ?? "default";
+      void qc.invalidateQueries({ queryKey: queryKeys.agentChatHistory(tid) });
+      void qc.invalidateQueries({ queryKey: ["telemetry-summary"] });
+      void qc.invalidateQueries({ queryKey: ["telemetry-ai-surfaces"] });
+      void qc.invalidateQueries({ queryKey: ["telemetry-traces"] });
+      void qc.invalidateQueries({ queryKey: ["telemetry-traces-paged"] });
+      if (data.board_mutated || data.approval_created) {
+        void qc.invalidateQueries({ queryKey: queryKeys.dashboard });
+        void qc.invalidateQueries({ queryKey: queryKeys.tasks });
+        void qc.invalidateQueries({ queryKey: ["context-items"] });
+      }
+    },
+  });
+}
+
+export function useClearAgentChatMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (threadId: string) => corbenixApi.clearAgentChatHistory(threadId),
+    onSuccess: (_data, threadId) => {
+      void qc.invalidateQueries({ queryKey: queryKeys.agentChatHistory(threadId) });
     },
   });
 }

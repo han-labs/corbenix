@@ -1,9 +1,11 @@
 """Agent config encryption/masking, default seeding, connection tests, and runtime failover builder."""
 
 import base64
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 import hashlib
 import hmac
+import inspect
 import json
 import logging
 import os
@@ -17,7 +19,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings, get_settings
 from app.core.llm_router import (
+    EMBEDDING_DIMENSIONS,
     CompletionRequest,
+    GeminiProvider,
     LLMRouter,
     LLMRouterError,
     ProviderConfigError,
@@ -43,6 +47,17 @@ from app.modules.agent_config.schemas import (
     ToolIntegrationItem,
 )
 from app.modules.telemetry.service import TelemetryService
+
+logger = logging.getLogger(__name__)
+
+TelegramReloadHook = Callable[[], Awaitable[object] | object]
+_telegram_reload_hook: TelegramReloadHook | None = None
+
+
+def set_telegram_reload_hook(hook: TelegramReloadHook | None) -> None:
+    """Register async callback reloaded whenever default-user Telegram config changes."""
+    global _telegram_reload_hook
+    _telegram_reload_hook = hook
 
 logger = logging.getLogger(__name__)
 
@@ -476,7 +491,38 @@ class AgentConfigService:
 
         await self._session.commit()
         await self._session.refresh(row)
+
+        tg_touched = any(
+            k in fields for k in ("telegram_enabled", "telegram_bot_token", "telegram_chat_id")
+        )
+        if (
+            tg_touched
+            and _telegram_reload_hook is not None
+            and self._user_id == self._settings.corbenix_default_user_id
+        ):
+            try:
+                hook_res = _telegram_reload_hook()
+                if inspect.isawaitable(hook_res):
+                    await hook_res
+            except Exception:
+                logger.exception("Telegram hot-reload hook failed cleanly after agent-config update.")
+
         return self._to_response(row)
+
+    async def get_telegram_runtime_credentials(self) -> tuple[bool, str, str]:
+        """Resolve `(enabled, bot_token, chat_id)` from persisted DB row with `.env` fallback."""
+        row = await repository.get_by_user(self._session, self._user_id)
+        env_token = self._settings.telegram_bot_token.strip()
+        env_chat = (
+            self._settings.telegram_allowed_user_id.strip()
+            or self._settings.telegram_allowed_chat_id.strip()
+        )
+        if row is None:
+            return bool(env_token), env_token, env_chat
+
+        db_token = (decrypt_secret(row.telegram_bot_token_encrypted, self._seed) or "").strip()
+        db_chat = (row.telegram_chat_id or "").strip()
+        return bool(row.telegram_enabled), (db_token or env_token), (db_chat or env_chat)
 
     async def get_thresholds(self) -> PlanningThresholds:
         row = await repository.get_by_user(self._session, self._user_id)
@@ -540,9 +586,7 @@ class AgentConfigService:
                     priority=int(entry.get("priority", idx + 1)),
                 )
             )
-        emb_key = self._settings.gemini_api_key.strip()
-        if row.primary_provider == "gemini" and primary_key:
-            emb_key = primary_key
+        emb_key = self._resolve_gemini_key_from_row(row)
         return RuntimeLLMConfig(
             primary=ProviderSpec(
                 provider=row.primary_provider,
@@ -560,23 +604,55 @@ class AgentConfigService:
             custom_instructions=row.custom_instructions or "",
         )
 
+    def _resolve_gemini_key_from_row(self, row: AgentConfig | None) -> str:
+        """Resolve Gemini key cleanly from primary Gemini -> backup Gemini -> `.env`."""
+        if row is not None:
+            if row.primary_provider == "gemini":
+                pkey = (decrypt_secret(row.primary_api_key_encrypted, self._seed) or "").strip()
+                if pkey:
+                    return pkey
+            ordered_backups = sorted(
+                list(row.backup_providers or []),
+                key=lambda b: (0 if bool(b.get("enabled", True)) else 1, int(b.get("priority", 99))),
+            )
+            for entry in ordered_backups:
+                if str(entry.get("provider", "")).strip().lower() == "gemini":
+                    bkey = (decrypt_secret(entry.get("api_key_encrypted"), self._seed) or "").strip()
+                    if bkey:
+                        return bkey
+        return self._settings.gemini_api_key.strip()
+
     async def test_connection(
         self,
         payload: TestConnectionRequest,
         *,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> TestConnectionResponse:
-        """Test a provider connection using provided or saved API key without leaking secrets."""
+        """Test a primary, backup, stt, or embedding provider connection without leaking secrets."""
         provider_name = payload.provider.strip().lower()
         model = payload.model.strip()
 
         if provider_name == "stub":
+            stub_msg = (
+                f"Chế độ Embedding ngoại tuyến (Stub) đã sẵn sàng ({EMBEDDING_DIMENSIONS} chiều)."
+                if payload.slot == "embedding"
+                else "Chế độ ngoại tuyến (Stub) đã sẵn sàng."
+            )
             return TestConnectionResponse(
                 ok=True,
                 provider=provider_name,
                 model=model,
                 latency_ms=0,
-                message="Chế độ ngoại tuyến (Stub) đã sẵn sàng.",
+                message=stub_msg,
+            )
+
+        if payload.slot == "embedding" and provider_name != "gemini":
+            return TestConnectionResponse(
+                ok=False,
+                provider=provider_name,
+                model=model,
+                latency_ms=0,
+                message="Chỉ hỗ trợ kiểm tra Embedding với nhà cung cấp gemini hoặc stub.",
             )
 
         # Resolve key: explicit request key -> saved slot key -> .env fallback
@@ -584,7 +660,9 @@ class AgentConfigService:
         resolved_base_url = payload.base_url
         if not resolved_key:
             row = await repository.get_by_user(self._session, self._user_id)
-            if row is not None:
+            if payload.slot == "embedding":
+                resolved_key = self._resolve_gemini_key_from_row(row)
+            elif row is not None:
                 if payload.slot == "stt":
                     resolved_key = decrypt_secret(row.stt_api_key_encrypted, self._seed) or ""
                 elif payload.slot == "backup" and payload.backup_id:
@@ -619,6 +697,29 @@ class AgentConfigService:
 
         started = time.perf_counter()
         try:
+            if payload.slot == "embedding":
+                emb_impl = GeminiProvider(
+                    api_key=resolved_key,
+                    model="unused",
+                    embedding_model=model,
+                    transport=transport,
+                    timeout_seconds=10.0,
+                )
+                emb_res = await emb_impl.embed(["corbenix embedding check"])
+                dims = len(emb_res.vectors[0]) if emb_res.vectors else 0
+                if dims != EMBEDDING_DIMENSIONS:
+                    raise ProviderError(
+                        f"Embedding dimension mismatch: expected {EMBEDDING_DIMENSIONS}, got {dims}."
+                    )
+                latency = int((time.perf_counter() - started) * 1000)
+                return TestConnectionResponse(
+                    ok=True,
+                    provider=provider_name,
+                    model=model,
+                    latency_ms=latency,
+                    message=f"Kết nối Embedding {provider_name} ({model}) thành công ({dims} chiều).",
+                )
+
             if payload.slot == "stt" and provider_name == "groq":
                 async with httpx.AsyncClient(timeout=10.0, transport=transport) as client:
                     resp = await client.get(
@@ -626,35 +727,44 @@ class AgentConfigService:
                         headers={"Authorization": f"Bearer {resolved_key}"},
                     )
                     resp.raise_for_status()
-            else:
-                provider_impl = build_provider_from_spec(
-                    ProviderSpec(
-                        provider=provider_name,
-                        model=model,
-                        api_key=resolved_key,
-                        base_url=resolved_base_url,
-                    ),
-                    timeout_seconds=10.0,
-                    temperature=0.0,
-                    transport=transport,
+                latency = int((time.perf_counter() - started) * 1000)
+                return TestConnectionResponse(
+                    ok=True,
+                    provider=provider_name,
+                    model=model,
+                    latency_ms=latency,
+                    message=f"Kết nối STT {provider_name} ({model}) thành công.",
                 )
-                await provider_impl.complete(
-                    CompletionRequest(
-                        prompt_name="connection_ping",
-                        system="JSON",
-                        user="ping",
-                        variables={},
-                        json_mode=True,
-                    )
+
+            provider_impl = build_provider_from_spec(
+                ProviderSpec(
+                    provider=provider_name,
+                    model=model,
+                    api_key=resolved_key,
+                    base_url=resolved_base_url,
+                ),
+                timeout_seconds=10.0,
+                temperature=0.0,
+                transport=transport,
+            )
+            await provider_impl.complete(
+                CompletionRequest(
+                    prompt_name="connection_ping",
+                    system="JSON",
+                    user="ping",
+                    variables={},
+                    json_mode=True,
                 )
+            )
         except (ProviderConfigError, ProviderError, httpx.HTTPError) as exc:
             latency = int((time.perf_counter() - started) * 1000)
+            safe_err = _redact_secret(str(exc), resolved_key)
             return TestConnectionResponse(
                 ok=False,
                 provider=provider_name,
                 model=model,
                 latency_ms=latency,
-                message=f"Kết nối thất bại ({type(exc).__name__}): {exc}",
+                message=f"Kết nối thất bại ({type(exc).__name__}): {safe_err}",
             )
 
         latency = int((time.perf_counter() - started) * 1000)

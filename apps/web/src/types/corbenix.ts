@@ -382,7 +382,7 @@ export interface AgentTestConnectionInput {
   base_url?: string | null;
   api_key?: string | null;
   backup_id?: string | null;
-  slot?: "primary" | "stt" | "backup";
+  slot?: "primary" | "stt" | "backup" | "embedding";
 }
 
 export interface AgentTestConnectionResponse {
@@ -592,4 +592,37 @@ export interface ContextAskResponse {
   provider: string;
   model: string;
   latency_ms: number;
+}
+
+export interface AgentChatToolCall {
+  tool_name: string;
+  arguments: Record<string, unknown>;
+  summary: string;
+  status: string;
+}
+
+export interface AgentChatMessage {
+  id: string;
+  thread_id: string;
+  role: "user" | "assistant";
+  content: string;
+  tool_calls: AgentChatToolCall[];
+  approval_ids: string[];
+  provider: string | null;
+  model: string | null;
+  latency_ms: number;
+  created_at: string;
+}
+
+export interface AgentChatHistoryResponse {
+  thread_id: string;
+  messages: AgentChatMessage[];
+}
+
+export interface AgentChatTurnResponse {
+  thread_id: string;
+  user_message: AgentChatMessage;
+  assistant_message: AgentChatMessage;
+  board_mutated: boolean;
+  approval_created: boolean;
 }

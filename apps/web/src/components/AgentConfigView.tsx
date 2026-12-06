@@ -85,9 +85,13 @@ const PRIMARY_PROVIDER_OPTIONS: { value: PrimaryProviderType; label: string }[] 
 ];
 
 const MODEL_PRESETS: Record<PrimaryProviderType, readonly string[]> = {
-  gemini: ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"],
+  gemini: ["gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-2.5-flash"],
   groq: ["llama-3.3-70b-versatile", "qwen/qwen3-32b"],
-  openrouter: ["google/gemini-2.0-flash-001", "anthropic/claude-3.5-sonnet"],
+  openrouter: [
+    "openrouter/free",
+    "google/gemma-3-27b-it:free",
+    "meta-llama/llama-3.3-70b-instruct:free",
+  ],
   openai_compatible: ["gpt-4o-mini", "deepseek-chat"],
   stub: ["stub-rules-v1"],
 };
@@ -410,7 +414,7 @@ export function AgentConfigView() {
         embedding_provider: embeddingProvider,
         embedding_model:
           embeddingModel.trim() ||
-          (embeddingProvider === "gemini" ? "text-embedding-004" : "stub-hash-768"),
+          (embeddingProvider === "gemini" ? "gemini-embedding-001" : "stub-hash-768"),
         temperature,
         timeout_seconds: timeoutSeconds,
         max_retries: maxRetries,
@@ -571,6 +575,7 @@ export function AgentConfigView() {
   const renderTestBadge = (slotKey: string) => {
     const res = testResults[slotKey];
     if (!res) return null;
+    const hasLatencyText = /\d+\s*ms/i.test(res.message);
     return (
       <div
         role="status"
@@ -586,7 +591,7 @@ export function AgentConfigView() {
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
         )}
         <span className="tabular-nums">
-          {res.message} ({res.latency_ms} ms)
+          {hasLatencyText ? res.message : `${res.message} (${res.latency_ms} ms)`}
         </span>
       </div>
     );
@@ -1108,38 +1113,97 @@ export function AgentConfigView() {
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div>
-                          <label htmlFor="embedding-provider" className="block text-sm font-medium text-iron-ink mb-1.5">
-                            Tìm kiếm ngữ nghĩa (Embedding)
-                          </label>
-                          <select
-                            id="embedding-provider"
-                            value={embeddingProvider}
-                            onChange={(e) => {
-                              const v = e.target.value as EmbeddingProviderType;
-                              setEmbeddingProvider(v);
-                              setEmbeddingModel(v === "gemini" ? "text-embedding-004" : "stub-hash-768");
-                            }}
-                            className="w-full rounded-xl border border-aged-stone bg-white/85 px-3 py-2 text-sm text-iron-ink cursor-pointer"
-                          >
-                            <option value="gemini">Gemini text-embedding-004</option>
-                            <option value="stub">Local Stub (Hash 768d)</option>
-                          </select>
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <button
+                          type="button"
+                          disabled={testingSlotKey === "stt"}
+                          onClick={() =>
+                            void runTestConnection("stt", {
+                              provider: sttProvider as PrimaryProviderType,
+                              model: sttModel.trim() || (sttProvider === "groq" ? "whisper-large-v3" : "stub"),
+                              api_key: sttKeyInput.trim() || null,
+                              slot: "stt",
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-aged-stone bg-vellum hover:bg-parchment px-3.5 py-2 text-sm font-medium text-iron-ink cursor-pointer disabled:opacity-50"
+                        >
+                          {testingSlotKey === "stt" ? (
+                            <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Zap className="w-4 h-4 text-slate-ink" aria-hidden="true" />
+                          )}
+                          <span>Kiểm tra STT</span>
+                        </button>
+                      </div>
+
+                      {renderTestBadge("stt")}
+
+                      <div className="pt-2 border-t border-aged-stone/60 space-y-3">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div>
+                            <label htmlFor="embedding-provider" className="block text-sm font-medium text-iron-ink mb-1.5">
+                              Tìm kiếm ngữ nghĩa (Embedding)
+                            </label>
+                            <select
+                              id="embedding-provider"
+                              value={embeddingProvider}
+                              onChange={(e) => {
+                                const v = e.target.value as EmbeddingProviderType;
+                                setEmbeddingProvider(v);
+                                setEmbeddingModel(v === "gemini" ? "gemini-embedding-001" : "stub-hash-768");
+                              }}
+                              className="w-full rounded-xl border border-aged-stone bg-white/85 px-3 py-2 text-sm text-iron-ink cursor-pointer"
+                            >
+                              <option value="gemini">Gemini Embedding (gemini-embedding-001)</option>
+                              <option value="stub">Local Stub (Hash 768d)</option>
+                            </select>
+                          </div>
+
+                          <div>
+                            <label htmlFor="embedding-model" className="block text-sm font-medium text-iron-ink mb-1.5">
+                              Mô hình Embedding
+                            </label>
+                            <input
+                              id="embedding-model"
+                              type="text"
+                              value={embeddingModel}
+                              onChange={(e) => setEmbeddingModel(e.target.value)}
+                              className="w-full rounded-xl border border-aged-stone bg-white/85 px-3 py-2 text-sm text-iron-ink"
+                            />
+                          </div>
                         </div>
 
-                        <div>
-                          <label htmlFor="embedding-model" className="block text-sm font-medium text-iron-ink mb-1.5">
-                            Mô hình Embedding
-                          </label>
-                          <input
-                            id="embedding-model"
-                            type="text"
-                            value={embeddingModel}
-                            onChange={(e) => setEmbeddingModel(e.target.value)}
-                            className="w-full rounded-xl border border-aged-stone bg-white/85 px-3 py-2 text-sm text-iron-ink"
-                          />
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <button
+                            type="button"
+                            disabled={testingSlotKey === "embedding"}
+                            onClick={() =>
+                              void runTestConnection("embedding", {
+                                provider: embeddingProvider,
+                                model:
+                                  embeddingModel.trim() ||
+                                  (embeddingProvider === "gemini"
+                                    ? "gemini-embedding-001"
+                                    : "stub-hash-768"),
+                                api_key:
+                                  primaryProvider === "gemini"
+                                    ? primaryKeyInput.trim() || null
+                                    : null,
+                                slot: "embedding",
+                              })
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-aged-stone bg-vellum hover:bg-parchment px-3.5 py-2 text-sm font-medium text-iron-ink cursor-pointer disabled:opacity-50"
+                          >
+                            {testingSlotKey === "embedding" ? (
+                              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <Zap className="w-4 h-4 text-forest-ink" aria-hidden="true" />
+                            )}
+                            <span>Kiểm tra Embedding</span>
+                          </button>
                         </div>
+
+                        {renderTestBadge("embedding")}
                       </div>
                     </div>
                   )}

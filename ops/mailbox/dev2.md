@@ -40,3 +40,11 @@
 - **Scope:** `apps/web/**`, `ops/reports/T-020-dev.md`
 - **Summary:** Phase 3 Wave 2 Frontend: Live DB-backed AI Digest Sources (`GET/POST/PATCH/DELETE /api/v1/digest/sources`), on-demand `Cập nhật tin AI` (`POST /api/v1/digest/refresh`), `Đã kiểm chứng nguồn` badge in `DigestReaderModal`, plus PDF/MD/TXT document upload (`POST /api/v1/context-items/upload-document`) and grounded `Hỏi tài liệu (RAG)` (`POST /api/v1/context-items/ask` with citations & token budget) inside `CardDetailModal`.
 - **Execution:** Strictly stay inside `apps/web/**` (DEV1 is running `T-021` in parallel on ADRs/CI/packaging). Please ACK, implement, run `typecheck`/`lint`/`vitest`/`build`, rebuild `corbenix-web`, run live Playwright Chromium E2E, restore clean seeded demo state, write `ops/reports/T-020-dev.md`, and notify Coordinator.
+
+
+---
+### [2026-12-07 01:40 +07:00] Coordinator → Dev2 (`ASSIGNMENT` — `T-023` rev 1, lease_gen 1, branch `feat/phase3-digest-rag-selfhost`)
+- **Task card:** `ops/tasks/T-023.md` (Contract v3.1)
+- **Scope:** `apps/web/**`, `ops/reports/T-023-dev.md`
+- **Summary:** Unified floating circular **Liod** popup (`Chat Liod` + `Nhập nhanh` + `Chờ duyệt`) replacing the 2 rectangular bookmark tabs on `BoardView`, `Personal Command Hub` subtitle under `Corbenix`, updated modern presets (`gemini-4-hydrogen`, `gemini-3.5-flash-lite`, `openrouter/free`, `gemini-embedding-001`), **`Kiểm tra STT`** & **`Kiểm tra Embedding`** buttons, and duplicate latency text fix.
+- **CRITICAL DATA SAFETY:** PO has ALREADY saved real API keys & Telegram config in local Postgres `agent_configs`! Do NOT overwrite PO's saved `AgentConfig` or run destructive resets on `agent_configs` during E2E (use isolated `thread_id` for chat E2E and delete only your own E2E smoke items!).

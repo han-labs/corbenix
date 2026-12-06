@@ -53,6 +53,7 @@ class RhythmService:
 
         lines: list[str] = [
             f"CORBENIX — ĐIỂM TIN SÁNG ({local_now.strftime('%d/%m/%Y %H:%M')} VN)",
+            "Chào buổi sáng tại Corbenix. Liod đã điểm qua lịch trình hôm nay...",
             "",
             f"3 việc ưu tiên hôm nay ({len(ws.tier1)}/3):",
         ]
