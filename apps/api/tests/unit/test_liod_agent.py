@@ -20,9 +20,9 @@ from app.prompts.loader import PromptRegistry
 
 
 def test_liod_prompt_yaml_valid_and_tool_policies() -> None:
-    """Verify YAML prompt v1.2.0 prefix-cached variables and 11-auto / 1-ask tool policy split."""
+    """Verify YAML prompt v1.3.0 prefix-cached variables and 11-auto / 1-ask tool policy split."""
     tpl = PromptRegistry().get("liod_agent")
-    assert tpl.version == "1.2.0"
+    assert tpl.version == "1.3.0"
     assert tpl.variables == {
         "current_time_vn",
         "language",

@@ -16,6 +16,7 @@ from app.modules.agent_chat.memory_engine import (
     consolidate_memory_and_lifecycle,
     extract_and_upsert_memories,
     refresh_rolling_summary_if_needed,
+    should_extract_long_term_memory,
 )
 from app.modules.agent_chat.schemas import (
     ChatClearResponse,
@@ -181,7 +182,7 @@ class AgentChatService:
             created_at=assistant_created_at,
         )
 
-        if not turn.get("blocked"):
+        if not turn.get("blocked") and should_extract_long_term_memory(payload.message):
             try:
                 await extract_and_upsert_memories(
                     self._session,

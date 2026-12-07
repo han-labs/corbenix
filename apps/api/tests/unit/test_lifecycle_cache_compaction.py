@@ -285,7 +285,7 @@ async def test_llm_router_embedding_cache_isolation_telemetry_and_failure_safety
 def test_liod_prompt_prefix_alignment_static_system_across_turns() -> None:
     """Implicit Prompt Prefix Caching: `system` prompt stays byte-identical across turns while `user` carries dynamic time/history."""
     tpl = PromptRegistry().get("liod_agent")
-    assert tpl.version == "1.2.0"
+    assert tpl.version == "1.3.0"
 
     sys1, usr1 = tpl.render(
         current_time_vn="2026-12-07 09:00 VN",
@@ -328,7 +328,7 @@ async def test_semantic_compaction_llm_and_offline_fallback(db_session: AsyncSes
     uid = uuid.uuid4()
     base_time = datetime.now(UTC) - timedelta(hours=2)
     try:
-        for i in range(16):
+        for i in range(20):
             await chat_repo.append_message(
                 db_session,
                 user_id=uid,
@@ -380,8 +380,8 @@ async def test_semantic_compaction_llm_and_offline_fallback(db_session: AsyncSes
         assert llm_calls == 1
         assert "Corbenix v3.3" in summary
 
-        # Add 10+ more turns (shifting turns 16..17 past the 10-turn working window) & fail HTTP
-        for i in range(16, 28):
+        # Add 16 more turns (shifting turns 20..21 past the 14-turn working window) & fail HTTP
+        for i in range(20, 36):
             await chat_repo.append_message(
                 db_session,
                 user_id=uid,

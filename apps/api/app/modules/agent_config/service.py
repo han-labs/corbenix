@@ -93,7 +93,7 @@ DEFAULT_TOOL_INTEGRATIONS: list[dict[str, object]] = [
     },
     {
         "id": "daily_rhythm",
-        "name": "Nhắc nhịp sáng / tối",
+        "name": "Điểm tin sáng / tối",
         "category": "channel",
         "description": "Tổng hợp lịch làm việc và cảnh báo quá tải đầu/cuối ngày.",
         "enabled": True,
@@ -104,7 +104,7 @@ DEFAULT_TOOL_INTEGRATIONS: list[dict[str, object]] = [
         "id": "mcp_tools",
         "name": "Công cụ ngoài (MCP / Watcher)",
         "category": "tool",
-        "description": "Kết nối công cụ cục bộ và tác nhân nền ở giai đoạn tiếp theo.",
+        "description": "Kết nối công cụ cục bộ và agent nền ở giai đoạn tiếp theo.",
         "enabled": False,
         "phase_status": "phase2_ready",
         "endpoint_url": None,

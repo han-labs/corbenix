@@ -41,7 +41,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="Corbenix API",
         version=settings.app_version,
-        description="Honest Chief of Staff & Async Agent Control Tower",
+        description="Corbenix - Personal Work Sanctuary",
         lifespan=lifespan,
     )
 

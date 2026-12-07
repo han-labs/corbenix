@@ -141,7 +141,7 @@ const DEFAULT_TOOL_INTEGRATIONS: readonly ToolIntegrationItem[] = [
   },
   {
     id: "daily_rhythm",
-    name: "Nhắc nhịp sáng / tối",
+    name: "Điểm tin sáng / tối",
     category: "channel",
     description: "Tổng hợp lịch làm việc và cảnh báo quá tải đầu/cuối ngày.",
     enabled: true,
@@ -152,7 +152,7 @@ const DEFAULT_TOOL_INTEGRATIONS: readonly ToolIntegrationItem[] = [
     id: "mcp_tools",
     name: "Công cụ ngoài (MCP / Watcher)",
     category: "tool",
-    description: "Kết nối công cụ cục bộ và tác nhân nền ở giai đoạn tiếp theo.",
+    description: "Kết nối công cụ cục bộ và agent nền ở giai đoạn tiếp theo.",
     enabled: false,
     phase_status: "phase2_ready",
     endpoint_url: null,
@@ -488,7 +488,7 @@ export function AgentConfigView() {
         telegram_chat_id: telegramChatId.trim() || null,
         tool_integrations: toolIntegrations,
       });
-      setSaveNotice("Đã lưu cấu hình trợ lý AI.");
+      setSaveNotice("Đã lưu cấu hình AI Agent.");
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : "Không lưu được cấu hình.");
     }
@@ -705,7 +705,7 @@ export function AgentConfigView() {
           <span>
             {configQuery.error instanceof Error
               ? configQuery.error.message
-              : "Không tải được cấu hình trợ lý AI."}
+              : "Không tải được cấu hình AI Agent."}
           </span>
         </div>
       )}
@@ -719,10 +719,10 @@ export function AgentConfigView() {
         <div className="px-6 py-5 border-b border-aged-stone flex flex-wrap items-center justify-between gap-3 bg-parchment/35">
           <div>
             <h1 className="font-serif text-[24px] leading-tight font-semibold text-iron-ink">
-              Trợ lý AI
+              AI Agent
             </h1>
             <p className="mt-1 text-sm text-muted-stone">
-              Thiết lập mô hình, hành vi, kết nối Telegram &amp; công cụ, và chạy thử trợ lý trong một nơi.
+              Thiết lập mô hình, hành vi, kết nối Telegram &amp; công cụ, và chạy thử agent
             </p>
           </div>
           {savedConfig?.has_primary_api_key && !clearPrimaryKey && (
@@ -735,7 +735,7 @@ export function AgentConfigView() {
         {/* Clean Horizontal Sub-Tabs inside the single card */}
         <div
           role="tablist"
-          aria-label="Mục cấu hình trợ lý AI"
+          aria-label="Mục cấu hình AI Agent"
           className="px-6 py-3 border-b border-aged-stone bg-vellum/60 flex flex-wrap gap-2"
         >
           {SUB_TABS.map((tab) => {
@@ -1344,7 +1344,7 @@ export function AgentConfigView() {
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="w-5 h-5 text-olive-ink" aria-hidden="true" />
                   <h2 className="font-serif text-[18px] font-semibold text-iron-ink">
-                    Hành vi, An toàn &amp; Nhịp làm việc
+                    Hành vi, An toàn &amp; Lịch điểm tin
                   </h2>
                 </div>
 
@@ -2418,7 +2418,7 @@ export function AgentConfigView() {
                       className="inline-flex items-center gap-2 rounded-xl bg-plum hover:bg-plum-ink disabled:opacity-60 px-4 py-2 text-sm font-medium text-white cursor-pointer"
                     >
                       <Play className="w-4 h-4" aria-hidden="true" />
-                      <span>{sandboxMutation.isPending ? "Đang chạy thử..." : "Chạy thử trợ lý"}</span>
+                      <span>{sandboxMutation.isPending ? "Đang chạy thử..." : "Chạy thử agent"}</span>
                     </button>
                   </div>
 

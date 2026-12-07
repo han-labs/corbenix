@@ -36,8 +36,8 @@ from app.modules.planning.service import PlanningService
 
 logger = logging.getLogger(__name__)
 
-WORKING_WINDOW_SIZE = 10
-ROLLING_SUMMARY_TRIGGER_TOTAL = 12
+WORKING_WINDOW_SIZE = 14
+ROLLING_SUMMARY_TRIGGER_TOTAL = 16
 ROLLING_SUMMARY_BATCH_THRESHOLD = 6
 MAX_SUMMARY_CHARS = 1600
 LONG_TERM_MEMORY_TOKEN_BUDGET = 700
@@ -373,6 +373,47 @@ def extract_rule_memories(user_message: str) -> list[dict[str, Any]]:
             }
 
     return list(found.values())[:3]
+
+
+_SHORT_EXPLICIT_REMEMBER_RE = re.compile(
+    r"(?<!\w)(?:nhớ|ghi nhớ|remember)(?!\w)", re.IGNORECASE
+)
+_ACCENTED_DURABLE_RE = re.compile(
+    r"(?<!\w)(?:"
+    r"thích|ưu tiên|nhớ|luôn|đừng|tránh|thói quen|mục tiêu|dự án|làm việc|"
+    r"tập trung|buổi sáng|buổi tối|quy tắc|phong cách|đồ án|tên tôi|gọi tôi"
+    r")(?!\w)",
+    re.IGNORECASE,
+)
+_FOLDED_DURABLE_RE = re.compile(
+    r"(?<!\w)(?:"
+    r"uu tien|thoi quen|muc tieu|du an|lam viec|tap trung|buoi sang|buoi toi|"
+    r"quy tac|phong cach|do an|ten toi|goi toi|tra loi ngan gon|nho rang|nho giup|"
+    r"toi thich|minh thich|toi dang|minh dang|toi muon ban|ngan gon thoi|"
+    r"prefer|remember|always|never|habit|goal|focus|deadline|nckh|pose|corbenix"
+    r")(?!\w)"
+)
+
+
+def should_extract_long_term_memory(user_message: str) -> bool:
+    """Return True iff `user_message` shows durable user cues worth extra LTM extraction (~50% Free Tier RPM savings)."""
+    cleaned = " ".join((user_message or "").strip().split())
+    if not cleaned:
+        return False
+    blocked, _ = detect_prompt_injection(cleaned)
+    if blocked:
+        return False
+
+    if _SHORT_EXPLICIT_REMEMBER_RE.search(cleaned):
+        return True
+    if len(cleaned) < 20:
+        return False
+    if extract_rule_memories(cleaned):
+        return True
+    cue_probe = re.sub(r"\b(?:giải|chú)\s+thích\b", "", cleaned, flags=re.IGNORECASE)
+    if _ACCENTED_DURABLE_RE.search(cue_probe):
+        return True
+    return _FOLDED_DURABLE_RE.search(normalize_text(cue_probe)) is not None
 
 
 async def extract_and_upsert_memories(

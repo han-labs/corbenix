@@ -109,7 +109,8 @@ async def test_watchdog_events_auth_upsert_dedup_notifier_and_delete(
         )
         assert res2.status_code == 200
         assert res2.json()["notified"] is True
-        assert "codex" in res2.json()["alert_text"]
+        assert "🤖 Trạm Agent" in res2.json()["alert_text"]
+        assert "Công cụ: Codex" in res2.json()["alert_text"]
         assert len(alerts_received) == 1
 
         # 3. Repeated waiting_approval is deduplicated

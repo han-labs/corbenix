@@ -47,8 +47,8 @@ from app.modules.memory.service import MemoryService
 
 logger = logging.getLogger(__name__)
 
-_HISTORY_TOKEN_BUDGET = 800
-_MEMORY_TOKEN_BUDGET = 900
+_HISTORY_TOKEN_BUDGET = 2400
+_MEMORY_TOKEN_BUDGET = 1200
 
 _DIRECT_IMPERATIVE_PREFIXES = (
     "doc ",

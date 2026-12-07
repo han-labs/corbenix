@@ -17,7 +17,6 @@ import {
   Maximize2,
   Minimize2,
   RotateCcw,
-  Send,
   Shield,
   ShieldCheck,
   Sparkles,
@@ -42,6 +41,26 @@ import { VoiceListeningBanner, VoiceMicButton } from "./VoiceListeningControls";
 
 export type LiodHubTab = "chat" | "quick_capture" | "approvals";
 export type LiodPopupSize = "small" | "medium";
+
+function ArcheryArrowIcon({ className = "w-4 h-4" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.9}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M2.5 8.5L6.5 12L2.5 15.5" />
+      <path d="M5.5 9.5L8.5 12L5.5 14.5" />
+      <path d="M4.5 12H18.5" />
+      <path d="M15 8L21.5 12L15 16L16.8 12Z" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
 
 const STARTER_PROMPTS: readonly string[] = [
   "Tổng quan & xếp ưu tiên hôm nay",
@@ -813,15 +832,19 @@ export function LiodHubPopup({
                   </label>
                   <textarea
                     id="liod-chat-input"
-                    rows={2}
+                    rows={chatInput.includes("\n") || chatInput.length > 28 ? 2 : 1}
                     value={chatInput}
                     onChange={(e) => {
                       setChatInput(e.target.value);
                       if (chatError) setChatError(null);
                     }}
                     onKeyDown={handleChatKeyDown}
-                    placeholder="Nhắn cho Liod để hỏi việc, tìm tài liệu hoặc tạo việc..."
-                    className="flex-1 min-w-0 rounded-xl border border-aged-stone bg-white/95 px-3 py-2 text-sm text-iron-ink placeholder:text-muted-stone/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss resize-none"
+                    placeholder="Nhắn tin cho Liod..."
+                    className={`flex-1 min-w-0 rounded-xl border border-aged-stone bg-white/95 px-3 py-[10px] leading-5 text-sm text-iron-ink placeholder:text-muted-stone/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss resize-none ${
+                      chatInput.includes("\n") || chatInput.length > 28
+                        ? "min-h-[42px] max-h-28 overflow-y-auto"
+                        : "h-[42px] overflow-hidden"
+                    }`}
                   />
 
                   <VoiceMicButton
@@ -829,15 +852,16 @@ export function LiodHubPopup({
                     onToggle={chatVoice.toggleListening}
                     ariaLabel="Giọng nói cho Chat Liod"
                     compact
+                    className="w-[42px] h-[42px]"
                   />
 
                   <button
                     type="submit"
                     disabled={sendChatMutation.isPending}
                     aria-label="Gửi tin nhắn cho Liod"
-                    className="inline-flex items-center gap-1 rounded-xl bg-forest-moss hover:bg-forest-deep disabled:opacity-60 px-3 py-2.5 text-sm font-medium text-sidebar-ink cursor-pointer shrink-0"
+                    className="inline-flex items-center justify-center gap-1.5 h-[42px] px-3.5 rounded-xl bg-forest-moss hover:bg-forest-deep disabled:opacity-60 text-sm font-medium text-sidebar-ink cursor-pointer shrink-0"
                   >
-                    <Send className="w-4 h-4" aria-hidden="true" />
+                    <ArcheryArrowIcon className="w-4 h-4 shrink-0" />
                     <span>Gửi</span>
                   </button>
                 </div>

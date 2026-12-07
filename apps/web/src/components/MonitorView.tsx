@@ -3,6 +3,7 @@ import {
   Activity,
   AlertCircle,
   AlertTriangle,
+  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -10,92 +11,53 @@ import {
   Coins,
   Cpu,
   Settings2,
-  Terminal,
   TrendingUp,
-  X,
 } from "lucide-react";
 import {
   useAiSurfacesQuery,
   useTelemetrySummaryQuery,
   useTelemetryTracesPagedQuery,
 } from "../api/hooks";
-import type {
-  AiSurfaceStatus,
-  WatchdogConnectionState,
-  WatcherSessionSummary,
-} from "../types/corbenix";
+import type { AiSurfaceStatus } from "../types/corbenix";
 import { currentVnYearMonth, formatUsd, formatVnDateTime } from "../utils/format";
-import { WatcherStatusBadge } from "./WatcherStatusBadge";
 
 const PAGE_SIZE = 15;
 
 const SURFACE_STATUS_META: Record<
   AiSurfaceStatus,
-  { label: string; pillClass: string }
+  { label: string; pillClass: string; dotClass: string }
 > = {
   active: {
     label: "Đang dùng",
     pillClass: "border-olive/45 bg-olive-tint text-olive-ink",
+    dotClass: "bg-olive-ink",
   },
   standby: {
     label: "Chờ sẵn",
     pillClass: "border-ochre/45 bg-ochre-tint text-ochre-ink",
+    dotClass: "bg-ochre-ink",
   },
   disabled: {
     label: "Đang tắt",
     pillClass: "border-aged-stone bg-parchment text-muted-stone",
+    dotClass: "bg-muted-stone",
   },
   error: {
     label: "Có lỗi",
     pillClass: "border-wax-crimson/45 bg-crimson-tint text-crimson-ink",
-  },
-};
-
-const WATCHER_CONNECTION_META: Record<
-  WatchdogConnectionState,
-  { label: string; dotClass: string; pillClass: string }
-> = {
-  connected: {
-    label: "Kết nối trực tiếp",
-    dotClass: "bg-olive-ink",
-    pillClass: "border-olive/45 bg-olive-tint text-olive-ink",
-  },
-  reconnecting: {
-    label: "Đang kết nối lại",
-    dotClass: "bg-ochre-ink",
-    pillClass: "border-ochre/45 bg-ochre-tint text-ochre-ink",
-  },
-  connecting: {
-    label: "Đang kết nối",
-    dotClass: "bg-slate-ink",
-    pillClass: "border-slate-ink/35 bg-slate-tint text-slate-ink",
-  },
-  disconnected: {
-    label: "Chờ kết nối",
-    dotClass: "bg-muted-stone",
-    pillClass: "border-aged-stone bg-vellum text-muted-stone",
+    dotClass: "bg-wax-crimson",
   },
 };
 
 interface MonitorViewProps {
   onOpenAgentConfig?: () => void;
-  watcherSessions?: WatcherSessionSummary[];
-  watcherConnectionState?: WatchdogConnectionState;
-  dismissingSessionKey?: string | null;
-  onDismissWatcherSession?: (sessionKey: string) => void;
 }
 
-export function MonitorView({
-  onOpenAgentConfig,
-  watcherSessions = [],
-  watcherConnectionState = "disconnected",
-  dismissingSessionKey = null,
-  onDismissWatcherSession,
-}: MonitorViewProps) {
+export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
   const month = currentVnYearMonth();
   const [summaryExpanded, setSummaryExpanded] = useState(false);
-  const [expandedSurfaceId, setExpandedSurfaceId] = useState<string | null>(null);
-  const [watcherExpanded, setWatcherExpanded] = useState(true);
+  const [surfacesExpanded, setSurfacesExpanded] = useState(true);
+  const [selectedSurfaceId, setSelectedSurfaceId] = useState<string | null>(null);
   const [historyExpanded, setHistoryExpanded] = useState(false);
   const [page, setPage] = useState(1);
 
@@ -114,7 +76,13 @@ export function MonitorView({
   const budget = summary?.monthly_budget_usd ?? 5;
   const actualCost = summary?.total_cost_usd ?? 0;
   const projected = summary?.projected_monthly_cost_usd ?? actualCost;
+  const totalTraces = summary?.total_traces ?? 0;
   const errorCount = summary?.error_count ?? 0;
+  const successCount = summary?.success_count ?? Math.max(0, totalTraces - errorCount);
+  const successRatePct =
+    summary?.success_rate_pct ??
+    (totalTraces > 0 ? Math.round((successCount / totalTraces) * 1000) / 10 : 0);
+
   const budgetPct = Math.min(100, Math.round((projected / Math.max(budget, 0.01)) * 100));
   const budgetBarColor =
     budgetPct >= 100
@@ -123,7 +91,21 @@ export function MonitorView({
         ? "bg-ochre"
         : "bg-olive-ink";
 
-  const hasAlerts = errorCount > 0 || projected > budget;
+  const activeSurface =
+    surfaces.find((surface) => surface.id === selectedSurfaceId) ?? surfaces[0] ?? null;
+  const activeSurfaceMeta = activeSurface
+    ? (SURFACE_STATUS_META[activeSurface.status] ?? SURFACE_STATUS_META.standby)
+    : null;
+  const activeSurfaceSuccessCount = activeSurface
+    ? (activeSurface.success_count ??
+        Math.max(0, activeSurface.calls_this_month - activeSurface.error_count))
+    : 0;
+  const activeSurfaceSuccessRatePct = activeSurface
+    ? (activeSurface.success_rate_pct ??
+        (activeSurface.calls_this_month > 0
+          ? Math.round((activeSurfaceSuccessCount / activeSurface.calls_this_month) * 1000) / 10
+          : 0))
+    : 0;
 
   return (
     <div className="space-y-5">
@@ -158,9 +140,9 @@ export function MonitorView({
           <div className="h-14 rounded-xl bg-parchment/60 animate-pulse border border-aged-stone" />
         ) : (
           <div className="rounded-xl border border-aged-stone bg-vellum/80 px-4 py-3.5 flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3 min-w-[240px] flex-1">
+            <div className="flex items-center gap-3 min-w-0 sm:min-w-[240px] flex-1">
               <Coins className="w-5 h-5 text-ochre-ink shrink-0" aria-hidden="true" />
-              <div className="flex-1 space-y-1.5">
+              <div className="flex-1 min-w-0 space-y-1.5">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <span className="text-sm font-medium text-iron-ink">
                     Chi phí tháng này vs Ngân sách
@@ -183,18 +165,29 @@ export function MonitorView({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {hasAlerts ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-wax-crimson/45 bg-crimson-tint px-3 py-1 text-[13px] font-medium text-crimson-ink tabular-nums">
-                  <AlertTriangle className="w-4 h-4" aria-hidden="true" />
-                  <span>
-                    {errorCount > 0 ? `${errorCount} lượt lỗi` : "Vượt ngưỡng ngân sách dự kiến"}
-                  </span>
+            <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-olive/45 bg-olive-tint px-3 py-1 text-[13px] font-medium text-olive-ink tabular-nums">
+                <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                <span>
+                  Thành công: {successCount} lượt ({successRatePct}%)
                 </span>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-olive/45 bg-olive-tint px-3 py-1 text-[13px] font-medium text-olive-ink tabular-nums">
-                  <Activity className="w-4 h-4" aria-hidden="true" />
-                  <span>Ổn định · 0 lỗi bất thường</span>
+              </span>
+
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[13px] font-medium tabular-nums ${
+                  errorCount > 0
+                    ? "border-wax-crimson/45 bg-crimson-tint text-crimson-ink"
+                    : "border-aged-stone bg-parchment/75 text-muted-stone"
+                }`}
+              >
+                <AlertTriangle className="w-4 h-4" aria-hidden="true" />
+                <span>Lỗi: {errorCount} lượt</span>
+              </span>
+
+              {projected > budget && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-wax-crimson/45 bg-crimson-tint px-3 py-1 text-[13px] font-medium text-crimson-ink">
+                  <AlertCircle className="w-4 h-4" aria-hidden="true" />
+                  <span>Vượt ngưỡng ngân sách dự kiến</span>
                 </span>
               )}
             </div>
@@ -202,11 +195,64 @@ export function MonitorView({
         )}
 
         {summaryExpanded && !summaryQuery.isLoading && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
-            <div className="rounded-xl border border-aged-stone bg-white/75 p-4 space-y-1.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 pt-1">
+            <div className="rounded-xl border border-olive/40 bg-olive-tint/55 p-4 space-y-1">
+              <div className="flex items-center justify-between text-sm text-olive-ink">
+                <span className="font-medium">Thành công (Pass)</span>
+                <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+              </div>
+              <p className="text-[20px] font-semibold text-olive-ink tabular-nums">
+                {successCount} lượt
+              </p>
+              <p className="text-[13px] text-olive-ink/90 tabular-nums">
+                Tỷ lệ đạt: {successRatePct}%
+              </p>
+            </div>
+
+            <div
+              className={`rounded-xl border p-4 space-y-1 ${
+                errorCount > 0
+                  ? "border-wax-crimson/45 bg-crimson-tint/70 text-crimson-ink"
+                  : "border-aged-stone bg-white/75 text-iron-ink"
+              }`}
+            >
+              <div className="flex items-center justify-between text-sm">
+                <span className={errorCount > 0 ? "font-medium" : "text-muted-stone"}>
+                  Lỗi (Fail)
+                </span>
+                <AlertTriangle
+                  className={`w-4 h-4 ${errorCount > 0 ? "text-crimson-ink" : "text-muted-stone"}`}
+                  aria-hidden="true"
+                />
+              </div>
+              <p className="text-[20px] font-semibold tabular-nums">{errorCount} lượt</p>
+              <p
+                className={`text-[13px] ${
+                  errorCount > 0 ? "text-crimson-ink/90" : "text-muted-stone"
+                }`}
+              >
+                {errorCount === 0 ? "Không có lỗi bất thường" : "Kiểm tra nhật ký bên dưới"}
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-aged-stone bg-white/75 p-4 space-y-1">
               <div className="flex items-center justify-between text-sm text-muted-stone">
-                <span>Dự kiến cả tháng</span>
-                <TrendingUp className="w-4 h-4 text-slate-ink" aria-hidden="true" />
+                <span>Độ trễ trung bình / P95</span>
+                <Activity className="w-4 h-4 text-slate-ink" aria-hidden="true" />
+              </div>
+              <p className="text-[20px] font-semibold text-iron-ink tabular-nums">
+                {Math.round(summary?.avg_latency_ms ?? 0)} ms
+              </p>
+              <p className="text-[13px] text-muted-stone tabular-nums">
+                P95: {Math.round(summary?.p95_latency_ms ?? summary?.avg_latency_ms ?? 0)} ms · Tổng{" "}
+                {totalTraces} lượt
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-aged-stone bg-white/75 p-4 space-y-1">
+              <div className="flex items-center justify-between text-sm text-muted-stone">
+                <span>Chi phí dự kiến</span>
+                <TrendingUp className="w-4 h-4 text-ochre-ink" aria-hidden="true" />
               </div>
               <p className="text-[20px] font-semibold text-iron-ink tabular-nums">
                 {formatUsd(projected)}
@@ -215,20 +261,6 @@ export function MonitorView({
                 {projected <= budget
                   ? "Trong ngưỡng ngân sách mục tiêu"
                   : "Đang vượt mức ngân sách mục tiêu"}
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-aged-stone bg-white/75 p-4 space-y-1.5">
-              <div className="flex items-center justify-between text-sm text-muted-stone">
-                <span>Số lượt gọi &amp; Độ trễ trung bình</span>
-                <Activity className="w-4 h-4 text-olive-ink" aria-hidden="true" />
-              </div>
-              <p className="text-[20px] font-semibold text-iron-ink tabular-nums">
-                {summary?.total_traces ?? 0} lượt · {Math.round(summary?.avg_latency_ms ?? 0)} ms
-              </p>
-              <p className="text-[13px] text-muted-stone tabular-nums">
-                Mức p95: {Math.round(summary?.p95_latency_ms ?? summary?.avg_latency_ms ?? 0)} ms
-                {errorCount > 0 ? ` · Lỗi: ${errorCount}` : ""}
               </p>
             </div>
           </div>
@@ -253,238 +285,196 @@ export function MonitorView({
         </div>
       )}
 
-      {/* Middle Section: Clickable AI Surfaces Overview */}
+      {/* Middle Section: Toggleable Master-Detail AI Surfaces Overview */}
       <section aria-label="Các vùng dùng AI trong hệ thống" className="codex-card p-5 sm:p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Cpu className="w-5 h-5 text-slate-ink" aria-hidden="true" />
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Cpu className="w-5 h-5 text-slate-ink shrink-0" aria-hidden="true" />
             <div>
               <h2 className="font-serif text-[19px] font-semibold text-iron-ink">
                 Các vùng dùng AI trong hệ thống
               </h2>
               <p className="text-[13px] text-muted-stone">
-                Bấm từng vùng để xem chi tiết lượt gọi, độ trễ, chi phí hoặc mở cấu hình nhanh.
+                Chọn một vùng ở cột trái để xem chi tiết hiệu suất và nguồn mô hình.
               </p>
             </div>
           </div>
-        </div>
 
-        {surfacesQuery.isLoading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 animate-pulse">
-            {[1, 2, 3, 4, 5, 6].map((n) => (
-              <div key={n} className="h-24 rounded-xl bg-parchment/60 border border-aged-stone" />
-            ))}
-          </div>
-        ) : surfaces.length === 0 ? (
-          <p className="text-sm text-muted-stone">
-            Chưa có dữ liệu trạng thái các vùng AI trong tháng này.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 items-start">
-            {surfaces.map((surface) => {
-              const isExpanded = expandedSurfaceId === surface.id;
-              const statusMeta = SURFACE_STATUS_META[surface.status] ?? SURFACE_STATUS_META.standby;
-
-              return (
-                <div
-                  key={surface.id}
-                  className={`rounded-xl border transition-colors ${
-                    isExpanded
-                      ? "border-forest-moss/65 bg-white/95 shadow-codex"
-                      : "border-aged-stone bg-vellum/75 hover:bg-white/90"
-                  }`}
-                >
-                  <button
-                    type="button"
-                    aria-expanded={isExpanded}
-                    onClick={() =>
-                      setExpandedSurfaceId((prev) => (prev === surface.id ? null : surface.id))
-                    }
-                    className="w-full p-4 text-left space-y-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss rounded-xl"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-iron-ink leading-snug">
-                          {surface.name}
-                        </p>
-                        <p className="text-[12px] text-muted-stone truncate">
-                          {surface.provider} / {surface.model}
-                        </p>
-                      </div>
-
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span
-                          className={`inline-block rounded-full border px-2.5 py-0.5 text-[12px] font-medium ${statusMeta.pillClass}`}
-                        >
-                          {statusMeta.label}
-                        </span>
-                        {isExpanded ? (
-                          <ChevronUp className="w-4 h-4 text-muted-stone" aria-hidden="true" />
-                        ) : (
-                          <ChevronDown className="w-4 h-4 text-muted-stone" aria-hidden="true" />
-                        )}
-                      </div>
-                    </div>
-                  </button>
-
-                  {isExpanded && (
-                    <div className="px-4 pb-4 pt-2 border-t border-aged-stone/70 space-y-3 text-[13px]">
-                      <dl className="grid grid-cols-2 gap-x-3 gap-y-2 tabular-nums">
-                        <div>
-                          <dt className="text-muted-stone">Khu vực</dt>
-                          <dd className="font-medium text-iron-ink">{surface.area_label}</dd>
-                        </div>
-                        <div>
-                          <dt className="text-muted-stone">Lượt gọi tháng</dt>
-                          <dd className="font-medium text-iron-ink">{surface.calls_this_month}</dd>
-                        </div>
-                        <div>
-                          <dt className="text-muted-stone">Độ trễ TB</dt>
-                          <dd className="font-medium text-iron-ink">
-                            {Math.round(surface.avg_latency_ms)} ms
-                          </dd>
-                        </div>
-                        <div>
-                          <dt className="text-muted-stone">Chi phí</dt>
-                          <dd className="font-medium text-iron-ink">
-                            {formatUsd(surface.cost_usd)}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt className="text-muted-stone">Lỗi / Dự phòng</dt>
-                          <dd className="font-medium text-iron-ink">
-                            {surface.error_count} lỗi · {surface.backup_count} dự phòng
-                          </dd>
-                        </div>
-                      </dl>
-
-                      {surface.notes && (
-                        <p className="text-[13px] text-muted-stone leading-relaxed">
-                          {surface.notes}
-                        </p>
-                      )}
-
-                      {onOpenAgentConfig && (
-                        <div className="pt-1 flex justify-end">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onOpenAgentConfig();
-                            }}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-aged-stone bg-vellum hover:bg-parchment px-3 py-1.5 text-[13px] font-medium text-iron-ink cursor-pointer"
-                          >
-                            <Settings2 className="w-3.5 h-3.5 text-forest-ink" aria-hidden="true" />
-                            <span>Cấu hình</span>
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {/* Collapsible Live Local Coding Agent Sessions */}
-      <section aria-label="Phiên tác tử cục bộ trực tiếp" className="codex-card overflow-hidden">
-        <button
-          type="button"
-          onClick={() => setWatcherExpanded((prev) => !prev)}
-          aria-expanded={watcherExpanded}
-          className="w-full px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-left hover:bg-parchment/45 transition cursor-pointer"
-        >
-          <div className="space-y-0.5">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <Terminal className="w-4 h-4 text-forest-ink shrink-0" aria-hidden="true" />
-              <h2 className="font-serif text-[19px] font-semibold text-iron-ink">
-                Phiên tác tử cục bộ (Trực tiếp)
-              </h2>
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[12px] font-medium ${WATCHER_CONNECTION_META[watcherConnectionState].pillClass}`}
-              >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${WATCHER_CONNECTION_META[watcherConnectionState].dotClass}`}
-                  aria-hidden="true"
-                />
-                <span>{WATCHER_CONNECTION_META[watcherConnectionState].label}</span>
-              </span>
-              <span className="rounded-full border border-aged-stone bg-vellum px-2.5 py-0.5 text-[12px] font-medium text-muted-stone tabular-nums">
-                {watcherSessions.length} phiên
-              </span>
-            </div>
-            <p className="text-[13px] text-muted-stone">
-              Theo dõi trạng thái tức thì từ Codex và Antigravity chạy trên máy cá nhân.
-            </p>
-          </div>
-
-          <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-forest-ink">
-            <span>{watcherExpanded ? "Thu gọn" : "Mở chi tiết"}</span>
-            {watcherExpanded ? (
+          <button
+            type="button"
+            onClick={() => setSurfacesExpanded((prev) => !prev)}
+            aria-expanded={surfacesExpanded}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-aged-stone bg-vellum hover:bg-parchment px-3.5 py-2 text-sm font-medium text-iron-ink transition cursor-pointer shrink-0"
+          >
+            <span>{surfacesExpanded ? "Thu gọn" : "Mở chi tiết"}</span>
+            {surfacesExpanded ? (
               <ChevronUp className="w-4 h-4" aria-hidden="true" />
             ) : (
               <ChevronDown className="w-4 h-4" aria-hidden="true" />
             )}
-          </span>
-        </button>
+          </button>
+        </div>
 
-        {watcherExpanded && (
-          <div className="border-t border-aged-stone/70">
-            {watcherSessions.length === 0 ? (
-              <p className="px-6 py-5 text-sm text-muted-stone">
-                Chưa có phiên Codex hoặc Antigravity nào đang chạy trên máy.
-              </p>
-            ) : (
-              <div className="divide-y divide-aged-stone/70">
-                {watcherSessions.map((session) => {
-                  const isDismissing = dismissingSessionKey === session.session_key;
+        {surfacesExpanded &&
+          (surfacesQuery.isLoading ? (
+            <div className="h-64 rounded-xl bg-parchment/60 animate-pulse border border-aged-stone" />
+          ) : surfaces.length === 0 ? (
+            <p className="text-sm text-muted-stone">
+              Chưa có dữ liệu trạng thái các vùng AI trong tháng này.
+            </p>
+          ) : (
+            <div className="rounded-xl border border-aged-stone bg-vellum/45 overflow-hidden grid grid-cols-1 md:grid-cols-[270px_1fr] divide-y md:divide-y-0 md:divide-x divide-aged-stone">
+              {/* Left Column: Slim Master Surface List */}
+              <div
+                role="listbox"
+                aria-label="Danh sách các vùng dùng AI"
+                className="min-w-0 divide-y divide-aged-stone/70 bg-ivory/80"
+              >
+                {surfaces.map((surface) => {
+                  const isSelected = activeSurface?.id === surface.id;
+                  const statusMeta =
+                    SURFACE_STATUS_META[surface.status] ?? SURFACE_STATUS_META.standby;
+
                   return (
-                    <div
-                      key={session.session_key}
-                      className="px-6 py-3.5 flex flex-wrap items-start justify-between gap-3 bg-ivory/75"
+                    <button
+                      key={surface.id}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      onClick={() => setSelectedSurfaceId(surface.id)}
+                      className={`w-full px-4 py-2.5 text-left flex items-start gap-2.5 border-l-[3px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-forest-moss ${
+                        isSelected
+                          ? "bg-parchment/90 border-l-forest-moss font-semibold"
+                          : "border-l-transparent hover:bg-parchment/50"
+                      }`}
                     >
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <WatcherStatusBadge status={session.status} />
-                          <span className="text-sm font-semibold text-iron-ink">
-                            {session.tool_name}
-                          </span>
-                          {session.project_name && (
-                            <span className="rounded-md border border-aged-stone bg-vellum px-2 py-0.5 text-[12px] text-muted-stone">
-                              {session.project_name}
-                            </span>
-                          )}
-                          <span className="text-[12px] text-muted-stone tabular-nums">
-                            Cập nhật: {formatVnDateTime(session.last_heartbeat_at)}
-                          </span>
-                        </div>
-                        {session.summary && (
-                          <p className="text-[13px] text-iron-ink/90 leading-relaxed">
-                            {session.summary}
-                          </p>
-                        )}
+                      <span
+                        className={`mt-1.5 h-2 w-2 rounded-full shrink-0 ${statusMeta.dotClass}`}
+                        aria-hidden="true"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm text-iron-ink leading-snug truncate">
+                          {surface.name}
+                        </p>
+                        <p className="text-[12px] font-normal text-muted-stone truncate">
+                          {surface.provider} · {surface.model}
+                        </p>
                       </div>
-
-                      {onDismissWatcherSession && (
-                        <button
-                          type="button"
-                          disabled={isDismissing}
-                          onClick={() => onDismissWatcherSession(session.session_key)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-aged-stone bg-vellum hover:bg-crimson-tint hover:text-crimson-ink px-2.5 py-1 text-[12px] font-medium text-iron-ink transition-colors cursor-pointer disabled:opacity-50"
-                        >
-                          <X className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>{isDismissing ? "Đang xóa..." : "Xóa"}</span>
-                        </button>
-                      )}
-                    </div>
+                    </button>
                   );
                 })}
               </div>
-            )}
-          </div>
-        )}
+
+              {/* Right Column: Detail Panel */}
+              {activeSurface && activeSurfaceMeta && (
+                <div className="min-w-0 p-5 sm:p-6 bg-white/75 space-y-5">
+                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-aged-stone/75 pb-4">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <h3 className="font-serif text-[20px] font-semibold text-iron-ink">
+                          {activeSurface.name}
+                        </h3>
+                        <span
+                          className={`inline-block rounded-full border px-2.5 py-0.5 text-[12px] font-medium ${activeSurfaceMeta.pillClass}`}
+                        >
+                          {activeSurfaceMeta.label}
+                        </span>
+                      </div>
+                      <p className="text-[13px] text-muted-stone">
+                        {activeSurface.area_label}
+                      </p>
+                    </div>
+
+                    {onOpenAgentConfig && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenAgentConfig()}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-aged-stone bg-vellum hover:bg-parchment px-3.5 py-1.5 text-[13px] font-medium text-iron-ink transition cursor-pointer shrink-0"
+                      >
+                        <Settings2 className="w-3.5 h-3.5 text-forest-ink" aria-hidden="true" />
+                        <span>Mở cấu hình</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* 4 Key Metrics */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 tabular-nums">
+                    <div className="rounded-xl border border-olive/40 bg-olive-tint/55 px-3.5 py-3 space-y-0.5">
+                      <p className="text-[12px] text-olive-ink font-medium">Thành công</p>
+                      <p className="text-base font-semibold text-olive-ink">
+                        {activeSurfaceSuccessCount} lượt ({activeSurfaceSuccessRatePct}%)
+                      </p>
+                    </div>
+
+                    <div
+                      className={`rounded-xl border px-3.5 py-3 space-y-0.5 ${
+                        activeSurface.error_count > 0
+                          ? "border-wax-crimson/45 bg-crimson-tint/70 text-crimson-ink"
+                          : "border-aged-stone bg-vellum/75 text-iron-ink"
+                      }`}
+                    >
+                      <p
+                        className={`text-[12px] font-medium ${
+                          activeSurface.error_count > 0 ? "text-crimson-ink" : "text-muted-stone"
+                        }`}
+                      >
+                        Lỗi
+                      </p>
+                      <p className="text-base font-semibold">
+                        {activeSurface.error_count} lượt
+                      </p>
+                    </div>
+
+                    <div className="rounded-xl border border-aged-stone bg-vellum/75 px-3.5 py-3 space-y-0.5">
+                      <p className="text-[12px] text-muted-stone font-medium">
+                        Độ trễ trung bình
+                      </p>
+                      <p className="text-base font-semibold text-iron-ink">
+                        {Math.round(activeSurface.avg_latency_ms)} ms
+                      </p>
+                    </div>
+
+                    <div className="rounded-xl border border-aged-stone bg-vellum/75 px-3.5 py-3 space-y-0.5">
+                      <p className="text-[12px] text-muted-stone font-medium">Chi phí tháng</p>
+                      <p className="text-base font-semibold text-iron-ink">
+                        {formatUsd(activeSurface.cost_usd)}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Model & Failover Summary */}
+                  <dl className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl border border-aged-stone/80 bg-vellum/60 px-4 py-3 text-[13px]">
+                    <div className="min-w-0">
+                      <dt className="text-muted-stone">Nhà cung cấp</dt>
+                      <dd className="font-semibold text-iron-ink mt-0.5 break-words">
+                        {activeSurface.provider}
+                      </dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-muted-stone">Mô hình</dt>
+                      <dd className="font-semibold text-iron-ink mt-0.5 break-words">
+                        {activeSurface.model}
+                      </dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-muted-stone">Số nguồn dự phòng</dt>
+                      <dd className="font-semibold text-iron-ink mt-0.5 tabular-nums">
+                        {activeSurface.backup_count} nguồn
+                      </dd>
+                    </div>
+                  </dl>
+
+                  {/* Operation Notes */}
+                  <div className="space-y-1 text-[13px]">
+                    <p className="font-medium text-iron-ink">Ghi chú vận hành</p>
+                    <p className="text-muted-stone leading-relaxed">
+                      {activeSurface.notes || "Vùng AI đang hoạt động ổn định theo cấu hình mặc định."}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
       </section>
 
       {/* Collapsible Accordion: 15 Newest Execution Records Per Page */}

@@ -293,8 +293,11 @@ describe("Contract v3.2 — Smooth Liod Popup, Inline HITL, Long-Term Memory & E
     expect(await screen.findByText(/Chuẩn bị slide bảo vệ Phase 3/i)).toBeInTheDocument();
     const initialDashCalls = dashboardCalls;
 
-    // Personal Command Hub subtitle under Corbenix
-    expect(screen.getAllByText(/^Personal Command Hub$/i).length).toBeGreaterThan(0);
+    // Personal Work Sanctuary subtitle under Corbenix & no portfolio link on logged-in sidebar
+    expect(screen.getAllByText(/^Personal Work Sanctuary$/i).length).toBeGreaterThan(0);
+    expect(
+      screen.queryByText(/Digital Sanctuary|Personal Command Hub|han-labs\.github\.io/i)
+    ).not.toBeInTheDocument();
 
     // Circular bottom-right Liod button opens 3-tab popup defaulted to Chat Liod & Small size
     fireEvent.click(screen.getByRole("button", { name: /^Mở trợ lý Liod$/i }));
@@ -521,7 +524,7 @@ describe("Contract v3.2 — Smooth Liod Popup, Inline HITL, Long-Term Memory & E
 
     const { container } = renderApp();
     const nav = await screen.findByRole("navigation", { name: /Điều hướng chính/i });
-    fireEvent.click(within(nav).getByRole("button", { name: /^Trợ lý AI/i }));
+    fireEvent.click(within(nav).getByRole("button", { name: /^AI Agent/i }));
 
     // Modern Gemini + OpenRouter presets
     expect(await screen.findByRole("button", { name: "gemini-4-hydrogen" })).toBeInTheDocument();
@@ -914,9 +917,9 @@ describe("Contract v3.2 — Smooth Liod Popup, Inline HITL, Long-Term Memory & E
     });
     fireEvent.click(within(trashModal2).getByRole("button", { name: /^Đóng Thùng rác$/i }));
 
-    // 4. Trợ lý AI -> Hành vi & Lịch -> Củng cố & dọn trí nhớ
+    // 4. AI Agent -> Hành vi & Lịch -> Củng cố & dọn trí nhớ
     const nav = screen.getByRole("navigation", { name: /Điều hướng chính/i });
-    fireEvent.click(within(nav).getByRole("button", { name: /^Trợ lý AI/i }));
+    fireEvent.click(within(nav).getByRole("button", { name: /^AI Agent/i }));
     fireEvent.click(await screen.findByRole("tab", { name: /^Hành vi & Lịch$/i }));
     fireEvent.click(await screen.findByRole("button", { name: /Trí nhớ dài hạn của Liod/i }));
     fireEvent.click(await screen.findByRole("button", { name: /Củng cố & dọn trí nhớ/i }));

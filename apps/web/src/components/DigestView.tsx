@@ -175,7 +175,7 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
             Bảng tin
           </h1>
           <p className="mt-1 text-sm text-muted-stone">
-            Tổng hợp tin AI, công nghệ và kỹ thuật theo ngày — gọn thẳng điểm cốt lõi, kiểm chứng nguồn gốc.
+            Tổng hợp tin công nghệ theo ngày.
           </p>
         </div>
 

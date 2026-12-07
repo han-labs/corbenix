@@ -345,9 +345,9 @@ export function BoardView({
       {/* Top Corbenic Castle Watercolor Header Banner */}
       <header className="codex-card relative overflow-hidden min-h-[118px]">
         <img
-          src="/corbenic-banner.jpg"
+          src="/corbenic-login-bg.jpg"
           alt="Minh họa màu nước lâu đài Corbenic bên hồ"
-          className="absolute inset-0 w-full h-full object-cover object-right pointer-events-none"
+          className="absolute inset-0 w-full h-full object-cover object-[25%_38%] pointer-events-none"
         />
         <div
           className="absolute inset-0 pointer-events-none"
@@ -397,7 +397,7 @@ export function BoardView({
 
       {watcherSessions.length > 0 && (
         <section
-          aria-label="Trạm tác tử cục bộ"
+          aria-label="Trạm Agent cục bộ"
           className="codex-card bg-vellum px-4 py-3 space-y-2.5"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -405,7 +405,7 @@ export function BoardView({
               <span className="inline-flex h-2 w-2 rounded-full bg-olive-ink shrink-0" aria-hidden="true" />
               <Terminal className="w-4 h-4 text-forest-ink shrink-0" aria-hidden="true" />
               <h2 className="font-serif text-[16px] font-semibold text-iron-ink">
-                Trạm tác tử cục bộ
+                Trạm Agent cục bộ
               </h2>
               <span className="rounded-full border border-aged-stone bg-parchment px-2.5 py-0.5 text-[12px] font-medium text-iron-ink tabular-nums">
                 {watcherSessions.length} phiên đang hoạt động

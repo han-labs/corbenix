@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "corbenix-api"
 version = "1.0.0"
-description = "Corbenix — Honest Chief of Staff & Async Agent Control Tower API"
+description = "Corbenix - Personal Work Sanctuary API"
 authors = [{ name = "Huynh Gia Han" }]
 requires-python = ">=3.12"
 dependencies = [

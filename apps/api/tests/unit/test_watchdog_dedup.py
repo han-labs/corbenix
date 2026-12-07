@@ -94,7 +94,8 @@ def test_long_running_command_hint_detection_and_formatting() -> None:
         "[long_command] Chạy migrate database",
     )
     assert "[long_command]" not in alert
-    assert "codex" in alert
+    assert "🤖 Trạm Agent" in alert
+    assert "Công cụ: Codex" in alert
     assert "corbenix" in alert
     assert "Chờ duyệt".lower() in alert.lower()
 

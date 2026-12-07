@@ -8,7 +8,7 @@ export type SourceChannel =
   | "telegram_forward"
   | "web";
 
-export type AppView = "board" | "agent_config" | "digest" | "monitor";
+export type AppView = "board" | "agent_config" | "digest" | "agent_station" | "monitor";
 
 export const LIFE_AREAS: readonly LifeArea[] = [
   "work",
@@ -199,6 +199,8 @@ export interface ProviderUsageBreakdown {
 export interface TelemetrySummary {
   month: string;
   total_traces: number;
+  success_count?: number;
+  success_rate_pct?: number;
   error_count: number;
   avg_latency_ms: number;
   p95_latency_ms?: number;
@@ -365,6 +367,8 @@ export interface AiSurfaceItem {
   enabled: boolean;
   backup_count: number;
   calls_this_month: number;
+  success_count?: number;
+  success_rate_pct?: number;
   error_count: number;
   avg_latency_ms: number;
   cost_usd: number;
@@ -498,6 +502,35 @@ export interface WatchdogWsMessage {
   sessions?: WatcherSessionSummary[];
   session?: WatcherSessionSummary;
   session_key?: string;
+}
+
+export type WatchdogToolName = "codex" | "antigravity";
+
+export interface WatchdogConfig {
+  telegram_alerts_enabled: boolean;
+  watch_codex: boolean;
+  watch_antigravity: boolean;
+  notify_done: boolean;
+  notify_waiting_approval: boolean;
+  notify_error: boolean;
+  notify_stalled: boolean;
+  stall_minutes: number;
+  long_command_stall_minutes: number;
+  cooldown_seconds: number;
+  updated_at?: string | null;
+}
+
+export type WatchdogConfigUpdateInput = Omit<WatchdogConfig, "updated_at">;
+
+export interface WatchdogTestAlertInput {
+  tool_name: WatchdogToolName;
+}
+
+export interface WatchdogTestAlertResponse {
+  ok: boolean;
+  delivered: boolean;
+  message: string;
+  preview_text: string;
 }
 
 export type McpPermission = "auto" | "ask";

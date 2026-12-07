@@ -16,10 +16,14 @@ from app.config import Settings, get_settings
 from app.core.db import AsyncSessionLocal, get_db
 from app.core.security import require_bearer_auth, verify_token
 from app.modules.watchdog.schemas import (
+    WatchdogConfigSchema,
+    WatchdogConfigUpdate,
     WatchdogDeleteResponse,
     WatchdogEventInput,
     WatchdogEventResponse,
     WatchdogStateSchema,
+    WatchdogTestAlertRequest,
+    WatchdogTestAlertResponse,
 )
 from app.modules.watchdog.service import SessionNotFoundError, WatchdogService
 from app.modules.watchdog.ws_manager import watchdog_ws_manager
@@ -72,6 +76,41 @@ async def dismiss_watchdog_session(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),
         ) from exc
+
+
+@_rest_router.get("/config", response_model=WatchdogConfigSchema)
+async def get_watchdog_config(
+    session: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> WatchdogConfigSchema:
+    """Fetch per-user Watchdog monitoring and Telegram alert preferences."""
+    return await WatchdogService(
+        session, user_id=settings.corbenix_default_user_id
+    ).get_config()
+
+
+@_rest_router.put("/config", response_model=WatchdogConfigSchema)
+async def update_watchdog_config(
+    payload: WatchdogConfigUpdate,
+    session: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> WatchdogConfigSchema:
+    """Save per-user Watchdog monitoring and Telegram alert preferences."""
+    return await WatchdogService(
+        session, user_id=settings.corbenix_default_user_id
+    ).update_config(payload)
+
+
+@_rest_router.post("/test-alert", response_model=WatchdogTestAlertResponse)
+async def send_watchdog_test_alert(
+    payload: WatchdogTestAlertRequest | None = None,
+    session: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> WatchdogTestAlertResponse:
+    """Preview and attempt Telegram delivery of a sample `🤖 Trạm Agent` alert."""
+    return await WatchdogService(
+        session, user_id=settings.corbenix_default_user_id
+    ).send_test_alert(payload or WatchdogTestAlertRequest())
 
 
 def _extract_ws_token(websocket: WebSocket) -> str | None:

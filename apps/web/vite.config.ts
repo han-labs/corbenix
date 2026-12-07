@@ -14,18 +14,18 @@ export default defineConfig({
         skipWaiting: true,
       },
       includeAssets: [
+        "corbenic-login-bg.jpg",
         "logo-corbenix-official.jpg",
         "corbenix-castle-mark.png",
         "apple-touch-icon.png",
         "favicon-32x32.png",
       ],
       manifest: {
-        name: "Corbenix — Honest Chief of Staff",
+        name: "Corbenix - Personal Work Sanctuary",
         short_name: "Corbenix",
-        description:
-          "Honest Chief of Staff & Async Agent Control Tower by Huynh Gia Han",
-        theme_color: "#45454E",
-        background_color: "#F6F1E7",
+        description: "Corbenix - Personal Work Sanctuary by Huynh Gia Han",
+        theme_color: "#334633",
+        background_color: "#EFE6D2",
         display: "standalone",
         start_url: "/",
         icons: [

@@ -45,7 +45,11 @@ import type {
   TrashListResponse,
   UserMemoryCreateInput,
   UserMemoryItem,
+  WatchdogConfig,
+  WatchdogConfigUpdateInput,
   WatchdogDeleteResponse,
+  WatchdogTestAlertInput,
+  WatchdogTestAlertResponse,
 } from "../types/corbenix";
 
 const TOKEN_STORAGE_KEY = "corbenix_api_token";
@@ -401,6 +405,20 @@ export const corbenixApi = {
 
   askContextDocuments: (payload: ContextAskInput) =>
     apiRequest<ContextAskResponse>("/api/v1/context-items/ask", {
+      method: "POST",
+      body: payload,
+    }),
+
+  getWatchdogConfig: () => apiRequest<WatchdogConfig>("/api/v1/watchdog/config"),
+
+  updateWatchdogConfig: (payload: WatchdogConfigUpdateInput) =>
+    apiRequest<WatchdogConfig>("/api/v1/watchdog/config", {
+      method: "PUT",
+      body: payload,
+    }),
+
+  testWatchdogAlert: (payload: WatchdogTestAlertInput) =>
+    apiRequest<WatchdogTestAlertResponse>("/api/v1/watchdog/test-alert", {
       method: "POST",
       body: payload,
     }),

@@ -157,7 +157,8 @@ def test_e2e_mcp_progress_to_watchdog_ws_and_telegram_dedup() -> None:
                 assert len(sent_tg_messages) == 1
                 chat_id, alert_text, extra_kwargs = sent_tg_messages[0]
                 assert chat_id == 99887766
-                assert "codex" in alert_text and "corbenix" in alert_text
+                assert "🤖 Trạm Agent" in alert_text
+                assert "Công cụ: Codex" in alert_text and "corbenix" in alert_text
                 # Strictly observe-only: no inline keyboard or buttons attached
                 assert "reply_markup" not in extra_kwargs
 

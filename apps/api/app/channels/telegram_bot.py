@@ -67,6 +67,22 @@ def _install_telegram_log_redactor() -> None:
 _install_telegram_log_redactor()
 
 
+_APPROVAL_ACTION_LABELS_VI: dict[str, str] = {
+    "delete_task": "Xóa công việc",
+    "reschedule_task": "Dời hạn công việc",
+    "update_task": "Cập nhật công việc",
+}
+
+
+def format_liod_telegram_reply(text: str, *, is_relay: bool = False) -> str:
+    """Format Liod Telegram text or relay notes with a compact `🛡️` shield header."""
+    cleaned = (text or "").strip() or "Mình đã tiếp nhận tin nhắn của bạn."
+    if cleaned.startswith("🛡️"):
+        return cleaned[:4000]
+    prefix = "🛡️ Liod · Ghi chú" if is_relay else "🛡️ Liod"
+    return f"{prefix}\n{cleaned}"[:4000]
+
+
 def is_allowed_telegram_user(
     telegram_user_id: int | str | None,
     settings: Settings,
@@ -328,43 +344,57 @@ class CorbenixTelegramBot:
         return False
 
     async def send_rhythm_message(self, kind: str, message_text: str) -> None:
-        """Send scheduled Morning Briefing / Evening Wrap-up to the allowed user."""
-        _ = kind
+        """Send scheduled Morning Briefing, Evening Wrap-up, or Liod relay note to allowed user."""
         if not self._running or self._application is None:
             return
         chat_id = await self._resolve_alert_chat_id()
         if chat_id is None:
             return
-        await self._application.bot.send_message(chat_id=chat_id, text=message_text)
+        outgoing = (
+            format_liod_telegram_reply(message_text, is_relay=True)
+            if kind == "relay"
+            else message_text
+        )
+        await self._application.bot.send_message(chat_id=chat_id, text=outgoing)
 
     async def send_approval_prompt(self, approval: PendingApprovalSchema) -> None:
-        """Send an Inline Keyboard prompt for an interrupted approval."""
+        """Send a compact `📋 Bảng việc` Inline Keyboard prompt for an interrupted approval."""
         if not self._running or self._application is None:
             return
         chat_id = await self._resolve_alert_chat_id()
         if chat_id is None:
             return
+        action_label = _APPROVAL_ACTION_LABELS_VI.get(
+            approval.action_type, approval.action_type
+        )
+        prompt_text = (
+            f"📋 Bảng việc · Cần duyệt ({action_label})\n"
+            f"{approval.summary_text}\n"
+            "Chọn Phê duyệt hoặc Từ chối bên dưới."
+        )
         await self._application.bot.send_message(
             chat_id=chat_id,
-            text=f"Cần xác nhận:\n{approval.summary_text}",
+            text=prompt_text,
             reply_markup=build_approval_keyboard(approval.id),
         )
 
-    async def send_watchdog_alert(self, session: object, alert_text: str) -> None:
+    async def send_watchdog_alert(self, session: object, alert_text: str) -> bool:
         """Send an observe-only 3-5s Watchdog alert to the allowed user without ever raising."""
         _ = session
         if not self._running or self._application is None:
-            return
+            return False
         cleaned = (alert_text or "").strip()
         if not cleaned:
-            return
+            return False
         try:
             chat_id = await self._resolve_alert_chat_id()
             if chat_id is None:
-                return
+                return False
             await self._application.bot.send_message(chat_id=chat_id, text=cleaned)
+            return True
         except Exception:
             logger.exception("Failed delivering observe-only Watchdog Telegram alert.")
+            return False
 
     async def _on_start(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         _ = context
@@ -372,9 +402,10 @@ class CorbenixTelegramBot:
             return
         if update.effective_message is not None:
             await update.effective_message.reply_text(
-                "Xin chào! Mình là Liod tại Corbenix (đồng bộ trực tiếp với Web UI).\n"
-                "Bạn có thể nhắn hỏi việc, gửi danh sách công việc, nói bằng tin nhắn thoại, "
-                "gửi ảnh chụp hoặc chia sẻ thói quen/dự án để mình ghi nhớ lâu dài và hỗ trợ an toàn."
+                "🛡️ Liod · Trợ lý Corbenix\n"
+                "Chào bạn! Mình đồng bộ trực tiếp với bảng việc.\n"
+                "Nhắn tin hoặc gửi thoại để thêm việc, hỏi ưu tiên hôm nay, "
+                "tra cứu ghi chú hay duyệt thay đổi an toàn."
             )
 
     async def _on_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -518,7 +549,9 @@ class CorbenixTelegramBot:
                 )
                 await fb_session.commit()
             fb_summary = "Mình đã lưu tệp ghi âm vào hộp thư để bạn xem lại (tạm thời chưa chép âm thanh được)."
-            await self._reply_with_optional_approvals(msg, fb_summary, [])
+            await self._reply_with_optional_approvals(
+                msg, format_liod_telegram_reply(fb_summary), []
+            )
             return InboxCaptureResponse(
                 raw_id=raw_id,
                 processing_status="fallback_raw",
@@ -558,7 +591,7 @@ class CorbenixTelegramBot:
         approval_id_strs = [str(aid) for aid in (turn.assistant_message.approval_ids or [])]
         await self._reply_with_optional_approvals(
             msg,
-            turn.assistant_message.content,
+            format_liod_telegram_reply(turn.assistant_message.content),
             approval_id_strs,
         )
         return InboxCaptureResponse(

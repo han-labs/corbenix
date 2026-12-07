@@ -277,9 +277,9 @@ async def test_liod_agent_runtime_http_failover_and_morning_briefing(
     """Verify runtime failover from primary to backup HTTP LLM inside LiodAgentGraph & Liod morning greeting."""
     client, user_id, headers, settings = isolated_client
 
-    # Verify refined Morning Briefing Liod opening line + existing heading
+    # Verify refined Morning Briefing Liod opening line + emoji workboard heading
     preview = (await client.get("/api/v1/rhythm/preview?kind=morning", headers=headers)).json()
-    assert "ĐIỂM TIN SÁNG" in preview["message_text"]
+    assert "📋 Bảng việc · Điểm tin sáng" in preview["message_text"]
     assert "Chào buổi sáng tại Corbenix. Liod đã điểm qua lịch trình hôm nay..." in preview["message_text"]
 
     # Runtime HTTP failover: Gemini primary returns 503 -> OpenAI-compatible backup succeeds
@@ -724,8 +724,8 @@ async def test_liod_bulk_capture_instant_status_three_tier_memory_and_telegram_s
     assert del_mem.status_code == 200 and del_mem.json()["deleted"] is True
     assert (await client.delete(f"/api/v1/agent-chat/memories/{manual_id}", headers=headers)).status_code == 404
 
-    # 4. Rolling Summary trigger once thread crosses 12+ messages
-    for idx in range(1, 9):
+    # 4. Rolling Summary trigger once thread crosses 16+ messages & 6+ unsummarized beyond 14-turn window
+    for idx in range(1, 11):
         await client.post(
             "/api/v1/agent-chat/messages",
             json={"message": f"Ghi nhớ câu thứ {idx}: chào Liod", "thread_id": "v32-rolling"},

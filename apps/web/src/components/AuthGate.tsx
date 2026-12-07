@@ -38,56 +38,59 @@ export function AuthGate({
   };
 
   return (
-    <div className="min-h-screen flex flex-col justify-between bg-vellum text-iron-ink px-4 py-10">
-      <main className="max-w-lg w-full mx-auto my-auto codex-card overflow-hidden">
-        <div className="relative h-28 border-b border-aged-stone bg-vellum overflow-hidden">
-          <img
-            src="/corbenic-banner.jpg"
-            alt="Minh họa màu nước lâu đài Corbenic bên hồ"
-            className="absolute inset-0 w-full h-full object-cover object-right pointer-events-none"
-          />
-          <div
-            className="absolute inset-0"
-            style={{
-              background:
-                "linear-gradient(90deg, rgba(250,246,236,0.96) 0%, rgba(250,246,236,0.8) 42%, rgba(250,246,236,0.12) 100%)",
-            }}
-            aria-hidden="true"
-          />
-          <div className="relative h-full px-7 flex items-center gap-3.5">
+    <div className="relative min-h-screen overflow-x-hidden flex flex-col justify-between bg-vellum text-iron-ink px-4 sm:px-8 py-6 sm:py-8">
+      <img
+        src="/corbenic-login-bg.jpg"
+        alt=""
+        aria-hidden="true"
+        className="fixed inset-0 w-full h-full object-cover object-left-bottom md:object-center pointer-events-none select-none"
+      />
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 pointer-events-none bg-[#EFE6D2]/[0.24]"
+      />
+
+      <div className="hidden sm:block h-4" aria-hidden="true" />
+
+      <main className="relative z-10 w-full max-w-[430px] mx-auto my-auto codex-card bg-ivory/[0.94] backdrop-blur-[6px] border-[1.5px] border-aged-stone shadow-xl overflow-hidden">
+        <div className="px-6 pt-5 pb-4 border-b border-aged-stone/75 bg-vellum/45 flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <img
-              src="/logo-corbenix-official.jpg"
+              src="/corbenix-castle-mark.png"
               alt="Biểu tượng lâu đài Corbenix"
-              className="w-12 h-12 rounded-xl border-[1.5px] border-aged-stone object-cover bg-forest-moss shrink-0 shadow-codex"
+              className="w-11 h-11 rounded-xl overflow-hidden shrink-0 border border-forest-deep/25 shadow-sm object-cover"
             />
-            <div>
-              <h1 className="font-serif text-[24px] leading-tight font-semibold text-iron-ink tracking-tight">
+            <div className="min-w-0">
+              <h1 className="font-serif text-[25px] leading-tight font-semibold text-iron-ink tracking-tight">
                 Corbenix
               </h1>
-              <p className="text-[13px] text-muted-stone">
-                Personal Command Hub
+              <p className="text-[12.5px] font-medium text-muted-stone whitespace-nowrap">
+                Personal Work Sanctuary
               </p>
             </div>
           </div>
+
+          {healthLoading ? (
+            <span className="inline-flex items-center rounded-full border border-aged-stone bg-vellum px-2.5 py-1 text-[12px] font-medium text-muted-stone shrink-0">
+              Đang kiểm tra...
+            </span>
+          ) : apiHealthy ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-olive/40 bg-olive-tint px-2.5 py-1 text-[12px] font-medium text-olive-ink shrink-0">
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Sẵn sàng</span>
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-wax-crimson/45 bg-crimson-tint px-2.5 py-1 text-[12px] font-medium text-crimson-ink shrink-0">
+              <WifiOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Chưa kết nối</span>
+            </span>
+          )}
         </div>
 
-        <div className="p-7 space-y-5">
-          <div className="flex items-center justify-between gap-3 rounded-xl bg-vellum/75 border border-aged-stone px-4 py-2.5 text-sm">
-            <span className="font-medium text-muted-stone">Trạng thái hệ thống</span>
-            {healthLoading ? (
-              <span className="text-muted-stone">Đang kiểm tra...</span>
-            ) : apiHealthy ? (
-              <span className="inline-flex items-center gap-1.5 font-medium text-olive-ink">
-                <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>Sẵn sàng</span>
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 font-medium text-crimson-ink">
-                <WifiOff className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>Chưa kết nối được máy chủ</span>
-              </span>
-            )}
-          </div>
+        <div className="p-6 sm:p-7 space-y-5">
+          <p className="font-sans text-[18px] leading-snug font-semibold text-iron-ink">
+            Chào mừng bạn trở lại.
+          </p>
 
           <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4" noValidate>
             <div>
@@ -150,9 +153,21 @@ export function AuthGate({
         </div>
       </main>
 
-      <footer className="text-center text-[13px] text-muted-stone mt-8">
-        Corbenix · by Huynh Gia Han
-      </footer>
+      <div className="relative z-10 w-full flex justify-center mt-6">
+        <footer className="inline-flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 rounded-full border border-aged-stone/70 bg-ivory/85 backdrop-blur-sm px-4 py-1.5 text-[13px] text-iron-ink/90 shadow-codex text-center">
+          <span>
+            <strong className="font-semibold text-iron-ink">Corbenix</strong> by Huynh Gia Han · © 2026 ·
+          </span>
+          <a
+            href="https://han-labs.github.io"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium text-forest-ink underline decoration-forest-moss/45 underline-offset-2 hover:text-forest-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss rounded"
+          >
+            han-labs.github.io ↗
+          </a>
+        </footer>
+      </div>
     </div>
   );
 }

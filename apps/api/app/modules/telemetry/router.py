@@ -36,6 +36,14 @@ router = APIRouter(
 )
 
 
+def _calc_success_metrics(total: int, errors: int) -> tuple[int, float]:
+    if total <= 0:
+        return 0, 0.0
+    success_count = max(0, total - errors)
+    rate_pct = round((success_count / total) * 100.0, 1)
+    return success_count, rate_pct
+
+
 def _month_bounds_utc(month_str: str | None, tz_name: str) -> tuple[str, datetime, datetime, int, Decimal]:
     tz = ZoneInfo(tz_name)
     now_local = datetime.now(UTC).astimezone(tz)
@@ -108,6 +116,7 @@ async def get_telemetry_summary(
 
     total_traces = len(trace_rows)
     error_count = sum(1 for row_status, _ in trace_rows if row_status != "ok")
+    success_count, success_rate_pct = _calc_success_metrics(total_traces, error_count)
     latencies = sorted(int(lat) for _, lat in trace_rows)
     avg_latency = (sum(latencies) / total_traces) if total_traces else 0.0
     if latencies:
@@ -158,6 +167,8 @@ async def get_telemetry_summary(
         month=resolved_month,
         total_traces=total_traces,
         error_count=error_count,
+        success_count=success_count,
+        success_rate_pct=success_rate_pct,
         avg_latency_ms=round(avg_latency, 2),
         p95_latency_ms=round(p95_latency, 2),
         total_tokens_in=total_tokens_in,
@@ -392,13 +403,14 @@ async def get_telemetry_ai_surfaces(
                 seen.add(fb_key)
                 bucket["cost"] = Decimal(bucket["cost"]) + cost_by_trace[tid]  # type: ignore[arg-type]
 
-    def _stats(sid: str) -> tuple[int, int, float, float]:
+    def _stats(sid: str) -> tuple[int, int, int, float, float, float]:
         b = buckets[sid]
         calls = int(b["calls"])  # type: ignore[arg-type]
         errors = int(b["errors"])  # type: ignore[arg-type]
+        ok_cnt, ok_pct = _calc_success_metrics(calls, errors)
         avg_lat = round(int(b["lat_sum"]) / calls, 2) if calls > 0 else 0.0  # type: ignore[arg-type]
         cost = float(Decimal(b["cost"]).quantize(Decimal("0.000001")))  # type: ignore[arg-type]
-        return calls, errors, avg_lat, cost
+        return calls, errors, ok_cnt, ok_pct, avg_lat, cost
 
     integ_map = {item.id: item for item in cfg.tool_integrations}
     enabled_backups = sum(1 for b in cfg.backup_providers if b.enabled)
@@ -415,50 +427,50 @@ async def get_telemetry_ai_surfaces(
     )
 
     qc_enabled = integ_map["inbox_capture"].enabled if "inbox_capture" in integ_map else True
-    qc_calls, qc_errs, qc_lat, qc_cost = _stats("quick_capture")
+    qc_calls, qc_errs, qc_ok, qc_pct, qc_lat, qc_cost = _stats("quick_capture")
     qc_status = _resolve_surface_status(
         qc_enabled, cfg.primary_provider, has_primary_creds, enabled_backups
     )
 
     stt_enabled = integ_map["voice_stt"].enabled if "voice_stt" in integ_map else True
-    stt_calls, stt_errs, stt_lat, stt_cost = _stats("voice_stt")
+    stt_calls, stt_errs, stt_ok, stt_pct, stt_lat, stt_cost = _stats("voice_stt")
     stt_status = _resolve_surface_status(stt_enabled, cfg.stt_provider, cfg.has_stt_api_key)
 
-    emb_calls, emb_errs, emb_lat, emb_cost = _stats("semantic_search")
+    emb_calls, emb_errs, emb_ok, emb_pct, emb_lat, emb_cost = _stats("semantic_search")
     emb_status = _resolve_surface_status(True, cfg.embedding_provider, has_emb_creds)
 
     dg_enabled = integ_map["digest_curator"].enabled if "digest_curator" in integ_map else True
-    dg_calls, dg_errs, dg_lat, dg_cost = _stats("digest_curator")
+    dg_calls, dg_errs, dg_ok, dg_pct, dg_lat, dg_cost = _stats("digest_curator")
     dg_status = _resolve_surface_status(
         dg_enabled, cfg.primary_provider, has_primary_creds, enabled_backups
     )
 
     dr_enabled = integ_map["daily_rhythm"].enabled if "daily_rhythm" in integ_map else True
-    dr_calls, dr_errs, dr_lat, dr_cost = _stats("daily_rhythm")
+    dr_calls, dr_errs, dr_ok, dr_pct, dr_lat, dr_cost = _stats("daily_rhythm")
     if not dr_enabled:
         dr_status: AiSurfaceStatusLiteral = "disabled"
-        dr_notes = "Nhắc nhịp sáng / tối đang được tắt trong phần Tích hợp."
+        dr_notes = "Điểm tin sáng / tối đang được tắt trong phần Tích hợp."
     elif cfg.telegram_enabled:
         dr_status = "active" if cfg.has_telegram_bot_token else "error"
         dr_notes = (
             f"Kênh Telegram bật ({cfg.telegram_chat_id or 'chưa gắn chat ID'}); "
-            f"nhịp {cfg.morning_briefing_time} / {cfg.evening_wrapup_time}."
+            f"lịch {cfg.morning_briefing_time} / {cfg.evening_wrapup_time}."
             if cfg.has_telegram_bot_token
             else "Telegram đang bật nhưng chưa lưu Bot Token."
         )
     else:
         dr_status = "standby"
         dr_notes = (
-            f"Nhắc nhịp chạy trên Web ({cfg.morning_briefing_time} / {cfg.evening_wrapup_time}); "
+            f"Điểm tin chạy trên Web ({cfg.morning_briefing_time} / {cfg.evening_wrapup_time}); "
             "kênh Telegram chưa bật."
         )
 
-    sb_calls, sb_errs, sb_lat, sb_cost = _stats("sandbox_agent")
+    sb_calls, sb_errs, sb_ok, sb_pct, sb_lat, sb_cost = _stats("sandbox_agent")
     sb_status = _resolve_surface_status(
         True, cfg.primary_provider, has_primary_creds, enabled_backups
     )
 
-    lc_calls, lc_errs, lc_lat, lc_cost = _stats("liod_chat")
+    lc_calls, lc_errs, lc_ok, lc_pct, lc_lat, lc_cost = _stats("liod_chat")
     lc_status = _resolve_surface_status(
         True, cfg.primary_provider, has_primary_creds, enabled_backups
     )
@@ -475,6 +487,8 @@ async def get_telemetry_ai_surfaces(
             backup_count=enabled_backups,
             calls_this_month=qc_calls,
             error_count=qc_errs,
+            success_count=qc_ok,
+            success_rate_pct=qc_pct,
             avg_latency_ms=qc_lat,
             cost_usd=qc_cost,
             notes=(
@@ -496,6 +510,8 @@ async def get_telemetry_ai_surfaces(
             backup_count=0,
             calls_this_month=stt_calls,
             error_count=stt_errs,
+            success_count=stt_ok,
+            success_rate_pct=stt_pct,
             avg_latency_ms=stt_lat,
             cost_usd=stt_cost,
             notes=(
@@ -519,6 +535,8 @@ async def get_telemetry_ai_surfaces(
             backup_count=0,
             calls_this_month=emb_calls,
             error_count=emb_errs,
+            success_count=emb_ok,
+            success_rate_pct=emb_pct,
             avg_latency_ms=emb_lat,
             cost_usd=emb_cost,
             notes=(
@@ -538,6 +556,8 @@ async def get_telemetry_ai_surfaces(
             backup_count=enabled_backups,
             calls_this_month=dg_calls,
             error_count=dg_errs,
+            success_count=dg_ok,
+            success_rate_pct=dg_pct,
             avg_latency_ms=dg_lat,
             cost_usd=dg_cost,
             notes=(
@@ -548,7 +568,7 @@ async def get_telemetry_ai_surfaces(
         ),
         AiSurfaceItemSchema(
             id="daily_rhythm",
-            name="Nhịp ngày & Telegram",
+            name="Điểm tin ngày & Telegram",
             area_label="Kênh nhắc việc",
             provider="telegram" if cfg.telegram_enabled else cfg.primary_provider,
             model=(cfg.telegram_chat_id or "Telegram Bot") if cfg.telegram_enabled else cfg.primary_model,
@@ -557,6 +577,8 @@ async def get_telemetry_ai_surfaces(
             backup_count=0,
             calls_this_month=dr_calls,
             error_count=dr_errs,
+            success_count=dr_ok,
+            success_rate_pct=dr_pct,
             avg_latency_ms=dr_lat,
             cost_usd=dr_cost,
             notes=dr_notes,
@@ -564,7 +586,7 @@ async def get_telemetry_ai_surfaces(
         AiSurfaceItemSchema(
             id="sandbox_agent",
             name="Kiểm tra nhanh (Sandbox)",
-            area_label="Trợ lý AI",
+            area_label="AI Agent",
             provider=cfg.primary_provider,
             model=cfg.primary_model,
             status=sb_status,
@@ -572,6 +594,8 @@ async def get_telemetry_ai_surfaces(
             backup_count=enabled_backups,
             calls_this_month=sb_calls,
             error_count=sb_errs,
+            success_count=sb_ok,
+            success_rate_pct=sb_pct,
             avg_latency_ms=sb_lat,
             cost_usd=sb_cost,
             notes=f"Thử nhanh 1 lượt với phong cách {cfg.response_style}, ngôn ngữ {cfg.language}.",
@@ -587,6 +611,8 @@ async def get_telemetry_ai_surfaces(
             backup_count=enabled_backups,
             calls_this_month=lc_calls,
             error_count=lc_errs,
+            success_count=lc_ok,
+            success_rate_pct=lc_pct,
             avg_latency_ms=lc_lat,
             cost_usd=lc_cost,
             notes=(

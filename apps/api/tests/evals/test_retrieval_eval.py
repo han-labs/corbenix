@@ -57,7 +57,7 @@ CORPUS: tuple[RetrievalDoc, ...] = (
     ),
     RetrievalDoc(
         "watchdog_ws",
-        "Theo dõi tác tử cục bộ qua WebSocket Watchdog",
+        "Theo dõi agent cục bộ qua WebSocket Watchdog",
         "Đóng mã 4401 khi token sai, giữ kết nối bằng nhịp ping 25 giây và cập nhật phiên Codex hoặc Antigravity tức thì.",
         "work",
     ),

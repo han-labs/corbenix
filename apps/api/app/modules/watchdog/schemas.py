@@ -70,3 +70,49 @@ class WatchdogDeleteResponse(BaseModel):
 
     deleted: bool
     session_key: str
+
+
+class WatchdogConfigSchema(BaseModel):
+    """Persisted or default per-user Watchdog Station alert preferences (Contract v3.4)."""
+
+    telegram_alerts_enabled: bool = True
+    watch_codex: bool = True
+    watch_antigravity: bool = True
+    notify_done: bool = True
+    notify_waiting_approval: bool = True
+    notify_error: bool = True
+    notify_stalled: bool = True
+    stall_minutes: int = 8
+    long_command_stall_minutes: int = 20
+    cooldown_seconds: int = 300
+    updated_at: datetime | None = None
+
+
+class WatchdogConfigUpdate(BaseModel):
+    """Partial update payload for `PUT /api/v1/watchdog/config`."""
+
+    telegram_alerts_enabled: bool | None = None
+    watch_codex: bool | None = None
+    watch_antigravity: bool | None = None
+    notify_done: bool | None = None
+    notify_waiting_approval: bool | None = None
+    notify_error: bool | None = None
+    notify_stalled: bool | None = None
+    stall_minutes: int | None = Field(default=None, ge=2, le=60)
+    long_command_stall_minutes: int | None = Field(default=None, ge=5, le=120)
+    cooldown_seconds: int | None = Field(default=None, ge=30, le=3600)
+
+
+class WatchdogTestAlertRequest(BaseModel):
+    """Optional tool preview selector for `POST /api/v1/watchdog/test-alert`."""
+
+    tool_name: Literal["codex", "antigravity"] = "codex"
+
+
+class WatchdogTestAlertResponse(BaseModel):
+    """Result of building and attempting delivery of a sample Watchdog Telegram alert."""
+
+    ok: bool
+    delivered: bool
+    message: str
+    preview_text: str

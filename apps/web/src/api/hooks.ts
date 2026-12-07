@@ -18,6 +18,8 @@ import type {
   TaskUpdateInput,
   TelegramTestInput,
   UserMemoryCreateInput,
+  WatchdogConfigUpdateInput,
+  WatchdogTestAlertInput,
 } from "../types/corbenix";
 
 export const queryKeys = {
@@ -46,6 +48,7 @@ export const queryKeys = {
   trash: ["tasks-trash"] as const,
   mcpTools: ["mcp-tools"] as const,
   mcpServers: ["mcp-servers"] as const,
+  watchdogConfig: ["watchdog-config"] as const,
 };
 
 export function useHealthQuery() {
@@ -365,6 +368,33 @@ export function useDeleteWatchdogSessionMutation() {
       void qc.invalidateQueries({ queryKey: queryKeys.dashboard });
       void qc.invalidateQueries({ queryKey: ["telemetry-ai-surfaces"] });
     },
+  });
+}
+
+export function useWatchdogConfigQuery(enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.watchdogConfig,
+    queryFn: () => corbenixApi.getWatchdogConfig(),
+    enabled,
+    staleTime: 15_000,
+  });
+}
+
+export function useUpdateWatchdogConfigMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: WatchdogConfigUpdateInput) =>
+      corbenixApi.updateWatchdogConfig(payload),
+    onSuccess: (updated) => {
+      qc.setQueryData(queryKeys.watchdogConfig, updated);
+    },
+  });
+}
+
+export function useTestWatchdogAlertMutation() {
+  return useMutation({
+    mutationFn: (payload: WatchdogTestAlertInput) =>
+      corbenixApi.testWatchdogAlert(payload),
   });
 }
 
