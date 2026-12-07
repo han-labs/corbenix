@@ -108,6 +108,33 @@ class ChatClearResponse(BaseModel):
     thread_id: str
 
 
+class ChatThreadCreateRequest(BaseModel):
+    """Optional request body for `POST /api/v1/agent-chat/threads`."""
+
+    title: str | None = Field(default=None, max_length=120)
+
+
+class ChatThreadSummarySchema(BaseModel):
+    """Thread metadata and latest preview returned by `/api/v1/agent-chat/threads`."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    thread_id: str
+    title: str
+    message_count: int = 0
+    last_message_preview: str = ""
+    created_at: datetime
+    updated_at: datetime
+
+
+class ChatThreadDeleteResponse(BaseModel):
+    """Response body for `DELETE /api/v1/agent-chat/threads/{thread_id}`."""
+
+    deleted: bool
+    thread_id: str
+    deleted_messages: int = 0
+
+
 # ------------------------------------------------------------------ Long-Term User Memory Schemas
 
 

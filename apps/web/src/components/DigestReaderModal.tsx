@@ -1,13 +1,14 @@
 import { useEffect } from "react";
 import { Bookmark, BookmarkCheck, ExternalLink, ShieldCheck, X } from "lucide-react";
+import { useLocale } from "../i18n/LocaleContext";
 import type { DigestCategory, DigestItem } from "../types/corbenix";
 import { formatVnShortDate, isSafeHttpUrl } from "../utils/format";
 
-const CATEGORY_LABELS: Record<DigestCategory, string> = {
-  ai_models: "AI & Mô hình",
-  engineering: "Kỹ thuật hệ thống",
-  big_tech: "Big Tech",
-  tooling: "Công cụ",
+const CATEGORY_LABELS: Record<DigestCategory, { vi: string; en: string }> = {
+  ai_models: { vi: "AI & Mô hình", en: "AI & Models" },
+  engineering: { vi: "Kỹ thuật hệ thống", en: "Engineering" },
+  big_tech: { vi: "Big Tech", en: "Big Tech" },
+  tooling: { vi: "Công cụ", en: "Tooling" },
 };
 
 interface DigestReaderModalProps {
@@ -25,6 +26,8 @@ export function DigestReaderModal({
   onToggleSave,
   onMarkRead,
 }: DigestReaderModalProps) {
+  const { locale, t } = useLocale();
+
   useEffect(() => {
     if (!item) return;
     if (!item.is_read && onMarkRead) {
@@ -48,6 +51,7 @@ export function DigestReaderModal({
     .split(/\n{2,}/)
     .map((p) => p.trim())
     .filter(Boolean);
+  const categoryLabel = CATEGORY_LABELS[item.category]?.[locale] ?? item.category;
 
   return (
     <div
@@ -61,7 +65,7 @@ export function DigestReaderModal({
           <div className="space-y-1.5 min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-[13px]">
               <span className="inline-flex rounded-md border border-slate-blue/50 bg-slate-tint px-2 py-0.5 font-medium text-slate-ink">
-                {CATEGORY_LABELS[item.category] ?? item.category}
+                {categoryLabel}
               </span>
               <span className="font-medium text-forest-ink">{item.source_name}</span>
               <span className="text-muted-stone tabular-nums">
@@ -70,7 +74,7 @@ export function DigestReaderModal({
               {item.citation_grounded !== false && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-olive/45 bg-olive-tint px-2 py-0.5 text-[12px] font-medium text-olive-ink">
                   <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Đã kiểm chứng nguồn</span>
+                  <span>{t("Đã kiểm chứng nguồn", "Source verified")}</span>
                 </span>
               )}
             </div>
@@ -85,7 +89,7 @@ export function DigestReaderModal({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Đóng trình đọc bản tin"
+            aria-label={t("Đóng trình đọc bản tin", "Close article reader")}
             className="p-1.5 rounded-lg text-muted-stone hover:text-iron-ink hover:bg-aged-stone/40 cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" aria-hidden="true" />
@@ -94,7 +98,9 @@ export function DigestReaderModal({
 
         <div className="p-6 overflow-y-auto flex-1 space-y-5">
           <div className="rounded-xl border border-aged-stone bg-vellum/70 p-4 space-y-2.5">
-            <h3 className="text-sm font-semibold text-iron-ink">Điểm cốt lõi</h3>
+            <h3 className="text-sm font-semibold text-iron-ink">
+              {t("Điểm cốt lõi", "Key Takeaways")}
+            </h3>
             <p className="text-sm text-iron-ink leading-relaxed">{item.summary}</p>
             {item.key_takeaways.length > 0 && (
               <ul className="list-disc pl-5 space-y-1 text-sm text-iron-ink">
@@ -132,7 +138,7 @@ export function DigestReaderModal({
             ) : (
               <Bookmark className="w-4 h-4" aria-hidden="true" />
             )}
-            <span>{item.is_saved ? "Đã lưu" : "Lưu bài viết"}</span>
+            <span>{item.is_saved ? t("Đã lưu", "Saved") : t("Lưu bài viết", "Save article")}</span>
           </button>
 
           <div className="flex items-center gap-2.5">
@@ -143,7 +149,7 @@ export function DigestReaderModal({
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 rounded-xl border border-aged-stone bg-white/85 hover:bg-parchment px-4 py-2 text-sm font-medium text-slate-ink"
               >
-                <span>Đọc bài gốc</span>
+                <span>{t("Đọc bài gốc", "Read original")}</span>
                 <ExternalLink className="w-4 h-4" aria-hidden="true" />
               </a>
             )}
@@ -152,7 +158,7 @@ export function DigestReaderModal({
               onClick={onClose}
               className="rounded-xl bg-forest-moss hover:bg-forest-deep px-4 py-2 text-sm font-medium text-sidebar-ink cursor-pointer"
             >
-              Đóng
+              {t("Đóng", "Close")}
             </button>
           </div>
         </div>

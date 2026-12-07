@@ -7,7 +7,36 @@ import uuid
 from sqlalchemy import case, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.agent_chat.models import AgentChatMessage, AgentChatSummary, UserMemory
+from app.modules.agent_chat.models import (
+    AgentChatMessage,
+    AgentChatSummary,
+    AgentChatThread,
+    UserMemory,
+)
+
+TELEGRAM_THREAD_ID = "telegram"
+DEFAULT_THREAD_TITLE = "Cuộc trò chuyện mới"
+MAIN_DEFAULT_THREAD_TITLE = "Cuộc trò chuyện chính"
+_DEFAULT_THREAD_TITLES = frozenset({"", "Cuộc trò chuyện mới", "New conversation"})
+
+
+def derive_thread_title(raw_text: str | None, max_len: int = 60) -> str:
+    """Build a single-line human title capped at `max_len` characters from user text."""
+    cleaned = " ".join((raw_text or "").strip().split())
+    if not cleaned:
+        return DEFAULT_THREAD_TITLE
+    if len(cleaned) <= max_len:
+        return cleaned
+    return cleaned[: max_len - 1].rstrip() + "…"
+
+
+def _format_preview(raw_text: str | None, max_len: int = 120) -> str:
+    cleaned = " ".join((raw_text or "").strip().split())
+    if not cleaned:
+        return ""
+    if len(cleaned) <= max_len:
+        return cleaned
+    return cleaned[: max_len - 1].rstrip() + "…"
 
 
 async def append_message(
@@ -130,6 +159,249 @@ async def clear_thread(
         )
     )
     return int(res.rowcount or 0)
+
+
+async def get_thread(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    thread_id: str,
+) -> AgentChatThread | None:
+    stmt = select(AgentChatThread).where(
+        AgentChatThread.user_id == user_id,
+        AgentChatThread.thread_id == thread_id,
+    )
+    return (await session.execute(stmt)).scalar_one_or_none()
+
+
+async def create_thread(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    title: str | None = None,
+    thread_id: str | None = None,
+) -> AgentChatThread:
+    tid = (thread_id or f"chat-{uuid.uuid4().hex[:10]}").strip()
+    if tid.lower() == TELEGRAM_THREAD_ID:
+        raise ValueError("Telegram thread cannot be created via Web threads API.")
+    clean_title = (title or "").strip()[:120] or DEFAULT_THREAD_TITLE
+    now = datetime.now(UTC)
+    row = AgentChatThread(
+        user_id=user_id,
+        thread_id=tid,
+        title=clean_title,
+        created_at=now,
+        updated_at=now,
+    )
+    session.add(row)
+    await session.flush()
+    return row
+
+
+async def touch_or_create_thread(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    thread_id: str,
+    first_user_message: str | None = None,
+    now: datetime | None = None,
+) -> AgentChatThread | None:
+    """Create or bump a non-Telegram web thread and auto-title if still default."""
+    tid = (thread_id or "default").strip() or "default"
+    if tid.lower() == TELEGRAM_THREAD_ID:
+        return None
+    ts = now or datetime.now(UTC)
+    existing = await get_thread(session, user_id=user_id, thread_id=tid)
+    has_msg = bool(first_user_message and first_user_message.strip())
+
+    if existing is None:
+        if has_msg:
+            title = derive_thread_title(first_user_message, 60)
+        elif tid == "default":
+            title = MAIN_DEFAULT_THREAD_TITLE
+        else:
+            title = DEFAULT_THREAD_TITLE
+        row = AgentChatThread(
+            user_id=user_id,
+            thread_id=tid,
+            title=title,
+            created_at=ts,
+            updated_at=ts,
+        )
+        session.add(row)
+        await session.flush()
+        return row
+
+    if (existing.title or "").strip() in _DEFAULT_THREAD_TITLES and has_msg:
+        existing.title = derive_thread_title(first_user_message, 60)
+    existing.updated_at = max(existing.updated_at, ts) if existing.updated_at else ts
+    await session.flush()
+    return existing
+
+
+async def backfill_legacy_web_threads(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+) -> bool:
+    """Ensure any pre-migration web thread present in `agent_chat_messages` gets metadata."""
+    existing_ids = set(
+        (
+            await session.execute(
+                select(AgentChatThread.thread_id).where(
+                    AgentChatThread.user_id == user_id,
+                    AgentChatThread.thread_id != TELEGRAM_THREAD_ID,
+                )
+            )
+        ).scalars()
+    )
+    msg_bounds = (
+        await session.execute(
+            select(
+                AgentChatMessage.thread_id,
+                func.min(AgentChatMessage.created_at),
+                func.max(AgentChatMessage.updated_at),
+            )
+            .where(
+                AgentChatMessage.user_id == user_id,
+                AgentChatMessage.thread_id != TELEGRAM_THREAD_ID,
+            )
+            .group_by(AgentChatMessage.thread_id)
+        )
+    ).all()
+    missing = [(tid, min_c, max_u) for tid, min_c, max_u in msg_bounds if tid not in existing_ids]
+    if not missing:
+        return False
+
+    missing_ids = [tid for tid, _min_c, _max_u in missing]
+    first_user_rows = (
+        await session.execute(
+            select(AgentChatMessage.thread_id, AgentChatMessage.content)
+            .where(
+                AgentChatMessage.user_id == user_id,
+                AgentChatMessage.thread_id.in_(missing_ids),
+                AgentChatMessage.role == "user",
+            )
+            .distinct(AgentChatMessage.thread_id)
+            .order_by(
+                AgentChatMessage.thread_id,
+                AgentChatMessage.created_at.asc(),
+                AgentChatMessage.id.asc(),
+            )
+        )
+    ).all()
+    first_user_map = {tid: content for tid, content in first_user_rows}
+    now = datetime.now(UTC)
+
+    for tid, min_c, max_u in missing:
+        first_msg = first_user_map.get(tid)
+        if first_msg and first_msg.strip():
+            title = derive_thread_title(first_msg, 60)
+        elif tid == "default":
+            title = MAIN_DEFAULT_THREAD_TITLE
+        else:
+            title = DEFAULT_THREAD_TITLE
+        session.add(
+            AgentChatThread(
+                user_id=user_id,
+                thread_id=tid,
+                title=title,
+                created_at=min_c or now,
+                updated_at=max_u or min_c or now,
+            )
+        )
+    await session.flush()
+    return True
+
+
+async def list_threads_with_stats(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+) -> tuple[list[dict[str, Any]], bool]:
+    """List non-Telegram web threads ordered by `updated_at DESC` with message stats."""
+    backfilled = await backfill_legacy_web_threads(session, user_id=user_id)
+    threads = list(
+        (
+            await session.execute(
+                select(AgentChatThread)
+                .where(
+                    AgentChatThread.user_id == user_id,
+                    AgentChatThread.thread_id != TELEGRAM_THREAD_ID,
+                )
+                .order_by(
+                    AgentChatThread.updated_at.desc(),
+                    AgentChatThread.created_at.desc(),
+                )
+            )
+        ).scalars()
+    )
+    if not threads:
+        return [], backfilled
+
+    count_rows = (
+        await session.execute(
+            select(AgentChatMessage.thread_id, func.count(AgentChatMessage.id))
+            .where(
+                AgentChatMessage.user_id == user_id,
+                AgentChatMessage.thread_id != TELEGRAM_THREAD_ID,
+            )
+            .group_by(AgentChatMessage.thread_id)
+        )
+    ).all()
+    counts = {tid: int(cnt) for tid, cnt in count_rows}
+
+    role_order_desc = case((AgentChatMessage.role == "assistant", 1), else_=0)
+    latest_rows = (
+        await session.execute(
+            select(AgentChatMessage.thread_id, AgentChatMessage.content)
+            .where(
+                AgentChatMessage.user_id == user_id,
+                AgentChatMessage.thread_id != TELEGRAM_THREAD_ID,
+            )
+            .distinct(AgentChatMessage.thread_id)
+            .order_by(
+                AgentChatMessage.thread_id,
+                AgentChatMessage.created_at.desc(),
+                role_order_desc.desc(),
+                AgentChatMessage.id.desc(),
+            )
+        )
+    ).all()
+    previews = {tid: _format_preview(content, 120) for tid, content in latest_rows}
+
+    items = [
+        {
+            "thread_id": row.thread_id,
+            "title": row.title,
+            "message_count": counts.get(row.thread_id, 0),
+            "last_message_preview": previews.get(row.thread_id, ""),
+            "created_at": row.created_at,
+            "updated_at": row.updated_at,
+        }
+        for row in threads
+    ]
+    return items, backfilled
+
+
+async def delete_thread_cascade(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    thread_id: str,
+) -> tuple[bool, int]:
+    """Delete thread metadata, messages, and rolling summaries while preserving `user_memories`."""
+    deleted_messages = await clear_thread(
+        session, user_id=user_id, thread_id=thread_id
+    )
+    res_thread = await session.execute(
+        delete(AgentChatThread).where(
+            AgentChatThread.user_id == user_id,
+            AgentChatThread.thread_id == thread_id,
+        )
+    )
+    deleted_threads = int(res_thread.rowcount or 0)
+    return (deleted_threads > 0 or deleted_messages > 0), deleted_messages
 
 
 async def get_summary(

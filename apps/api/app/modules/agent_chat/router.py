@@ -2,7 +2,7 @@
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings, get_settings
@@ -12,6 +12,9 @@ from app.modules.agent_chat.schemas import (
     ChatClearResponse,
     ChatHistoryResponse,
     ChatSendRequest,
+    ChatThreadCreateRequest,
+    ChatThreadDeleteResponse,
+    ChatThreadSummarySchema,
     ChatTurnResponse,
     ConsolidationResponse,
     MemoryCategoryLiteral,
@@ -63,6 +66,45 @@ async def clear_agent_chat_history(
     return await AgentChatService(
         session, settings=settings, user_id=settings.corbenix_default_user_id
     ).clear_history(thread_id=thread_id.strip() or "default")
+
+
+@router.get("/threads", response_model=list[ChatThreadSummarySchema])
+async def list_agent_chat_threads(
+    session: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> list[ChatThreadSummarySchema]:
+    """List multi-thread Web Liod conversations ordered by latest activity (`updated_at DESC`)."""
+    return await AgentChatService(
+        session, settings=settings, user_id=settings.corbenix_default_user_id
+    ).list_threads()
+
+
+@router.post(
+    "/threads",
+    response_model=ChatThreadSummarySchema,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_agent_chat_thread(
+    payload: ChatThreadCreateRequest | None = Body(default=None),
+    session: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> ChatThreadSummarySchema:
+    """Create a fresh Web Liod conversation thread sharing global `user_memories`."""
+    return await AgentChatService(
+        session, settings=settings, user_id=settings.corbenix_default_user_id
+    ).create_thread(payload)
+
+
+@router.delete("/threads/{thread_id}", response_model=ChatThreadDeleteResponse)
+async def delete_agent_chat_thread(
+    thread_id: str,
+    session: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> ChatThreadDeleteResponse:
+    """Delete a Web chat thread and its turns while preserving shared long-term memories."""
+    return await AgentChatService(
+        session, settings=settings, user_id=settings.corbenix_default_user_id
+    ).delete_thread(thread_id)
 
 
 @router.get("/memories", response_model=list[UserMemorySchema])

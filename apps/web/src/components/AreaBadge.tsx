@@ -1,4 +1,5 @@
-import { LIFE_AREA_LABELS, type LifeArea } from "../types/corbenix";
+import { useLocale } from "../i18n/LocaleContext";
+import { LIFE_AREA_LABELS, LIFE_AREA_LABELS_EN, type LifeArea } from "../types/corbenix";
 
 const AREA_STYLES: Record<LifeArea, string> = {
   work: "border-olive/55 bg-olive-tint text-olive-ink",
@@ -12,11 +13,13 @@ interface AreaBadgeProps {
 }
 
 export function AreaBadge({ area }: AreaBadgeProps) {
+  const { locale } = useLocale();
+  const labels = locale === "en" ? LIFE_AREA_LABELS_EN : LIFE_AREA_LABELS;
   return (
     <span
       className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[13px] font-medium leading-tight ${AREA_STYLES[area]}`}
     >
-      {LIFE_AREA_LABELS[area]}
+      {labels[area]}
     </span>
   );
 }

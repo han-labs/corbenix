@@ -13,6 +13,7 @@ from app.core.db import Base
 
 # Import all domain models so Base.metadata registers every business table.
 import app.modules.agent_chat.models  # noqa: F401
+from app.modules.agent_chat.models import AgentChatThread  # noqa: F401
 import app.modules.agent_config.models  # noqa: F401
 import app.modules.approvals.models  # noqa: F401
 import app.modules.digest.models  # noqa: F401

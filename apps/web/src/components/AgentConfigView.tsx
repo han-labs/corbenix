@@ -40,6 +40,7 @@ import {
   useTestTelegramMutation,
   useUpdateAgentConfigMutation,
 } from "../api/hooks";
+import { useLocale } from "../i18n/LocaleContext";
 import type {
   AgentConfigResponse,
   AgentLanguage,
@@ -76,19 +77,23 @@ interface BackupDraft {
   enabled: boolean;
 }
 
-const SUB_TABS: readonly { id: ConfigSubTab; label: string }[] = [
-  { id: "models", label: "Mô hình & API" },
-  { id: "behavior", label: "Hành vi & Lịch" },
-  { id: "integrations", label: "Kết nối & Công cụ" },
-  { id: "quick_test", label: "Kiểm tra nhanh" },
+const SUB_TABS: readonly { id: ConfigSubTab; label: string; labelEn: string }[] = [
+  { id: "models", label: "Mô hình & API", labelEn: "Models & API" },
+  { id: "behavior", label: "Hành vi & Lịch", labelEn: "Behavior & Schedule" },
+  { id: "integrations", label: "Kết nối & Công cụ", labelEn: "Connections & Tools" },
+  { id: "quick_test", label: "Kiểm tra nhanh", labelEn: "Quick Test" },
 ] as const;
 
-const PRIMARY_PROVIDER_OPTIONS: { value: PrimaryProviderType; label: string }[] = [
+const PRIMARY_PROVIDER_OPTIONS: {
+  value: PrimaryProviderType;
+  label: string;
+  labelEn?: string;
+}[] = [
   { value: "gemini", label: "Google Gemini" },
   { value: "groq", label: "Groq Cloud" },
   { value: "openrouter", label: "OpenRouter" },
   { value: "openai_compatible", label: "OpenAI-Compatible API" },
-  { value: "stub", label: "Local Stub (Ngoại tuyến, $0)" },
+  { value: "stub", label: "Local Stub (Ngoại tuyến, $0)", labelEn: "Local Stub (Offline, $0)" },
 ];
 
 const MODEL_PRESETS: Record<PrimaryProviderType, readonly string[]> = {
@@ -159,23 +164,52 @@ const DEFAULT_TOOL_INTEGRATIONS: readonly ToolIntegrationItem[] = [
   },
 ];
 
-const TOOL_CATEGORY_LABELS: Record<ToolIntegrationCategory, string> = {
-  core: "Cốt lõi",
-  channel: "Kênh",
-  tool: "Công cụ",
+const CORE_TOOL_LABELS_EN: Record<string, { name: string; description: string }> = {
+  inbox_capture: {
+    name: "Task & Context Extraction",
+    description: "Split quick capture messages into structured task cards and reference notes.",
+  },
+  voice_stt: {
+    name: "Voice Quick Capture",
+    description: "Transcribe speech to text with Whisper API readiness.",
+  },
+  digest_curator: {
+    name: "Digest Filtering & Summary",
+    description: "Filter out clickbait and summarize key daily engineering news.",
+  },
+  daily_rhythm: {
+    name: "Morning & Evening Briefings",
+    description: "Compile daily schedules and warn on overload at start/end of day.",
+  },
+  mcp_tools: {
+    name: "External Tools (MCP / Watcher)",
+    description: "Connect local coding tools and background agents via MCP.",
+  },
 };
 
-const TOOL_PHASE_BADGES: Record<ToolIntegrationPhaseStatus, { label: string; cls: string }> = {
+const TOOL_CATEGORY_LABELS: Record<ToolIntegrationCategory, { vi: string; en: string }> = {
+  core: { vi: "Cốt lõi", en: "Core" },
+  channel: { vi: "Kênh", en: "Channel" },
+  tool: { vi: "Công cụ", en: "Tool" },
+};
+
+const TOOL_PHASE_BADGES: Record<
+  ToolIntegrationPhaseStatus,
+  { label: string; labelEn: string; cls: string }
+> = {
   active: {
     label: "Đang dùng",
+    labelEn: "Active",
     cls: "border-olive/45 bg-olive-tint text-olive-ink",
   },
   beta: {
     label: "Thử nghiệm",
+    labelEn: "Beta",
     cls: "border-ochre/45 bg-ochre-tint text-ochre-ink",
   },
   phase2_ready: {
     label: "Sẵn sàng Phase 2",
+    labelEn: "Phase 2 Ready",
     cls: "border-slate-ink/35 bg-slate-tint text-slate-ink",
   },
 };
@@ -237,46 +271,53 @@ function makeDraftFromConfig(cfg: AgentConfigResponse) {
 
 const MEMORY_CATEGORY_META: Record<
   UserMemoryCategory,
-  { label: string; badgeClass: string }
+  { label: string; labelEn: string; badgeClass: string }
 > = {
   project: {
     label: "Dự án",
+    labelEn: "Project",
     badgeClass: "border-slate-blue/45 bg-slate-tint text-slate-ink",
   },
   preference: {
     label: "Sở thích",
+    labelEn: "Preference",
     badgeClass: "border-plum/45 bg-plum-tint text-plum-ink",
   },
   habit: {
     label: "Thói quen",
+    labelEn: "Habit",
     badgeClass: "border-olive/45 bg-olive-tint text-olive-ink",
   },
   fact: {
     label: "Thông tin",
+    labelEn: "Fact",
     badgeClass: "border-aged-stone bg-vellum text-iron-ink",
   },
   priority_rule: {
     label: "Quy tắc ưu tiên",
+    labelEn: "Priority Rule",
     badgeClass: "border-ochre/55 bg-ochre-tint text-ochre-ink",
   },
 };
 
-const MEMORY_SOURCE_LABELS: Record<UserMemoryItem["source"], string> = {
-  web_chat: "Chat Web",
-  telegram: "Telegram",
-  manual: "Thủ công",
+const MEMORY_SOURCE_LABELS: Record<UserMemoryItem["source"], { vi: string; en: string }> = {
+  web_chat: { vi: "Chat Web", en: "Web Chat" },
+  telegram: { vi: "Telegram", en: "Telegram" },
+  manual: { vi: "Thủ công", en: "Manual" },
 };
 
 const MCP_PERMISSION_META: Record<
   McpPermission,
-  { label: string; pillClass: string }
+  { label: string; labelEn: string; pillClass: string }
 > = {
   auto: {
     label: "Tự động",
+    labelEn: "Auto",
     pillClass: "border-olive/45 bg-olive-tint text-olive-ink",
   },
   ask: {
     label: "Cần duyệt HITL",
+    labelEn: "Approval required",
     pillClass: "border-ochre/65 bg-ochre-tint text-ochre-ink",
   },
 };
@@ -292,6 +333,7 @@ function buildFullMcpUrl(endpointPath: string): string {
 }
 
 export function AgentConfigView() {
+  const { locale, t } = useLocale();
   const configQuery = useAgentConfigQuery(true);
   const updateMutation = useUpdateAgentConfigMutation();
   const testMutation = useTestAgentConnectionMutation();
@@ -378,8 +420,11 @@ export function AgentConfigView() {
   const [testResults, setTestResults] = useState<Record<string, AgentTestConnectionResponse>>({});
   const [testingSlotKey, setTestingSlotKey] = useState<string | null>(null);
 
-  const [sandboxPrompt, setSandboxPrompt] = useState(
-    "Tóm tắt ngắn 3 việc ưu tiên nếu hôm nay tôi vừa có deadline báo cáo vừa phải học bài."
+  const [sandboxPrompt, setSandboxPrompt] = useState(() =>
+    t(
+      "Tóm tắt ngắn 3 việc ưu tiên nếu hôm nay tôi vừa có deadline báo cáo vừa phải học bài.",
+      "Briefly summarize 3 top priorities if I have both a report deadline and study session today."
+    )
   );
   const [sandboxResult, setSandboxResult] = useState<AgentSandboxTestResponse | null>(null);
   const [sandboxError, setSandboxError] = useState<string | null>(null);
@@ -488,9 +533,11 @@ export function AgentConfigView() {
         telegram_chat_id: telegramChatId.trim() || null,
         tool_integrations: toolIntegrations,
       });
-      setSaveNotice("Đã lưu cấu hình AI Agent.");
+      setSaveNotice(t("Đã lưu cấu hình AI Agent.", "Saved AI Agent configuration."));
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : "Không lưu được cấu hình.");
+      setSaveError(
+        err instanceof Error ? err.message : t("Không lưu được cấu hình.", "Could not save settings.")
+      );
     }
   };
 
@@ -510,7 +557,10 @@ export function AgentConfigView() {
           provider: payload.provider,
           model: payload.model,
           latency_ms: 0,
-          message: err instanceof Error ? err.message : "Kiểm tra kết nối thất bại.",
+          message:
+            err instanceof Error
+              ? err.message
+              : t("Kiểm tra kết nối thất bại.", "Connection test failed."),
         },
       }));
     } finally {
@@ -532,19 +582,28 @@ export function AgentConfigView() {
       });
       setTelegramTestResult(res);
     } catch (err) {
-      setTelegramTestError(err instanceof Error ? err.message : "Không thể kiểm tra kết nối Telegram.");
+      setTelegramTestError(
+        err instanceof Error
+          ? err.message
+          : t("Không thể kiểm tra kết nối Telegram.", "Could not verify Telegram connection.")
+      );
     }
   };
 
   const handleAddToolIntegration = () => {
     const trimmedName = newToolName.trim();
     if (!trimmedName) {
-      setNewToolError("Vui lòng nhập tên công cụ.");
+      setNewToolError(t("Vui lòng nhập tên công cụ.", "Please enter a tool name."));
       return;
     }
     const trimmedUrl = newToolUrl.trim();
     if (trimmedUrl && !isSafeHttpUrl(trimmedUrl)) {
-      setNewToolError("Đường dẫn công cụ chỉ hỗ trợ định dạng http:// hoặc https://.");
+      setNewToolError(
+        t(
+          "Đường dẫn công cụ chỉ hỗ trợ định dạng http:// hoặc https://.",
+          "Endpoint URL must use http:// or https://."
+        )
+      );
       return;
     }
     setNewToolError(null);
@@ -560,7 +619,7 @@ export function AgentConfigView() {
       id: `${slugBase}_${Date.now().toString(36)}`,
       name: trimmedName,
       category: newToolCategory,
-      description: newToolDesc.trim() || "Công cụ tích hợp tùy chỉnh.",
+      description: newToolDesc.trim() || t("Công cụ tích hợp tùy chỉnh.", "Custom integration tool."),
       enabled: true,
       phase_status: "beta",
       endpoint_url: trimmedUrl || null,
@@ -576,7 +635,7 @@ export function AgentConfigView() {
   const handleRunSandbox = async () => {
     const trimmed = sandboxPrompt.trim();
     if (!trimmed) {
-      setSandboxError("Vui lòng nhập câu thử nghiệm.");
+      setSandboxError(t("Vui lòng nhập câu thử nghiệm.", "Please enter a test prompt."));
       return;
     }
     setSandboxError(null);
@@ -585,14 +644,16 @@ export function AgentConfigView() {
       const res = await sandboxMutation.mutateAsync({ prompt: trimmed });
       setSandboxResult(res);
     } catch (err) {
-      setSandboxError(err instanceof Error ? err.message : "Không chạy được kiểm tra nhanh.");
+      setSandboxError(
+        err instanceof Error ? err.message : t("Không chạy được kiểm tra nhanh.", "Sandbox test failed.")
+      );
     }
   };
 
   const handleAddMemory = async () => {
     const trimmed = newMemoryContent.trim();
     if (!trimmed) {
-      setMemoryActionError("Vui lòng nhập nội dung ghi nhớ.");
+      setMemoryActionError(t("Vui lòng nhập nội dung ghi nhớ.", "Please enter memory content."));
       return;
     }
     setMemoryActionError(null);
@@ -604,7 +665,7 @@ export function AgentConfigView() {
       setNewMemoryContent("");
     } catch (err) {
       setMemoryActionError(
-        err instanceof Error ? err.message : "Không lưu được ghi nhớ."
+        err instanceof Error ? err.message : t("Không lưu được ghi nhớ.", "Could not save memory.")
       );
     }
   };
@@ -616,7 +677,7 @@ export function AgentConfigView() {
       await deleteMemoryMutation.mutateAsync(memoryId);
     } catch (err) {
       setMemoryActionError(
-        err instanceof Error ? err.message : "Không xóa được ghi nhớ."
+        err instanceof Error ? err.message : t("Không xóa được ghi nhớ.", "Could not delete memory.")
       );
     } finally {
       setDeletingMemoryId(null);
@@ -631,7 +692,9 @@ export function AgentConfigView() {
       setConsolidateMessage(res.summary_message);
     } catch (err) {
       setMemoryActionError(
-        err instanceof Error ? err.message : "Không thể củng cố trí nhớ lúc này."
+        err instanceof Error
+          ? err.message
+          : t("Không thể củng cố trí nhớ lúc này.", "Could not consolidate memories right now.")
       );
     }
   };
@@ -705,7 +768,7 @@ export function AgentConfigView() {
           <span>
             {configQuery.error instanceof Error
               ? configQuery.error.message
-              : "Không tải được cấu hình AI Agent."}
+              : t("Không tải được cấu hình AI Agent.", "Could not load AI Agent settings.")}
           </span>
         </div>
       )}
@@ -722,12 +785,15 @@ export function AgentConfigView() {
               AI Agent
             </h1>
             <p className="mt-1 text-sm text-muted-stone">
-              Thiết lập mô hình, hành vi, kết nối Telegram &amp; công cụ, và chạy thử agent
+              {t(
+                "Thiết lập mô hình, hành vi, kết nối Telegram & công cụ, và chạy thử agent",
+                "Configure models, agent behavior, Telegram & tool integrations, and quick tests"
+              )}
             </p>
           </div>
           {savedConfig?.has_primary_api_key && !clearPrimaryKey && (
             <span className="rounded-full border border-olive/50 bg-olive-tint px-3 py-1 text-[13px] font-medium text-olive-ink">
-              Đã lưu khóa API chính
+              {t("Đã lưu khóa API chính", "Primary API key saved")}
             </span>
           )}
         </div>
@@ -735,7 +801,7 @@ export function AgentConfigView() {
         {/* Clean Horizontal Sub-Tabs inside the single card */}
         <div
           role="tablist"
-          aria-label="Mục cấu hình AI Agent"
+          aria-label={t("Mục cấu hình AI Agent", "AI Agent settings sections")}
           className="px-6 py-3 border-b border-aged-stone bg-vellum/60 flex flex-wrap gap-2"
         >
           {SUB_TABS.map((tab) => {
@@ -753,7 +819,7 @@ export function AgentConfigView() {
                     : "bg-ivory/80 border border-aged-stone text-iron-ink hover:bg-parchment"
                 }`}
               >
-                {tab.label}
+                {locale === "en" ? tab.labelEn : tab.label}
               </button>
             );
           })}
@@ -775,7 +841,7 @@ export function AgentConfigView() {
                     <div className="flex items-center gap-2">
                       <Sparkles className="w-5 h-5 text-plum-ink" aria-hidden="true" />
                       <h2 className="font-serif text-[18px] font-semibold text-iron-ink">
-                        Mô hình ngôn ngữ chính
+                        {t("Mô hình ngôn ngữ chính", "Primary Language Model")}
                       </h2>
                     </div>
 
@@ -794,14 +860,16 @@ export function AgentConfigView() {
                       className="inline-flex items-center gap-1.5 rounded-xl border border-aged-stone bg-vellum hover:bg-parchment disabled:opacity-60 px-3 py-1.5 text-sm font-medium text-iron-ink cursor-pointer"
                     >
                       <Zap className="w-3.5 h-3.5 text-ochre-ink" aria-hidden="true" />
-                      <span>{testingSlotKey === "primary" ? "Đang thử..." : "Kiểm tra"}</span>
+                      <span>
+                        {testingSlotKey === "primary" ? t("Đang thử...", "Testing...") : t("Kiểm tra", "Test")}
+                      </span>
                     </button>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
                       <label htmlFor="primary-provider-select" className="block text-sm font-medium text-iron-ink mb-1.5">
-                        Nhà cung cấp
+                        {t("Nhà cung cấp", "Provider")}
                       </label>
                       <select
                         id="primary-provider-select"
@@ -815,7 +883,7 @@ export function AgentConfigView() {
                       >
                         {PRIMARY_PROVIDER_OPTIONS.map((opt) => (
                           <option key={opt.value} value={opt.value}>
-                            {opt.label}
+                            {locale === "en" && opt.labelEn ? opt.labelEn : opt.label}
                           </option>
                         ))}
                       </select>
@@ -823,7 +891,7 @@ export function AgentConfigView() {
 
                     <div>
                       <label htmlFor="primary-model-input" className="block text-sm font-medium text-iron-ink mb-1.5">
-                        Tên mô hình
+                        {t("Tên mô hình", "Model Name")}
                       </label>
                       <input
                         id="primary-model-input"
@@ -867,7 +935,9 @@ export function AgentConfigView() {
                             }}
                             className="text-[13px] font-medium text-crimson-ink underline cursor-pointer"
                           >
-                            {clearPrimaryKey ? "Giữ lại khóa cũ" : "Xóa khóa đã lưu"}
+                            {clearPrimaryKey
+                              ? t("Giữ lại khóa cũ", "Keep saved key")
+                              : t("Xóa khóa đã lưu", "Clear saved key")}
                           </button>
                         )}
                       </div>
@@ -880,15 +950,20 @@ export function AgentConfigView() {
                           onChange={(e) => setPrimaryKeyInput(e.target.value)}
                           placeholder={
                             clearPrimaryKey
-                              ? "Sẽ xóa khóa khi bấm Lưu cấu hình"
-                              : savedConfig?.primary_api_key_masked ?? "Nhập API key mới..."
+                              ? t("Sẽ xóa khóa khi bấm Lưu cấu hình", "Will clear key upon saving")
+                              : savedConfig?.primary_api_key_masked ??
+                                t("Nhập API key mới...", "Enter new API key...")
                           }
                           className="w-full rounded-xl border border-aged-stone bg-white/85 pl-3.5 pr-10 py-2 text-sm text-iron-ink placeholder:text-muted-stone/80 disabled:bg-parchment/60"
                         />
                         <button
                           type="button"
                           onClick={() => setShowPrimaryKey((prev) => !prev)}
-                          aria-label={showPrimaryKey ? "Ẩn API key chính" : "Hiện API key chính"}
+                          aria-label={
+                            showPrimaryKey
+                              ? t("Ẩn API key chính", "Hide primary API key")
+                              : t("Hiện API key chính", "Show primary API key")
+                          }
                           className="absolute right-2.5 p-1 text-muted-stone hover:text-iron-ink cursor-pointer"
                         >
                           {showPrimaryKey ? (
@@ -903,7 +978,7 @@ export function AgentConfigView() {
                     {(primaryProvider === "openai_compatible" || primaryBaseUrl.trim() !== "") && (
                       <div>
                         <label htmlFor="primary-base-url" className="block text-sm font-medium text-iron-ink mb-1.5">
-                          Base URL (tùy chọn)
+                          {t("Base URL (tùy chọn)", "Base URL (optional)")}
                         </label>
                         <input
                           id="primary-base-url"
@@ -925,10 +1000,13 @@ export function AgentConfigView() {
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <h2 className="font-serif text-[18px] font-semibold text-iron-ink">
-                        Nguồn dự phòng
+                        {t("Nguồn dự phòng", "Backup Providers")}
                       </h2>
                       <p className="text-[13px] text-muted-stone mt-0.5">
-                        Tự động chuyển sang nguồn kế tiếp theo thứ tự khi mô hình chính lỗi hoặc hết hạn mức.
+                        {t(
+                          "Tự động chuyển sang nguồn kế tiếp theo thứ tự khi mô hình chính lỗi hoặc hết hạn mức.",
+                          "Automatically fails over in order when the primary model errors or hits rate limits."
+                        )}
                       </p>
                     </div>
                     <button
@@ -937,13 +1015,16 @@ export function AgentConfigView() {
                       className="inline-flex items-center gap-1.5 rounded-xl border border-aged-stone bg-vellum hover:bg-parchment px-3.5 py-2 text-sm font-medium text-iron-ink cursor-pointer"
                     >
                       <Plus className="w-4 h-4" aria-hidden="true" />
-                      <span>Thêm nguồn dự phòng</span>
+                      <span>{t("Thêm nguồn dự phòng", "Add Backup")}</span>
                     </button>
                   </div>
 
                   {backups.length === 0 ? (
                     <p className="rounded-xl border border-dashed border-aged-stone bg-vellum/50 p-4 text-sm text-muted-stone text-center">
-                      Chưa có nguồn dự phòng. Bấm &ldquo;Thêm nguồn dự phòng&rdquo; để thiết lập dự phòng tự động.
+                      {t(
+                        'Chưa có nguồn dự phòng. Bấm "Thêm nguồn dự phòng" để thiết lập dự phòng tự động.',
+                        'No backup providers configured. Click "Add Backup" to configure failover.'
+                      )}
                     </p>
                   ) : (
                     <ul className="space-y-2.5">
@@ -972,7 +1053,7 @@ export function AgentConfigView() {
                                     }
                                     className="rounded border-aged-stone text-forest-moss cursor-pointer"
                                   />
-                                  <span>Bật dự phòng</span>
+                                  <span>{t("Bật dự phòng", "Enabled")}</span>
                                 </label>
                               </div>
 
@@ -981,7 +1062,10 @@ export function AgentConfigView() {
                                   type="button"
                                   disabled={idx === 0}
                                   onClick={() => moveBackup(idx, -1)}
-                                  aria-label={`Đưa nguồn dự phòng #${idx + 1} lên trên`}
+                                  aria-label={t(
+                                    `Đưa nguồn dự phòng #${idx + 1} lên trên`,
+                                    `Move backup #${idx + 1} up`
+                                  )}
                                   className="p-1.5 rounded-lg border border-aged-stone/70 text-muted-stone hover:text-iron-ink disabled:opacity-40 cursor-pointer"
                                 >
                                   <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
@@ -990,7 +1074,10 @@ export function AgentConfigView() {
                                   type="button"
                                   disabled={idx === backups.length - 1}
                                   onClick={() => moveBackup(idx, 1)}
-                                  aria-label={`Đưa nguồn dự phòng #${idx + 1} xuống dưới`}
+                                  aria-label={t(
+                                    `Đưa nguồn dự phòng #${idx + 1} xuống dưới`,
+                                    `Move backup #${idx + 1} down`
+                                  )}
                                   className="p-1.5 rounded-lg border border-aged-stone/70 text-muted-stone hover:text-iron-ink disabled:opacity-40 cursor-pointer"
                                 >
                                   <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
@@ -998,7 +1085,10 @@ export function AgentConfigView() {
                                 <button
                                   type="button"
                                   onClick={() => removeBackup(idx)}
-                                  aria-label={`Xóa nguồn dự phòng #${idx + 1}`}
+                                  aria-label={t(
+                                    `Xóa nguồn dự phòng #${idx + 1}`,
+                                    `Remove backup #${idx + 1}`
+                                  )}
                                   className="p-1.5 rounded-lg border border-wax-crimson/40 text-crimson-ink hover:bg-crimson-tint cursor-pointer"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1008,7 +1098,10 @@ export function AgentConfigView() {
 
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                               <select
-                                aria-label={`Nhà cung cấp dự phòng #${idx + 1}`}
+                                aria-label={t(
+                                  `Nhà cung cấp dự phòng #${idx + 1}`,
+                                  `Backup provider #${idx + 1}`
+                                )}
                                 value={b.provider}
                                 onChange={(e) => {
                                   const nextProv = e.target.value as PrimaryProviderType;
@@ -1028,14 +1121,17 @@ export function AgentConfigView() {
                               >
                                 {PRIMARY_PROVIDER_OPTIONS.map((opt) => (
                                   <option key={opt.value} value={opt.value}>
-                                    {opt.label}
+                                    {locale === "en" && opt.labelEn ? opt.labelEn : opt.label}
                                   </option>
                                 ))}
                               </select>
 
                               <input
                                 type="text"
-                                aria-label={`Mô hình dự phòng #${idx + 1}`}
+                                aria-label={t(
+                                  `Mô hình dự phòng #${idx + 1}`,
+                                  `Backup model #${idx + 1}`
+                                )}
                                 value={b.model}
                                 onChange={(e) =>
                                   setBackups((prev) =>
@@ -1044,14 +1140,17 @@ export function AgentConfigView() {
                                     )
                                   )
                                 }
-                                placeholder="Tên mô hình..."
+                                placeholder={t("Tên mô hình...", "Model name...")}
                                 className="rounded-xl border border-aged-stone bg-ivory px-3 py-2 text-sm text-iron-ink"
                               />
 
                               <div className="flex gap-2">
                                 <input
                                   type={b.showKey ? "text" : "password"}
-                                  aria-label={`API key dự phòng #${idx + 1}`}
+                                  aria-label={t(
+                                    `API key dự phòng #${idx + 1}`,
+                                    `Backup API key #${idx + 1}`
+                                  )}
                                   value={b.apiKeyInput}
                                   onChange={(e) =>
                                     setBackups((prev) =>
@@ -1060,7 +1159,10 @@ export function AgentConfigView() {
                                       )
                                     )
                                   }
-                                  placeholder={b.apiKeyMasked ?? "Nhập API key dự phòng..."}
+                                  placeholder={
+                                    b.apiKeyMasked ??
+                                    t("Nhập API key dự phòng...", "Enter backup API key...")
+                                  }
                                   className="flex-1 rounded-xl border border-aged-stone bg-ivory px-3 py-2 text-sm text-iron-ink"
                                 />
                                 <button
@@ -1079,7 +1181,11 @@ export function AgentConfigView() {
                                   className="inline-flex items-center gap-1 rounded-xl border border-aged-stone bg-vellum hover:bg-parchment px-3 py-2 text-sm font-medium text-iron-ink cursor-pointer shrink-0"
                                 >
                                   <Zap className="w-3.5 h-3.5 text-ochre-ink" aria-hidden="true" />
-                                  <span>{testingSlotKey === slotKey ? "Đang thử..." : "Kiểm tra"}</span>
+                                  <span>
+                                    {testingSlotKey === slotKey
+                                      ? t("Đang thử...", "Testing...")
+                                      : t("Kiểm tra", "Test")}
+                                  </span>
                                 </button>
                               </div>
                             </div>
@@ -1087,7 +1193,10 @@ export function AgentConfigView() {
                             {b.provider === "openai_compatible" && (
                               <input
                                 type="url"
-                                aria-label={`Base URL dự phòng #${idx + 1}`}
+                                aria-label={t(
+                                  `Base URL dự phòng #${idx + 1}`,
+                                  `Backup Base URL #${idx + 1}`
+                                )}
                                 value={b.baseUrl}
                                 onChange={(e) =>
                                   setBackups((prev) =>
@@ -1119,7 +1228,12 @@ export function AgentConfigView() {
                   >
                     <span className="inline-flex items-center gap-2 text-sm font-medium text-iron-ink">
                       <Volume2 className="w-4 h-4 text-slate-ink" aria-hidden="true" />
-                      <span>Giọng nói (STT) &amp; Tìm kiếm ngữ nghĩa (Embedding)</span>
+                      <span>
+                        {t(
+                          "Giọng nói (STT) & Tìm kiếm ngữ nghĩa (Embedding)",
+                          "Voice (STT) & Semantic Search (Embedding)"
+                        )}
+                      </span>
                       <span className="text-[12px] text-muted-stone font-normal">
                         ({sttProvider} · {embeddingProvider})
                       </span>
@@ -1136,7 +1250,7 @@ export function AgentConfigView() {
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                         <div>
                           <label htmlFor="stt-provider" className="block text-sm font-medium text-iron-ink mb-1.5">
-                            Chuyển giọng nói (STT)
+                            {t("Chuyển giọng nói (STT)", "Speech-to-Text (STT)")}
                           </label>
                           <select
                             id="stt-provider"
@@ -1149,13 +1263,15 @@ export function AgentConfigView() {
                             className="w-full rounded-xl border border-aged-stone bg-white/85 px-3 py-2 text-sm text-iron-ink cursor-pointer"
                           >
                             <option value="groq">Groq Whisper large-v3</option>
-                            <option value="stub">Local Stub (Ngoại tuyến)</option>
+                            <option value="stub">
+                              {t("Local Stub (Ngoại tuyến)", "Local Stub (Offline)")}
+                            </option>
                           </select>
                         </div>
 
                         <div>
                           <label htmlFor="stt-model" className="block text-sm font-medium text-iron-ink mb-1.5">
-                            Mô hình giọng nói
+                            {t("Mô hình giọng nói", "STT Model")}
                           </label>
                           <input
                             id="stt-model"
@@ -1169,7 +1285,7 @@ export function AgentConfigView() {
                         <div>
                           <div className="flex items-center justify-between gap-2 mb-1.5">
                             <label htmlFor="stt-api-key" className="text-sm font-medium text-iron-ink">
-                              API Key STT
+                              STT API Key
                             </label>
                             {savedConfig?.has_stt_api_key && (
                               <button
@@ -1180,7 +1296,9 @@ export function AgentConfigView() {
                                 }}
                                 className="text-[13px] font-medium text-crimson-ink underline cursor-pointer"
                               >
-                                {clearSttKey ? "Giữ khóa cũ" : "Xóa khóa"}
+                                {clearSttKey
+                                  ? t("Giữ khóa cũ", "Keep key")
+                                  : t("Xóa khóa", "Clear key")}
                               </button>
                             )}
                           </div>
@@ -1191,13 +1309,20 @@ export function AgentConfigView() {
                               disabled={clearSttKey}
                               value={sttKeyInput}
                               onChange={(e) => setSttKeyInput(e.target.value)}
-                              placeholder={savedConfig?.stt_api_key_masked ?? "Nhập Groq API key..."}
+                              placeholder={
+                                savedConfig?.stt_api_key_masked ??
+                                t("Nhập Groq API key...", "Enter Groq API key...")
+                              }
                               className="w-full rounded-xl border border-aged-stone bg-white/85 pl-3.5 pr-10 py-2 text-sm text-iron-ink"
                             />
                             <button
                               type="button"
                               onClick={() => setShowSttKey((prev) => !prev)}
-                              aria-label={showSttKey ? "Ẩn STT API key" : "Hiện STT API key"}
+                              aria-label={
+                                showSttKey
+                                  ? t("Ẩn STT API key", "Hide STT API key")
+                                  : t("Hiện STT API key", "Show STT API key")
+                              }
                               className="absolute right-2.5 p-1 text-muted-stone hover:text-iron-ink cursor-pointer"
                             >
                               {showSttKey ? (
@@ -1229,7 +1354,7 @@ export function AgentConfigView() {
                           ) : (
                             <Zap className="w-4 h-4 text-slate-ink" aria-hidden="true" />
                           )}
-                          <span>Kiểm tra STT</span>
+                          <span>{t("Kiểm tra STT", "Test STT")}</span>
                         </button>
                       </div>
 
@@ -1239,7 +1364,7 @@ export function AgentConfigView() {
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                           <div>
                             <label htmlFor="embedding-provider" className="block text-sm font-medium text-iron-ink mb-1.5">
-                              Tìm kiếm ngữ nghĩa (Embedding)
+                              {t("Tìm kiếm ngữ nghĩa (Embedding)", "Semantic Search (Embedding)")}
                             </label>
                             <select
                               id="embedding-provider"
@@ -1258,7 +1383,7 @@ export function AgentConfigView() {
 
                           <div>
                             <label htmlFor="embedding-model" className="block text-sm font-medium text-iron-ink mb-1.5">
-                              Mô hình Embedding
+                              {t("Mô hình Embedding", "Embedding Model")}
                             </label>
                             <input
                               id="embedding-model"
@@ -1326,7 +1451,7 @@ export function AgentConfigView() {
                             ) : (
                               <Zap className="w-4 h-4 text-forest-ink" aria-hidden="true" />
                             )}
-                            <span>Kiểm tra Embedding</span>
+                            <span>{t("Kiểm tra Embedding", "Test Embedding")}</span>
                           </button>
                         </div>
 
@@ -1344,14 +1469,14 @@ export function AgentConfigView() {
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="w-5 h-5 text-olive-ink" aria-hidden="true" />
                   <h2 className="font-serif text-[18px] font-semibold text-iron-ink">
-                    Hành vi, An toàn &amp; Lịch điểm tin
+                    {t("Hành vi, An toàn & Lịch điểm tin", "Behavior, Safety & Daily Schedule")}
                   </h2>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div>
                     <label htmlFor="temperature-range" className="block text-sm font-medium text-iron-ink mb-1 tabular-nums">
-                      Độ sáng tạo: {temperature.toFixed(2)}
+                      {t("Độ sáng tạo", "Creativity")}: {temperature.toFixed(2)}
                     </label>
                     <input
                       id="temperature-range"
@@ -1367,7 +1492,7 @@ export function AgentConfigView() {
 
                   <div>
                     <label htmlFor="timeout-input" className="block text-sm font-medium text-iron-ink mb-1">
-                      Timeout (giây)
+                      {t("Timeout (giây)", "Timeout (sec)")}
                     </label>
                     <input
                       id="timeout-input"
@@ -1382,7 +1507,7 @@ export function AgentConfigView() {
 
                   <div>
                     <label htmlFor="retries-input" className="block text-sm font-medium text-iron-ink mb-1">
-                      Số lần thử lại (0–3)
+                      {t("Số lần thử lại (0–3)", "Max retries (0–3)")}
                     </label>
                     <input
                       id="retries-input"
@@ -1399,7 +1524,7 @@ export function AgentConfigView() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label htmlFor="style-select" className="block text-sm font-medium text-iron-ink mb-1.5">
-                      Phong cách trả lời
+                      {t("Phong cách trả lời", "Response Style")}
                     </label>
                     <select
                       id="style-select"
@@ -1407,15 +1532,15 @@ export function AgentConfigView() {
                       onChange={(e) => setResponseStyle(e.target.value as ResponseStyle)}
                       className="w-full rounded-xl border border-aged-stone bg-white/85 px-3 py-2 text-sm text-iron-ink cursor-pointer"
                     >
-                      <option value="concise">Siêu gọn (3–5 giây)</option>
-                      <option value="balanced">Cân bằng</option>
-                      <option value="detailed">Chi tiết đầy đủ</option>
+                      <option value="concise">{t("Siêu gọn (3–5 giây)", "Concise (3–5s read)")}</option>
+                      <option value="balanced">{t("Cân bằng", "Balanced")}</option>
+                      <option value="detailed">{t("Chi tiết đầy đủ", "Detailed")}</option>
                     </select>
                   </div>
 
                   <div>
                     <label htmlFor="language-select" className="block text-sm font-medium text-iron-ink mb-1.5">
-                      Ngôn ngữ ưu tiên
+                      {t("Ngôn ngữ ưu tiên", "Preferred Agent Language")}
                     </label>
                     <select
                       id="language-select"
@@ -1437,7 +1562,12 @@ export function AgentConfigView() {
                       onChange={(e) => setRequireHitlForMutations(e.target.checked)}
                       className="rounded border-aged-stone text-forest-moss cursor-pointer"
                     />
-                    <span>Hỏi duyệt trước khi sửa/xóa việc cũ</span>
+                    <span>
+                      {t(
+                        "Hỏi duyệt trước khi sửa/xóa việc cũ",
+                        "Ask approval before editing/deleting existing tasks"
+                      )}
+                    </span>
                   </label>
 
                   <label className="flex items-center gap-2.5 text-sm text-iron-ink cursor-pointer">
@@ -1447,14 +1577,19 @@ export function AgentConfigView() {
                       onChange={(e) => setAutoExtractBrainDump(e.target.checked)}
                       className="rounded border-aged-stone text-forest-moss cursor-pointer"
                     />
-                    <span>Tự tách nhiều việc khi nhập nhanh</span>
+                    <span>
+                      {t(
+                        "Tự tách nhiều việc khi nhập nhanh",
+                        "Auto-split multiple tasks during quick capture"
+                      )}
+                    </span>
                   </label>
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-2 border-t border-aged-stone/70">
                   <div>
                     <label htmlFor="overload-input" className="block text-[13px] font-medium text-muted-stone mb-1">
-                      Dồn tải/ngày
+                      {t("Dồn tải/ngày", "Overload limit/day")}
                     </label>
                     <input
                       id="overload-input"
@@ -1468,7 +1603,7 @@ export function AgentConfigView() {
                   </div>
                   <div>
                     <label htmlFor="stale-input" className="block text-[13px] font-medium text-muted-stone mb-1">
-                      Bỏ quên (ngày)
+                      {t("Bỏ quên (ngày)", "Stale threshold (days)")}
                     </label>
                     <input
                       id="stale-input"
@@ -1482,7 +1617,7 @@ export function AgentConfigView() {
                   </div>
                   <div>
                     <label htmlFor="morning-time" className="block text-[13px] font-medium text-muted-stone mb-1">
-                      Tin sáng
+                      {t("Tin sáng", "Morning Brief")}
                     </label>
                     <input
                       id="morning-time"
@@ -1494,7 +1629,7 @@ export function AgentConfigView() {
                   </div>
                   <div>
                     <label htmlFor="evening-time" className="block text-[13px] font-medium text-muted-stone mb-1">
-                      Chốt tối
+                      {t("Chốt tối", "Evening Wrap-up")}
                     </label>
                     <input
                       id="evening-time"
@@ -1506,7 +1641,7 @@ export function AgentConfigView() {
                   </div>
                   <div>
                     <label htmlFor="budget-input" className="block text-[13px] font-medium text-muted-stone mb-1">
-                      Ngân sách ($)
+                      {t("Ngân sách ($)", "Budget ($)")}
                     </label>
                     <input
                       id="budget-input"
@@ -1524,10 +1659,10 @@ export function AgentConfigView() {
                 <div className="pt-2 border-t border-aged-stone/70 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <label htmlFor="custom-instructions" className="text-sm font-medium text-iron-ink">
-                      Hướng dẫn cá nhân hóa cho trợ lý
+                      {t("Hướng dẫn cá nhân hóa cho trợ lý", "Custom Assistant Instructions")}
                     </label>
                     <span className="text-[13px] text-muted-stone tabular-nums">
-                      {customInstructions.length} / 2000 ký tự
+                      {customInstructions.length} / 2000 {t("ký tự", "chars")}
                     </span>
                   </div>
                   <textarea
@@ -1536,7 +1671,10 @@ export function AgentConfigView() {
                     maxLength={2000}
                     value={customInstructions}
                     onChange={(e) => setCustomInstructions(e.target.value)}
-                    placeholder="Ví dụ: Xưng hô gọn gàng, ưu tiên việc bảo mật..."
+                    placeholder={t(
+                      "Ví dụ: Xưng hô gọn gàng, ưu tiên việc bảo mật...",
+                      "Example: Keep replies crisp, prioritize security-related tasks..."
+                    )}
                     className="w-full rounded-xl border border-aged-stone bg-white/85 px-4 py-2.5 text-sm text-iron-ink"
                   />
                 </div>
@@ -1551,9 +1689,9 @@ export function AgentConfigView() {
                   >
                     <span className="inline-flex items-center gap-2 text-sm font-medium text-iron-ink">
                       <Brain className="w-4 h-4 text-forest-ink" aria-hidden="true" />
-                      <span>Trí nhớ dài hạn của Liod</span>
+                      <span>{t("Trí nhớ dài hạn của Liod", "Liod Long-Term Memory")}</span>
                       <span className="text-[12px] text-muted-stone font-normal tabular-nums">
-                        ({agentMemoriesQuery.data?.length ?? 0} mục)
+                        ({agentMemoriesQuery.data?.length ?? 0} {t("mục", "items")})
                       </span>
                     </span>
                     {memoriesExpanded ? (
@@ -1567,7 +1705,10 @@ export function AgentConfigView() {
                     <div className="mt-3 rounded-xl border border-aged-stone bg-white/80 p-4 space-y-4">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                         <p className="text-[13px] text-muted-stone leading-relaxed">
-                          Thông tin về dự án, thói quen và ưu tiên mà Liod tự học qua trò chuyện hoặc bạn thêm thủ công (dùng chung cho Web và Telegram).
+                          {t(
+                            "Thông tin về dự án, thói quen và ưu tiên mà Liod tự học qua trò chuyện hoặc bạn thêm thủ công (dùng chung cho Web và Telegram).",
+                            "Projects, habits, and priorities learned by Liod across conversations or added manually (shared across Web and Telegram)."
+                          )}
                         </p>
 
                         <button
@@ -1583,8 +1724,8 @@ export function AgentConfigView() {
                           )}
                           <span>
                             {consolidateMemoriesMutation.isPending
-                              ? "Đang củng cố..."
-                              : "Củng cố & dọn trí nhớ"}
+                              ? t("Đang củng cố...", "Consolidating...")
+                              : t("Củng cố & dọn trí nhớ", "Consolidate & Tidy")}
                           </span>
                         </button>
                       </div>
@@ -1601,11 +1742,11 @@ export function AgentConfigView() {
 
                       <div
                         role="group"
-                        aria-label="Thêm ghi nhớ mới cho Liod"
+                        aria-label={t("Thêm ghi nhớ mới cho Liod", "Add new memory for Liod")}
                         className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
                       >
                         <label htmlFor="new-memory-content" className="sr-only">
-                          Thêm ghi nhớ cho Liod
+                          {t("Thêm ghi nhớ cho Liod", "Add memory for Liod")}
                         </label>
                         <input
                           id="new-memory-content"
@@ -1622,12 +1763,12 @@ export function AgentConfigView() {
                               void handleAddMemory();
                             }
                           }}
-                          placeholder="Thêm ghi nhớ cho Liod..."
+                          placeholder={t("Thêm ghi nhớ cho Liod...", "Add a memory for Liod...")}
                           className="flex-1 min-w-0 rounded-xl border border-aged-stone bg-white/95 px-3.5 py-2 text-sm text-iron-ink placeholder:text-muted-stone/80"
                         />
 
                         <label htmlFor="new-memory-category" className="sr-only">
-                          Phân loại ghi nhớ
+                          {t("Phân loại ghi nhớ", "Memory category")}
                         </label>
                         <select
                           id="new-memory-category"
@@ -1640,7 +1781,9 @@ export function AgentConfigView() {
                           {(Object.keys(MEMORY_CATEGORY_META) as UserMemoryCategory[]).map(
                             (cat) => (
                               <option key={cat} value={cat}>
-                                {MEMORY_CATEGORY_META[cat].label}
+                                {locale === "en"
+                                  ? MEMORY_CATEGORY_META[cat].labelEn
+                                  : MEMORY_CATEGORY_META[cat].label}
                               </option>
                             )
                           )}
@@ -1657,7 +1800,7 @@ export function AgentConfigView() {
                           ) : (
                             <Plus className="w-4 h-4" aria-hidden="true" />
                           )}
-                          <span>Thêm</span>
+                          <span>{t("Thêm", "Add")}</span>
                         </button>
                       </div>
 
@@ -1671,16 +1814,24 @@ export function AgentConfigView() {
                             {memoryActionError ??
                               (agentMemoriesQuery.error instanceof Error
                                 ? agentMemoriesQuery.error.message
-                                : "Không tải được danh sách trí nhớ của Liod.")}
+                                : t(
+                                    "Không tải được danh sách trí nhớ của Liod.",
+                                    "Could not load Liod's memories."
+                                  ))}
                           </span>
                         </div>
                       )}
 
                       {agentMemoriesQuery.isLoading ? (
-                        <p className="text-sm text-muted-stone">Đang tải trí nhớ dài hạn...</p>
+                        <p className="text-sm text-muted-stone">
+                          {t("Đang tải trí nhớ dài hạn...", "Loading long-term memory...")}
+                        </p>
                       ) : (agentMemoriesQuery.data?.length ?? 0) === 0 ? (
                         <p className="rounded-xl border border-dashed border-aged-stone bg-vellum/45 p-4 text-center text-sm text-muted-stone">
-                          Liod chưa lưu ghi nhớ dài hạn nào. Hãy trò chuyện với Liod hoặc thêm trực tiếp ở trên.
+                          {t(
+                            "Liod chưa lưu ghi nhớ dài hạn nào. Hãy trò chuyện với Liod hoặc thêm trực tiếp ở trên.",
+                            "Liod has no long-term memories yet. Chat with Liod or add one directly above."
+                          )}
                         </p>
                       ) : (
                         <ul className="space-y-2">
@@ -1699,10 +1850,10 @@ export function AgentConfigView() {
                                     <span
                                       className={`inline-flex rounded-full border px-2 py-0.5 font-medium ${catMeta.badgeClass}`}
                                     >
-                                      {catMeta.label}
+                                      {locale === "en" ? catMeta.labelEn : catMeta.label}
                                     </span>
                                     <span className="text-muted-stone">
-                                      · {MEMORY_SOURCE_LABELS[mem.source] ?? mem.source}
+                                      · {MEMORY_SOURCE_LABELS[mem.source]?.[locale] ?? mem.source}
                                     </span>
                                   </div>
                                   <p className="text-sm text-iron-ink leading-snug break-words">
@@ -1713,12 +1864,15 @@ export function AgentConfigView() {
                                 <button
                                   type="button"
                                   disabled={isDeleting}
-                                  aria-label={`Xóa ghi nhớ ${mem.content}`}
+                                  aria-label={t(
+                                    `Xóa ghi nhớ ${mem.content}`,
+                                    `Delete memory ${mem.content}`
+                                  )}
                                   onClick={() => void handleDeleteMemory(mem.id)}
                                   className="inline-flex items-center gap-1 rounded-lg border border-wax-crimson/45 bg-ivory hover:bg-crimson-tint disabled:opacity-50 px-2.5 py-1 text-[12px] font-medium text-crimson-ink cursor-pointer shrink-0"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                  <span>Xóa</span>
+                                  <span>{t("Xóa", "Delete")}</span>
                                 </button>
                               </li>
                             );
@@ -1735,16 +1889,19 @@ export function AgentConfigView() {
             {activeSubTab === "integrations" && (
               <div className="space-y-6">
                 {/* Telegram Quick Config */}
-                <section aria-label="Telegram cấu hình nhanh" className="space-y-4">
+                <section aria-label={t("Telegram cấu hình nhanh", "Telegram Quick Setup")} className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
                       <MessageSquare className="w-5 h-5 text-slate-ink" aria-hidden="true" />
                       <div>
                         <h2 className="font-serif text-[18px] font-semibold text-iron-ink">
-                          Telegram (Cấu hình nhanh)
+                          {t("Telegram (Cấu hình nhanh)", "Telegram (Quick Setup)")}
                         </h2>
                         <p className="text-[13px] text-muted-stone">
-                          Nhận tóm tắt ngày, cảnh báo quá tải và gửi việc trực tiếp qua bot Telegram.
+                          {t(
+                            "Nhận tóm tắt ngày, cảnh báo quá tải và gửi việc trực tiếp qua bot Telegram.",
+                            "Receive daily briefings, overload warnings, and capture tasks via Telegram bot."
+                          )}
                         </p>
                       </div>
                     </div>
@@ -1756,7 +1913,7 @@ export function AgentConfigView() {
                         onChange={(e) => setTelegramEnabled(e.target.checked)}
                         className="rounded border-aged-stone text-forest-moss cursor-pointer"
                       />
-                      <span>Bật Telegram Bot</span>
+                      <span>{t("Bật Telegram Bot", "Enable Telegram Bot")}</span>
                     </label>
                   </div>
 
@@ -1775,7 +1932,9 @@ export function AgentConfigView() {
                             }}
                             className="text-[13px] font-medium text-crimson-ink underline cursor-pointer"
                           >
-                            {clearTelegramToken ? "Giữ lại token cũ" : "Xóa token đã lưu"}
+                            {clearTelegramToken
+                              ? t("Giữ lại token cũ", "Keep saved token")
+                              : t("Xóa token đã lưu", "Clear saved token")}
                           </button>
                         )}
                       </div>
@@ -1788,7 +1947,7 @@ export function AgentConfigView() {
                           onChange={(e) => setTelegramTokenInput(e.target.value)}
                           placeholder={
                             clearTelegramToken
-                              ? "Sẽ xóa token khi bấm Lưu cấu hình"
+                              ? t("Sẽ xóa token khi bấm Lưu cấu hình", "Token will be cleared on save")
                               : savedConfig?.telegram_bot_token_masked ?? "123456:ABC-DEF..."
                           }
                           className="w-full rounded-xl border border-aged-stone bg-white/85 pl-3.5 pr-10 py-2 text-sm text-iron-ink placeholder:text-muted-stone/80 disabled:bg-parchment/60"
@@ -1796,7 +1955,11 @@ export function AgentConfigView() {
                         <button
                           type="button"
                           onClick={() => setShowTelegramToken((prev) => !prev)}
-                          aria-label={showTelegramToken ? "Ẩn Telegram Bot Token" : "Hiện Telegram Bot Token"}
+                          aria-label={
+                            showTelegramToken
+                              ? t("Ẩn Telegram Bot Token", "Hide Telegram Bot Token")
+                              : t("Hiện Telegram Bot Token", "Show Telegram Bot Token")
+                          }
                           className="absolute right-2.5 p-1 text-muted-stone hover:text-iron-ink cursor-pointer"
                         >
                           {showTelegramToken ? (
@@ -1818,7 +1981,7 @@ export function AgentConfigView() {
                           type="text"
                           value={telegramChatId}
                           onChange={(e) => setTelegramChatId(e.target.value)}
-                          placeholder="Ví dụ: 987654321"
+                          placeholder={t("Ví dụ: 987654321", "e.g. 987654321")}
                           className="flex-1 rounded-xl border border-aged-stone bg-white/85 px-3 py-2 text-sm tabular-nums text-iron-ink"
                         />
                         <button
@@ -1829,7 +1992,9 @@ export function AgentConfigView() {
                         >
                           <Zap className="w-4 h-4 text-ochre-ink" aria-hidden="true" />
                           <span>
-                            {telegramTestMutation.isPending ? "Đang thử..." : "Kiểm tra Telegram"}
+                            {telegramTestMutation.isPending
+                              ? t("Đang thử...", "Testing...")
+                              : t("Kiểm tra Telegram", "Test Telegram")}
                           </span>
                         </button>
                       </div>
@@ -1872,16 +2037,22 @@ export function AgentConfigView() {
                 </section>
 
                 {/* Tool & Channel Integrations Manager */}
-                <section aria-label="Quản lý công cụ và tích hợp" className="pt-5 border-t border-aged-stone space-y-4">
+                <section
+                  aria-label={t("Quản lý công cụ và tích hợp", "Tools and Integrations")}
+                  className="pt-5 border-t border-aged-stone space-y-4"
+                >
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
                       <Wrench className="w-5 h-5 text-ochre-ink" aria-hidden="true" />
                       <div>
                         <h2 className="font-serif text-[18px] font-semibold text-iron-ink">
-                          Quản lý công cụ &amp; Tích hợp
+                          {t("Quản lý công cụ & Tích hợp", "Tools & Integrations")}
                         </h2>
                         <p className="text-[13px] text-muted-stone">
-                          Bật/tắt nhanh từng năng lực trợ lý hoặc khai báo tích hợp bổ sung.
+                          {t(
+                            "Bật/tắt nhanh từng năng lực trợ lý hoặc khai báo tích hợp bổ sung.",
+                            "Quickly toggle assistant capabilities or register custom integrations."
+                          )}
                         </p>
                       </div>
                     </div>
@@ -1895,7 +2066,7 @@ export function AgentConfigView() {
                       className="inline-flex items-center gap-1.5 rounded-xl border border-aged-stone bg-vellum hover:bg-parchment px-3.5 py-2 text-sm font-medium text-iron-ink cursor-pointer"
                     >
                       <Plus className="w-4 h-4" aria-hidden="true" />
-                      <span>Thêm công cụ</span>
+                      <span>{t("Thêm công cụ", "Add Tool")}</span>
                     </button>
                   </div>
 
@@ -1904,21 +2075,21 @@ export function AgentConfigView() {
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                         <div>
                           <label htmlFor="new-tool-name" className="block text-[13px] font-medium text-iron-ink mb-1">
-                            Tên công cụ
+                            {t("Tên công cụ", "Tool Name")}
                           </label>
                           <input
                             id="new-tool-name"
                             type="text"
                             value={newToolName}
                             onChange={(e) => setNewToolName(e.target.value)}
-                            placeholder="Ví dụ: Webhook Notion"
+                            placeholder={t("Ví dụ: Webhook Notion", "e.g. Notion Webhook")}
                             className="w-full rounded-xl border border-aged-stone bg-white/90 px-3 py-2 text-sm text-iron-ink"
                           />
                         </div>
 
                         <div>
                           <label htmlFor="new-tool-category" className="block text-[13px] font-medium text-iron-ink mb-1">
-                            Nhóm
+                            {t("Nhóm", "Category")}
                           </label>
                           <select
                             id="new-tool-category"
@@ -1928,15 +2099,15 @@ export function AgentConfigView() {
                             }
                             className="w-full rounded-xl border border-aged-stone bg-white/90 px-3 py-2 text-sm text-iron-ink cursor-pointer"
                           >
-                            <option value="tool">Công cụ</option>
-                            <option value="channel">Kênh</option>
-                            <option value="core">Cốt lõi</option>
+                            <option value="tool">{t("Công cụ", "Tool")}</option>
+                            <option value="channel">{t("Kênh", "Channel")}</option>
+                            <option value="core">{t("Cốt lõi", "Core")}</option>
                           </select>
                         </div>
 
                         <div>
                           <label htmlFor="new-tool-url" className="block text-[13px] font-medium text-iron-ink mb-1">
-                            Endpoint URL (tùy chọn)
+                            {t("Endpoint URL (tùy chọn)", "Endpoint URL (optional)")}
                           </label>
                           <input
                             id="new-tool-url"
@@ -1951,14 +2122,14 @@ export function AgentConfigView() {
 
                       <div>
                         <label htmlFor="new-tool-desc" className="block text-[13px] font-medium text-iron-ink mb-1">
-                          Mô tả ngắn
+                          {t("Mô tả ngắn", "Short Description")}
                         </label>
                         <input
                           id="new-tool-desc"
                           type="text"
                           value={newToolDesc}
                           onChange={(e) => setNewToolDesc(e.target.value)}
-                          placeholder="Mục đích sử dụng công cụ..."
+                          placeholder={t("Mục đích sử dụng công cụ...", "What this tool does...")}
                           className="w-full rounded-xl border border-aged-stone bg-white/90 px-3 py-2 text-sm text-iron-ink"
                         />
                       </div>
@@ -1975,14 +2146,14 @@ export function AgentConfigView() {
                           onClick={() => setShowAddToolForm(false)}
                           className="rounded-xl border border-aged-stone bg-ivory px-3.5 py-1.5 text-sm font-medium text-iron-ink cursor-pointer"
                         >
-                          Hủy
+                          {t("Hủy", "Cancel")}
                         </button>
                         <button
                           type="button"
                           onClick={handleAddToolIntegration}
                           className="rounded-xl bg-forest-moss hover:bg-forest-deep px-4 py-1.5 text-sm font-medium text-sidebar-ink cursor-pointer"
                         >
-                          Xác nhận thêm
+                          {t("Xác nhận thêm", "Confirm Add")}
                         </button>
                       </div>
                     </div>
@@ -1993,6 +2164,10 @@ export function AgentConfigView() {
                       const phaseBadge =
                         TOOL_PHASE_BADGES[tool.phase_status] ?? TOOL_PHASE_BADGES.active;
                       const isCustom = !CORE_TOOL_IDS.has(tool.id);
+                      const coreEn = CORE_TOOL_LABELS_EN[tool.id];
+                      const displayToolName = locale === "en" && coreEn ? coreEn.name : tool.name;
+                      const displayToolDesc =
+                        locale === "en" && coreEn ? coreEn.description : tool.description;
 
                       return (
                         <li
@@ -2002,18 +2177,18 @@ export function AgentConfigView() {
                           <div className="min-w-0 flex-1 space-y-1">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="text-sm font-semibold text-iron-ink">
-                                {tool.name}
+                                {displayToolName}
                               </span>
                               <span className="rounded-md border border-aged-stone bg-parchment/75 px-2 py-0.5 text-[12px] text-muted-stone">
-                                {TOOL_CATEGORY_LABELS[tool.category] ?? tool.category}
+                                {TOOL_CATEGORY_LABELS[tool.category]?.[locale] ?? tool.category}
                               </span>
                               <span
                                 className={`rounded-full border px-2.5 py-0.5 text-[12px] font-medium ${phaseBadge.cls}`}
                               >
-                                {phaseBadge.label}
+                                {locale === "en" ? phaseBadge.labelEn : phaseBadge.label}
                               </span>
                             </div>
-                            <p className="text-[13px] text-muted-stone">{tool.description}</p>
+                            <p className="text-[13px] text-muted-stone">{displayToolDesc}</p>
                             {tool.endpoint_url && isSafeHttpUrl(tool.endpoint_url) && (
                               <p className="text-[12px] text-slate-ink truncate">
                                 {tool.endpoint_url}
@@ -2025,7 +2200,7 @@ export function AgentConfigView() {
                             {isCustom && (
                               <button
                                 type="button"
-                                aria-label={`Xóa công cụ ${tool.name}`}
+                                aria-label={t(`Xóa công cụ ${tool.name}`, `Delete tool ${tool.name}`)}
                                 onClick={() =>
                                   setToolIntegrations((prev) =>
                                     prev.filter((item) => item.id !== tool.id)
@@ -2039,7 +2214,10 @@ export function AgentConfigView() {
                             <label className="inline-flex items-center gap-2 text-sm font-medium text-iron-ink cursor-pointer">
                               <input
                                 type="checkbox"
-                                aria-label={`Bật hoặc tắt ${tool.name}`}
+                                aria-label={t(
+                                  `Bật hoặc tắt ${displayToolName}`,
+                                  `Toggle ${displayToolName}`
+                                )}
                                 checked={tool.enabled}
                                 onChange={(e) =>
                                   setToolIntegrations((prev) =>
@@ -2052,7 +2230,9 @@ export function AgentConfigView() {
                                 }
                                 className="rounded border-aged-stone text-forest-moss cursor-pointer"
                               />
-                              <span>{tool.enabled ? "Đang bật" : "Đang tắt"}</span>
+                              <span>
+                                {tool.enabled ? t("Đang bật", "Enabled") : t("Đang tắt", "Disabled")}
+                              </span>
                             </label>
                           </div>
                         </li>
@@ -2063,7 +2243,7 @@ export function AgentConfigView() {
 
                 {/* Live Two-Way MCP Protocol Section (Contract v2.0) */}
                 <section
-                  aria-label="Giao thức MCP (2 chiều)"
+                  aria-label={t("Giao thức MCP (2 chiều)", "MCP Protocol (Two-Way)")}
                   className="pt-5 border-t border-aged-stone space-y-5"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
@@ -2071,10 +2251,13 @@ export function AgentConfigView() {
                       <Plug className="w-5 h-5 text-forest-ink shrink-0" aria-hidden="true" />
                       <div>
                         <h2 className="font-serif text-[18px] font-semibold text-iron-ink">
-                          Giao thức MCP (2 chiều)
+                          {t("Giao thức MCP (2 chiều)", "MCP Protocol (Two-Way)")}
                         </h2>
                         <p className="text-[13px] text-muted-stone">
-                          Kết nối trực tiếp công cụ Corbenix với trợ lý lập trình ngoài và máy chủ mở rộng.
+                          {t(
+                            "Kết nối trực tiếp công cụ Corbenix với trợ lý lập trình ngoài và máy chủ mở rộng.",
+                            "Connect Corbenix tools directly with external coding assistants and MCP servers."
+                          )}
                         </p>
                       </div>
                     </div>
@@ -2086,16 +2269,16 @@ export function AgentConfigView() {
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <h3 className="text-sm font-semibold text-iron-ink">
-                            Cổng MCP của Corbenix (Server)
+                            {t("Cổng MCP của Corbenix (Server)", "Corbenix MCP Server")}
                           </h3>
                           {mcpToolsQuery.data && (
                             <span className="rounded-full border border-slate-ink/35 bg-slate-tint px-2.5 py-0.5 text-[12px] font-medium text-slate-ink tabular-nums">
-                              Phiên bản {mcpToolsQuery.data.protocol_version}
+                              {t("Phiên bản", "Protocol")} {mcpToolsQuery.data.protocol_version}
                             </span>
                           )}
                         </div>
                         <p className="text-[13px] text-muted-stone tabular-nums">
-                          Điểm cuối:{" "}
+                          {t("Điểm cuối", "Endpoint")}:{" "}
                           <span className="font-medium text-iron-ink">
                             {mcpToolsQuery.data?.endpoint_path ?? "/api/v1/mcp"}
                           </span>
@@ -2123,19 +2306,26 @@ export function AgentConfigView() {
                         ) : (
                           <Copy className="w-3.5 h-3.5 text-forest-ink" aria-hidden="true" />
                         )}
-                        <span>{mcpUrlCopied ? "Đã sao chép URL" : "Sao chép URL"}</span>
+                        <span>
+                          {mcpUrlCopied
+                            ? t("Đã sao chép URL", "Copied URL")
+                            : t("Sao chép URL", "Copy URL")}
+                        </span>
                       </button>
                     </div>
 
                     {mcpToolsQuery.isLoading && (
                       <p className="text-[13px] text-muted-stone">
-                        Đang tải danh sách công cụ cổng MCP...
+                        {t("Đang tải danh sách công cụ cổng MCP...", "Loading MCP server tools...")}
                       </p>
                     )}
 
                     {mcpToolsQuery.isError && (
                       <p className="text-[13px] text-crimson-ink">
-                        Chưa thể đọc danh sách công cụ MCP từ máy chủ cục bộ.
+                        {t(
+                          "Chưa thể đọc danh sách công cụ MCP từ máy chủ cục bộ.",
+                          "Could not load MCP server tools from local backend."
+                        )}
                       </p>
                     )}
 
@@ -2160,7 +2350,7 @@ export function AgentConfigView() {
                               <span
                                 className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[12px] font-medium shrink-0 ${permMeta.pillClass}`}
                               >
-                                {permMeta.label}
+                                {locale === "en" ? permMeta.labelEn : permMeta.label}
                               </span>
                             </li>
                           );
@@ -2175,31 +2365,44 @@ export function AgentConfigView() {
                       <div className="flex items-center gap-2">
                         <Server className="w-4 h-4 text-slate-ink shrink-0" aria-hidden="true" />
                         <h3 className="text-sm font-semibold text-iron-ink">
-                          Máy chủ MCP bên ngoài (mcp_servers.json)
+                          {t(
+                            "Máy chủ MCP bên ngoài (mcp_servers.json)",
+                            "External MCP Servers (mcp_servers.json)"
+                          )}
                         </h3>
                       </div>
                       {mcpServersQuery.data && (
                         <span className="text-[12px] text-muted-stone tabular-nums">
-                          {mcpServersQuery.data.servers.length} máy chủ đã khai báo
+                          {mcpServersQuery.data.servers.length}{" "}
+                          {t("máy chủ đã khai báo", "registered")}
                         </span>
                       )}
                     </div>
 
                     {mcpServersQuery.isLoading && (
                       <p className="text-[13px] text-muted-stone">
-                        Đang kiểm tra tệp cấu hình máy chủ MCP ngoài...
+                        {t(
+                          "Đang kiểm tra tệp cấu hình máy chủ MCP ngoài...",
+                          "Checking external MCP server registry..."
+                        )}
                       </p>
                     )}
 
                     {mcpServersQuery.isError && (
                       <p className="text-[13px] text-crimson-ink">
-                        Chưa thể đọc danh sách máy chủ MCP bên ngoài.
+                        {t(
+                          "Chưa thể đọc danh sách máy chủ MCP bên ngoài.",
+                          "Could not read external MCP server list."
+                        )}
                       </p>
                     )}
 
                     {mcpServersQuery.data && mcpServersQuery.data.servers.length === 0 && (
                       <p className="text-[13px] text-muted-stone">
-                        Chưa có máy chủ MCP ngoài nào được bật trong cấu hình.
+                        {t(
+                          "Chưa có máy chủ MCP ngoài nào được bật trong cấu hình.",
+                          "No external MCP servers configured yet."
+                        )}
                       </p>
                     )}
 
@@ -2231,25 +2434,34 @@ export function AgentConfigView() {
                                           : "border-aged-stone bg-parchment text-muted-stone"
                                       }`}
                                     >
-                                      {srv.enabled ? "Đang bật" : "Đang tắt"}
+                                      {srv.enabled
+                                        ? t("Đang bật", "Enabled")
+                                        : t("Đang tắt", "Disabled")}
                                     </span>
                                     <span
                                       className={`rounded-full border px-2.5 py-0.5 text-[12px] font-medium ${defaultPerm.pillClass}`}
                                     >
-                                      Mặc định: {defaultPerm.label}
+                                      {t("Mặc định", "Default")}:{" "}
+                                      {locale === "en" ? defaultPerm.labelEn : defaultPerm.label}
                                     </span>
                                   </div>
                                   <p className="text-[12px] text-slate-ink truncate">
                                     {isSafeHttpUrl(srv.url)
                                       ? srv.url
-                                      : "Địa chỉ không hợp lệ (chỉ hỗ trợ HTTP/HTTPS)"}
+                                      : t(
+                                          "Địa chỉ không hợp lệ (chỉ hỗ trợ HTTP/HTTPS)",
+                                          "Invalid URL (HTTP/HTTPS only)"
+                                        )}
                                   </p>
                                 </div>
 
                                 <button
                                   type="button"
                                   disabled={isPinging}
-                                  aria-label={`Kiểm tra máy chủ ${srv.name}`}
+                                  aria-label={t(
+                                    `Kiểm tra máy chủ ${srv.name}`,
+                                    `Ping server ${srv.name}`
+                                  )}
                                   onClick={async () => {
                                     setPingingServerId(srv.id);
                                     setMcpPingErrors((prev) => {
@@ -2269,7 +2481,10 @@ export function AgentConfigView() {
                                         [srv.id]:
                                           err instanceof Error
                                             ? err.message
-                                            : "Không thể kiểm tra kết nối máy chủ MCP.",
+                                            : t(
+                                                "Không thể kiểm tra kết nối máy chủ MCP.",
+                                                "Could not ping MCP server."
+                                              ),
                                       }));
                                     } finally {
                                       setPingingServerId((curr) =>
@@ -2284,7 +2499,11 @@ export function AgentConfigView() {
                                   ) : (
                                     <Zap className="w-3.5 h-3.5 text-forest-ink" aria-hidden="true" />
                                   )}
-                                  <span>{isPinging ? "Đang kiểm tra..." : "Kiểm tra"}</span>
+                                  <span>
+                                    {isPinging
+                                      ? t("Đang kiểm tra...", "Pinging...")
+                                      : t("Kiểm tra", "Ping")}
+                                  </span>
                                 </button>
                               </div>
 
@@ -2305,7 +2524,7 @@ export function AgentConfigView() {
                                       {pingResult.message}
                                     </span>
                                     <span className="text-muted-stone tabular-nums">
-                                      Độ trễ: {pingResult.latency_ms} ms
+                                      {t("Độ trễ", "Latency")}: {pingResult.latency_ms} ms
                                     </span>
                                   </div>
 
@@ -2327,8 +2546,8 @@ export function AgentConfigView() {
                                               <span className="text-muted-stone">
                                                 {" · "}
                                                 {discovered.mode === "read"
-                                                  ? "Chỉ đọc"
-                                                  : "Ghi dữ liệu"}
+                                                  ? t("Chỉ đọc", "Read-only")
+                                                  : t("Ghi dữ liệu", "Read-write")}
                                               </span>
                                               {discovered.description && (
                                                 <span className="text-muted-stone">
@@ -2340,7 +2559,7 @@ export function AgentConfigView() {
                                             <span
                                               className={`rounded-full border px-2 py-0.5 text-[11px] font-medium shrink-0 ${discPerm.pillClass}`}
                                             >
-                                              {discPerm.label}
+                                              {locale === "en" ? discPerm.labelEn : discPerm.label}
                                             </span>
                                           </li>
                                         );
@@ -2364,7 +2583,7 @@ export function AgentConfigView() {
               <div className="space-y-6">
                 <div className="space-y-3">
                   <h2 className="font-serif text-[18px] font-semibold text-iron-ink">
-                    Kiểm tra kết nối mô hình chính
+                    {t("Kiểm tra kết nối mô hình chính", "Test Primary Model Connection")}
                   </h2>
                   <div className="flex flex-wrap items-center gap-3">
                     <button
@@ -2383,11 +2602,13 @@ export function AgentConfigView() {
                     >
                       <Zap className="w-4 h-4 text-ochre-ink" aria-hidden="true" />
                       <span>
-                        {testingSlotKey === "primary" ? "Đang kiểm tra..." : "Kiểm tra kết nối"}
+                        {testingSlotKey === "primary"
+                          ? t("Đang kiểm tra...", "Testing...")
+                          : t("Kiểm tra kết nối", "Test Connection")}
                       </span>
                     </button>
                     <span className="text-[13px] text-muted-stone">
-                      Đang chọn: {primaryProvider} / {primaryModel}
+                      {t("Đang chọn", "Selected")}: {primaryProvider} / {primaryModel}
                     </span>
                   </div>
                   {renderTestBadge("primary")}
@@ -2395,21 +2616,24 @@ export function AgentConfigView() {
 
                 <div className="pt-5 border-t border-aged-stone space-y-3">
                   <h2 className="font-serif text-[18px] font-semibold text-iron-ink">
-                    Thử nghiệm trợ lý (Sandbox)
+                    {t("Thử nghiệm trợ lý (Sandbox)", "Assistant Sandbox Test")}
                   </h2>
                   <textarea
                     rows={3}
                     maxLength={500}
-                    aria-label="Câu hỏi thử nghiệm trợ lý"
+                    aria-label={t("Câu hỏi thử nghiệm trợ lý", "Assistant sandbox prompt")}
                     value={sandboxPrompt}
                     onChange={(e) => setSandboxPrompt(e.target.value)}
-                    placeholder="Nhập câu hỏi ngắn để thử phản hồi thực tế của cấu hình đã lưu..."
+                    placeholder={t(
+                      "Nhập câu hỏi ngắn để thử phản hồi thực tế của cấu hình đã lưu...",
+                      "Enter a short prompt to test the live response with your saved config..."
+                    )}
                     className="w-full rounded-xl border-[1.5px] border-aged-stone bg-white/85 px-4 py-2.5 text-sm text-iron-ink"
                   />
 
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[13px] text-muted-stone tabular-nums">
-                      {sandboxPrompt.length} / 500 ký tự
+                      {sandboxPrompt.length} / 500 {t("ký tự", "chars")}
                     </span>
                     <button
                       type="button"
@@ -2418,7 +2642,11 @@ export function AgentConfigView() {
                       className="inline-flex items-center gap-2 rounded-xl bg-plum hover:bg-plum-ink disabled:opacity-60 px-4 py-2 text-sm font-medium text-white cursor-pointer"
                     >
                       <Play className="w-4 h-4" aria-hidden="true" />
-                      <span>{sandboxMutation.isPending ? "Đang chạy thử..." : "Chạy thử agent"}</span>
+                      <span>
+                        {sandboxMutation.isPending
+                          ? t("Đang chạy thử...", "Running...")
+                          : t("Chạy thử agent", "Run Agent Test")}
+                      </span>
                     </button>
                   </div>
 
@@ -2480,7 +2708,11 @@ export function AgentConfigView() {
             ) : (
               <Save className="w-4 h-4" aria-hidden="true" />
             )}
-            <span>{updateMutation.isPending ? "Đang lưu..." : "Lưu cấu hình"}</span>
+            <span>
+              {updateMutation.isPending
+                ? t("Đang lưu...", "Saving...")
+                : t("Lưu cấu hình", "Save Configuration")}
+            </span>
           </button>
         </div>
       </form>

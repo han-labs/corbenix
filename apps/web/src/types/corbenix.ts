@@ -24,6 +24,28 @@ export const LIFE_AREA_LABELS: Record<LifeArea, string> = {
   life: "Đời sống",
 };
 
+export const LIFE_AREA_LABELS_EN: Record<LifeArea, string> = {
+  work: "Work",
+  study: "Study",
+  personal_project: "Personal",
+  life: "Life",
+};
+
+export interface ChatThreadSummary {
+  thread_id: string;
+  title: string;
+  message_count: number;
+  last_message_preview: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ChatThreadDeleteResponse {
+  deleted: boolean;
+  thread_id: string;
+  deleted_messages: number;
+}
+
 export interface HealthResponse {
   status: "ok" | "degraded";
   db: "ok" | "error";

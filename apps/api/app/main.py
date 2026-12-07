@@ -12,6 +12,7 @@ from app.config import get_settings
 from app.core.db import check_db_health, engine
 from app.core.logging_config import configure_logging
 from app.modules.agent_chat import models as _agent_chat_models  # noqa: F401
+from app.modules.agent_chat.models import AgentChatThread as _AgentChatThread  # noqa: F401
 from app.modules.agent_config import models as _agent_config_models  # noqa: F401
 from app.modules.approvals import models as _approvals_models  # noqa: F401
 from app.modules.digest import models as _digest_models  # noqa: F401

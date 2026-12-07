@@ -380,6 +380,116 @@ def _run_live_eval(runner: str, args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
+def _probe_container_rss_mib(container_name: str) -> float | None:
+    stats_res = _run(["docker", "stats", "--no-stream", "--format", "{{json .}}", container_name])
+    if stats_res.returncode != 0 or not stats_res.stdout.strip():
+        return None
+    for line in stats_res.stdout.strip().splitlines():
+        if not line.strip():
+            continue
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        mem_raw = str(obj.get("MemUsage", "")).split("/")[0].strip()
+        if mem_raw:
+            return round(_parse_size_to_mib(mem_raw), 2)
+    return None
+
+
+def _run_structured_compare(runner: str, inner_args: list[str], *, mode: str) -> dict[str, Any]:
+    res = _backend_run(runner, ["python", "-m", "tests.evals.live_compare", *inner_args])
+    raw_lines = [ln.strip() for ln in res.stdout.strip().splitlines() if ln.strip()]
+    if raw_lines:
+        try:
+            parsed = json.loads(raw_lines[-1])
+            if isinstance(parsed, dict):
+                return parsed
+        except json.JSONDecodeError:
+            pass
+    return {
+        "mode": mode,
+        "status": "FAIL" if res.returncode != 0 else "NOT_RUN",
+        "provider": "",
+        "model": "",
+        "reason": res.combined.strip() or f"live_compare exited {res.returncode}",
+    }
+
+
+def _run_live_db_benchmark(runner: str, args: argparse.Namespace) -> dict[str, Any]:
+    if not getattr(args, "live_db", False):
+        return {
+            "mode": "live-db",
+            "status": "NOT_RUN",
+            "provider": "",
+            "model": "",
+            "reason": "`--live-db` not passed; skipped active Cloud LLM DB benchmark.",
+        }
+    return _run_structured_compare(
+        runner,
+        ["--mode", "live-db", "--pacing-seconds", str(max(0.0, float(args.pacing_seconds)))],
+        mode="live-db",
+    )
+
+
+def _run_ollama_benchmark(runner: str, args: argparse.Namespace) -> dict[str, Any]:
+    ollama_model = (getattr(args, "ollama_model", "") or "").strip()
+    if not ollama_model:
+        return {
+            "mode": "ollama",
+            "status": "NOT_RUN",
+            "provider": "openai_compatible",
+            "model": "",
+            "rss_mib": None,
+            "reason": "`--ollama-model` not passed; skipped self-hosted Ollama benchmark.",
+        }
+    default_url = (
+        os.environ.get("OLLAMA_BASE_URL", "").strip()
+        or ("http://ollama:11434/v1" if runner == "docker" else "http://localhost:11434/v1")
+    )
+    ollama_url = (getattr(args, "ollama_url", "") or "").strip() or default_url
+    result = _run_structured_compare(
+        runner,
+        [
+            "--mode",
+            "ollama",
+            "--ollama-model",
+            ollama_model,
+            "--ollama-url",
+            ollama_url,
+            "--pacing-seconds",
+            "0.0",
+        ],
+        mode="ollama",
+    )
+    result["rss_mib"] = (
+        _probe_container_rss_mib("corbenix-ollama") if result.get("status") == "PASS" else None
+    )
+    return result
+
+
+def _format_compare_row(label: str, data: dict[str, Any], *, is_ollama: bool = False) -> str:
+    status_val = str(data.get("status") or "NOT_RUN")
+    prov = data.get("provider") or "—"
+    model = data.get("model") or "—"
+    prov_model = f"`{prov} / {model}`" if (prov != "—" or model != "—") else "—"
+    if status_val not in ("PASS", "FAIL") or "samples" not in data:
+        reason = str(data.get("reason") or "Not executed")
+        return f"| {label} | {prov_model} | **{status_val}** | — | — | — | — | — | {reason} |"
+    samples = data.get("samples", 0)
+    json_pct = f"**{data.get('json_valid_pct', 0.0):.1f}%**"
+    acc_pct = f"**{data.get('extraction_accuracy_pct', 0.0):.1f}%**"
+    lat = f"`{data.get('p50_latency_ms', 0.0)} ms / {data.get('p95_latency_ms', 0.0)} ms`"
+    toks = f"`{data.get('avg_tokens_in', 0.0)} / {data.get('avg_tokens_out', 0.0)}`"
+    if is_ollama:
+        rss = data.get("rss_mib")
+        rss_txt = f"`corbenix-ollama`: `{rss} MiB` (`$0.00` API)" if rss is not None else "`$0.00` API (RSS `NOT_RUN`)"
+        footprint = rss_txt
+    else:
+        footprint = f"`${data.get('total_cost_usd', 0.0):.6f}`"
+    return f"| {label} | {prov_model} | **{status_val}** | `{samples}` | {json_pct} | {acc_pct} | {lat} | {toks} | {footprint} |"
+
+
 def _render_markdown(
     *,
     generated_at: str,
@@ -395,6 +505,8 @@ def _render_markdown(
     watcher_info: dict[str, Any],
     docker_info: dict[str, Any],
     live_info: dict[str, Any],
+    cloud_bench: dict[str, Any] | None = None,
+    ollama_bench: dict[str, Any] | None = None,
 ) -> str:
     inbox_status = "PASS" if inbox_res.returncode == 0 else "FAIL"
     digest_status = "PASS" if digest_res.returncode == 0 else "FAIL"
@@ -506,12 +618,36 @@ def _render_markdown(
     else:
         lines.append("| — | — | — | `NOT_RUN` (Docker containers unavailable) | — |")
 
+    cloud_data = cloud_bench or {"status": "NOT_RUN", "reason": "`--live-db` not passed."}
+    ollama_data = ollama_bench or {"status": "NOT_RUN", "reason": "`--ollama-model` not passed."}
+
     lines.extend(
         [
             "",
             "---",
             "",
-            "## 6. On-Demand Live Provider Evaluation (`--live`)",
+            "## 6. Cloud API vs. Self-Hosted Local LLM Comparison (`--live-db` & `--ollama-model`)",
+            "",
+            "> Identical 12-sample Vietnamese structured-JSON & safety subset from `tests/evals/golden_dataset_vi.json` (`inbox_capture` -> `CaptureExtractionResult`). Missing targets are marked `NOT_RUN` (zero fabricated metrics; DB secrets never leave memory).",
+            "",
+            "| Runtime Mode | Provider / Model | Status | Samples | JSON Valid % | Task Extraction Accuracy % | Latency P50 / P95 | Avg Tokens (In / Out) | Footprint / Cost |",
+            "|---|---|---|---|---|---|---|---|---|",
+            _format_compare_row("**Cloud API (`--live-db`)**", cloud_data, is_ollama=False),
+            _format_compare_row("**Self-Hosted (`--ollama-model`)**", ollama_data, is_ollama=True),
+            "",
+        ]
+    )
+    for label, entry in (("Cloud API", cloud_data), ("Self-Hosted Ollama", ollama_data)):
+        notes = entry.get("notes") or []
+        if notes:
+            lines.append(f"- **{label} Notes:** `{'; '.join(str(n) for n in notes)}`")
+
+    lines.extend(
+        [
+            "",
+            "---",
+            "",
+            "## 7. On-Demand Live Golden Suite Probe (`--live`)",
             "",
             f"- **Status:** **{live_info['status']}**",
             f"- **Detail:** {live_info['reason']}",
@@ -531,11 +667,16 @@ def _render_markdown(
             "# Offline deterministic benchmark suite + RSS checks (writes docs/BENCHMARKS.md)",
             "python scripts/run_benchmarks.py",
             "",
-            "# Live evaluation against Gemini / Groq / OpenRouter (requires real key in .env)",
-            "python scripts/run_benchmarks.py --live --provider gemini",
+            "# Live 12-sample Cloud API comparison using active DB agent_configs (no secret output)",
+            "python scripts/run_benchmarks.py --live-db",
             "",
-            "# Live structured-output probe against local Ollama (openai_compatible)",
-            "python scripts/run_benchmarks.py --live --provider openai_compatible --base-url http://host.docker.internal:11434/v1 --model qwen2.5:7b",
+            "# Start optional self-hosted Ollama profile and benchmark side-by-side vs Cloud API",
+            "docker compose --profile selfhost up -d ollama",
+            "docker compose exec ollama ollama pull qwen2.5:3b",
+            "python scripts/run_benchmarks.py --live-db --ollama-model qwen2.5:3b",
+            "",
+            "# Full Golden Dataset evaluation against Gemini / Groq / OpenRouter (requires real key in .env)",
+            "python scripts/run_benchmarks.py --live --provider gemini",
             "```",
             "",
         ]
@@ -545,7 +686,30 @@ def _render_markdown(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run Corbenix evaluation suites and update docs/BENCHMARKS.md.")
-    parser.add_argument("--live", action="store_true", help="Include live external/Ollama LLM evaluation.")
+    parser.add_argument(
+        "--live", action="store_true", help="Include live external/Ollama LLM evaluation."
+    )
+    parser.add_argument(
+        "--live-db",
+        action="store_true",
+        help="Read active Cloud LLM config from DB in memory only (zero printed secrets) and run 12-sample benchmark.",
+    )
+    parser.add_argument(
+        "--ollama-model",
+        default="",
+        help="Self-hosted Ollama model tag (e.g. qwen2.5:7b) to run side-by-side 12-sample comparison.",
+    )
+    parser.add_argument(
+        "--ollama-url",
+        default="",
+        help="OpenAI-compatible Ollama endpoint (defaults to http://ollama:11434/v1 in docker or http://localhost:11434/v1 locally).",
+    )
+    parser.add_argument(
+        "--pacing-seconds",
+        type=float,
+        default=4.5,
+        help="Polite delay in seconds between --live-db cloud calls to stay within Free Tier RPM.",
+    )
     parser.add_argument(
         "--provider",
         choices=("auto", "gemini", "groq", "openrouter", "openai_compatible"),
@@ -586,6 +750,8 @@ def main(argv: list[str] | None = None) -> int:
     rag_micro = _measure_chunker_and_budget(runner)
     watcher_info, docker_info = _measure_watcher_and_docker()
     live_info = _run_live_eval(runner, args)
+    cloud_bench = _run_live_db_benchmark(runner, args)
+    ollama_bench = _run_ollama_benchmark(runner, args)
 
     generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     markdown = _render_markdown(
@@ -602,6 +768,8 @@ def main(argv: list[str] | None = None) -> int:
         watcher_info=watcher_info,
         docker_info=docker_info,
         live_info=live_info,
+        cloud_bench=cloud_bench,
+        ollama_bench=ollama_bench,
     )
 
     out_path = Path(args.output)
@@ -615,6 +783,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  - Watchdog Tests  : {watcher_info['tests_status']} (RSS={watcher_info['rss_mib']} MiB)")
     print(f"  - Docker Stack RSS: {docker_info['total_mib']} MiB ({docker_info['total_gib']} GiB)")
     print(f"  - Live Eval (--live): {live_info['status']}")
+    print(f"  - Cloud API (--live-db): {cloud_bench['status']}")
+    print(f"  - Ollama (--ollama-model): {ollama_bench['status']}")
 
     all_core_ok = (
         inbox_res.returncode == 0
@@ -623,6 +793,8 @@ def main(argv: list[str] | None = None) -> int:
         and rag_micro.get("status") == "PASS"
         and watcher_info["tests_status"] == "PASS"
         and live_info["status"] != "FAIL"
+        and cloud_bench["status"] != "FAIL"
+        and ollama_bench["status"] != "FAIL"
     )
     return 0 if all_core_ok else 1
 

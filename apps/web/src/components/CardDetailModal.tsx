@@ -18,9 +18,11 @@ import {
   useTaskDetailQuery,
   useUploadContextDocumentMutation,
 } from "../api/hooks";
+import { useLocale } from "../i18n/LocaleContext";
 import {
   LIFE_AREAS,
   LIFE_AREA_LABELS,
+  LIFE_AREA_LABELS_EN,
   type ContextAskResponse,
   type LifeArea,
   type TaskSummary,
@@ -35,13 +37,15 @@ import {
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const ALLOWED_UPLOAD_EXTENSIONS = [".pdf", ".md", ".markdown", ".txt"] as const;
 
-const MATCHED_BY_LABELS: Record<string, { label: string; cls: string }> = {
+const MATCHED_BY_LABELS: Record<string, { label: string; labelEn: string; cls: string }> = {
   fts: {
     label: "Từ khóa",
+    labelEn: "Keyword",
     cls: "border-slate-ink/35 bg-slate-tint text-slate-ink",
   },
   vector: {
     label: "Ngữ nghĩa",
+    labelEn: "Semantic",
     cls: "border-olive/45 bg-olive-tint text-olive-ink",
   },
 };
@@ -67,6 +71,7 @@ export function CardDetailModal({
   onRequestDelete,
   onInspectRaw,
 }: CardDetailModalProps) {
+  const { locale, t } = useLocale();
   const detailQuery = useTaskDetailQuery(task?.id ?? null);
   const createContextMutation = useCreateContextItemMutation();
   const uploadDocMutation = useUploadContextDocumentMutation();
@@ -144,7 +149,7 @@ export function CardDetailModal({
     event.preventDefault();
     const trimmedTitle = title.trim();
     if (!trimmedTitle) {
-      setValidationError("Vui lòng nhập tiêu đề công việc.");
+      setValidationError(t("Vui lòng nhập tiêu đề công việc.", "Please enter a task title."));
       return;
     }
     setValidationError(null);
@@ -173,12 +178,17 @@ export function CardDetailModal({
     event.preventDefault();
     const trimmedTitle = ctxTitle.trim();
     if (!trimmedTitle) {
-      setCtxError("Vui lòng nhập tiêu đề tài liệu.");
+      setCtxError(t("Vui lòng nhập tiêu đề tài liệu.", "Please enter a document title."));
       return;
     }
     const trimmedUrl = ctxUrl.trim();
     if (trimmedUrl && !isSafeHttpUrl(trimmedUrl)) {
-      setCtxError("Liên kết chỉ hỗ trợ định dạng http:// hoặc https://.");
+      setCtxError(
+        t(
+          "Liên kết chỉ hỗ trợ định dạng http:// hoặc https://.",
+          "URL must use http:// or https://."
+        )
+      );
       return;
     }
     setCtxError(null);
@@ -195,7 +205,11 @@ export function CardDetailModal({
       setCtxContent("");
       setCtxFormOpen(false);
     } catch (err) {
-      setCtxError(err instanceof Error ? err.message : "Không thể lưu tài liệu liên quan.");
+      setCtxError(
+        err instanceof Error
+          ? err.message
+          : t("Không thể lưu tài liệu liên quan.", "Could not save reference item.")
+      );
     }
   };
 
@@ -210,17 +224,24 @@ export function CardDetailModal({
     );
     if (!hasAllowedExt) {
       setUploadNotice(null);
-      setUploadError("Chỉ hỗ trợ tệp định dạng .pdf, .md hoặc .txt.");
+      setUploadError(
+        t(
+          "Chỉ hỗ trợ tệp định dạng .pdf, .md hoặc .txt.",
+          "Only .pdf, .md, or .txt files are supported."
+        )
+      );
       return;
     }
     if (selected.size === 0) {
       setUploadNotice(null);
-      setUploadError("Tệp tải lên đang rỗng (0 bytes).");
+      setUploadError(t("Tệp tải lên đang rỗng (0 bytes).", "Uploaded file is empty (0 bytes)."));
       return;
     }
     if (selected.size > MAX_UPLOAD_BYTES) {
       setUploadNotice(null);
-      setUploadError("Tệp vượt quá giới hạn dung lượng 10 MB.");
+      setUploadError(
+        t("Tệp vượt quá giới hạn dung lượng 10 MB.", "File exceeds the 10 MB size limit.")
+      );
       return;
     }
 
@@ -233,13 +254,18 @@ export function CardDetailModal({
         task_id: task.id,
       });
       setUploadNotice(
-        `Đã tách ${res.chunks_created} đoạn từ ${res.filename} (${res.page_count} trang · ~${res.estimated_tokens} token).`
+        t(
+          `Đã tách ${res.chunks_created} đoạn từ ${res.filename} (${res.page_count} trang · ~${res.estimated_tokens} token).`,
+          `Indexed ${res.chunks_created} chunks from ${res.filename} (${res.page_count} pages · ~${res.estimated_tokens} tokens).`
+        )
       );
       setRagOpen(true);
       await detailQuery.refetch();
     } catch (err) {
       setUploadError(
-        err instanceof Error ? err.message : "Không thể xử lý tệp tài liệu tải lên."
+        err instanceof Error
+          ? err.message
+          : t("Không thể xử lý tệp tài liệu tải lên.", "Could not process uploaded document.")
       );
     }
   };
@@ -248,7 +274,9 @@ export function CardDetailModal({
     event.preventDefault();
     const trimmed = ragQuestion.trim();
     if (!trimmed) {
-      setRagError("Vui lòng nhập câu hỏi để tra cứu tài liệu.");
+      setRagError(
+        t("Vui lòng nhập câu hỏi để tra cứu tài liệu.", "Please enter a question to query documents.")
+      );
       return;
     }
     setRagError(null);
@@ -262,7 +290,9 @@ export function CardDetailModal({
       setRagResult(res);
     } catch (err) {
       setRagError(
-        err instanceof Error ? err.message : "Không thể truy vấn tài liệu lúc này."
+        err instanceof Error
+          ? err.message
+          : t("Không thể truy vấn tài liệu lúc này.", "Could not query documents right now.")
       );
     }
   };
@@ -277,12 +307,12 @@ export function CardDetailModal({
       <div className="codex-card w-full max-w-3xl max-h-[90vh] overflow-y-auto shadow-xl">
         <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-aged-stone bg-parchment/55">
           <h2 id="card-detail-heading" className="font-serif text-[20px] font-semibold text-iron-ink">
-            Chi tiết thẻ công việc
+            {t("Chi tiết thẻ công việc", "Task Details")}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Đóng chi tiết thẻ"
+            aria-label={t("Đóng chi tiết thẻ", "Close task details")}
             className="p-1.5 rounded-lg text-muted-stone hover:text-iron-ink hover:bg-aged-stone/40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
           >
             <X className="w-4 h-4" aria-hidden="true" />
@@ -293,7 +323,7 @@ export function CardDetailModal({
           <form onSubmit={(e) => void handleSave(e)} className="space-y-4" noValidate>
             <div>
               <label htmlFor="detail-title" className="block text-sm font-medium text-iron-ink mb-1.5">
-                Tiêu đề <span className="text-crimson-ink">*</span>
+                {t("Tiêu đề", "Title")} <span className="text-crimson-ink">*</span>
               </label>
               <input
                 id="detail-title"
@@ -307,7 +337,7 @@ export function CardDetailModal({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label htmlFor="detail-area" className="block text-sm font-medium text-iron-ink mb-1.5">
-                  Mảng
+                  {t("Mảng", "Area")}
                 </label>
                 <select
                   id="detail-area"
@@ -317,7 +347,7 @@ export function CardDetailModal({
                 >
                   {LIFE_AREAS.map((area) => (
                     <option key={area} value={area}>
-                      {LIFE_AREA_LABELS[area]}
+                      {locale === "en" ? LIFE_AREA_LABELS_EN[area] : LIFE_AREA_LABELS[area]}
                     </option>
                   ))}
                 </select>
@@ -325,7 +355,7 @@ export function CardDetailModal({
 
               <div>
                 <label htmlFor="detail-column" className="block text-sm font-medium text-iron-ink mb-1.5">
-                  Cột trên bảng
+                  {t("Cột trên bảng", "Board Column")}
                 </label>
                 <select
                   id="detail-column"
@@ -333,16 +363,16 @@ export function CardDetailModal({
                   onChange={(e) => setColumnChoice(e.target.value as CardColumnChoice)}
                   className="w-full rounded-xl border-[1.5px] border-aged-stone bg-white/85 px-3 py-2 text-sm text-iron-ink cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
                 >
-                  <option value="priority">Ưu tiên hôm nay</option>
-                  <option value="todo">Cần làm</option>
-                  <option value="in_progress">Đang làm</option>
-                  <option value="done">Đã xong</option>
+                  <option value="priority">{t("Ưu tiên hôm nay", "Today Focus")}</option>
+                  <option value="todo">{t("Cần làm", "To Do")}</option>
+                  <option value="in_progress">{t("Đang làm", "In Progress")}</option>
+                  <option value="done">{t("Đã xong", "Done")}</option>
                 </select>
               </div>
 
               <div>
                 <label htmlFor="detail-due" className="block text-sm font-medium text-iron-ink mb-1.5">
-                  Hạn hoàn thành
+                  {t("Hạn hoàn thành", "Due Date")}
                 </label>
                 <input
                   id="detail-due"
@@ -356,7 +386,7 @@ export function CardDetailModal({
 
             <div>
               <label htmlFor="detail-desc" className="block text-sm font-medium text-iron-ink mb-1.5">
-                Mô tả / Ghi chú
+                {t("Mô tả / Ghi chú", "Description / Notes")}
               </label>
               <textarea
                 id="detail-desc"
@@ -376,7 +406,7 @@ export function CardDetailModal({
                     onChange={(e) => setIsImportant(e.target.checked)}
                     className="rounded border-aged-stone text-forest-moss focus:ring-forest-moss cursor-pointer"
                   />
-                  <span>Đánh dấu quan trọng</span>
+                  <span>{t("Đánh dấu quan trọng", "Mark important")}</span>
                 </label>
 
                 {task.inbox_unreviewed && (
@@ -387,7 +417,7 @@ export function CardDetailModal({
                       onChange={(e) => setMarkReviewed(e.target.checked)}
                       className="rounded border-aged-stone text-plum-ink focus:ring-plum-ink cursor-pointer"
                     />
-                    <span>Đã rà soát tin hộp thư</span>
+                    <span>{t("Đã rà soát tin hộp thư", "Mark inbox reviewed")}</span>
                   </label>
                 )}
 
@@ -398,7 +428,7 @@ export function CardDetailModal({
                     className="inline-flex items-center gap-1 rounded-lg border border-aged-stone bg-vellum px-2.5 py-1 text-[13px] font-medium text-iron-ink hover:bg-parchment cursor-pointer whitespace-nowrap"
                   >
                     <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Tin nhắn gốc</span>
+                    <span>{t("Tin nhắn gốc", "Original message")}</span>
                   </button>
                 )}
               </div>
@@ -410,21 +440,21 @@ export function CardDetailModal({
                   className="inline-flex items-center gap-1 rounded-lg border border-wax-crimson/45 bg-ivory hover:bg-crimson-tint px-2.5 py-1.5 text-[13px] font-medium text-crimson-ink cursor-pointer whitespace-nowrap"
                 >
                   <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Xóa</span>
+                  <span>{t("Xóa", "Delete")}</span>
                 </button>
                 <button
                   type="button"
                   onClick={onClose}
                   className="rounded-lg border border-aged-stone bg-ivory hover:bg-parchment px-3 py-1.5 text-[13px] font-medium text-iron-ink cursor-pointer whitespace-nowrap"
                 >
-                  Đóng
+                  {t("Đóng", "Close")}
                 </button>
                 <button
                   type="submit"
                   disabled={isSaving}
                   className="rounded-lg bg-forest-moss hover:bg-forest-deep disabled:opacity-60 px-3.5 py-1.5 text-[13px] font-medium text-sidebar-ink cursor-pointer whitespace-nowrap"
                 >
-                  {isSaving ? "Đang lưu..." : "Lưu"}
+                  {isSaving ? t("Đang lưu...", "Saving...") : t("Lưu", "Save")}
                 </button>
               </div>
             </div>
@@ -446,7 +476,7 @@ export function CardDetailModal({
               <div className="flex items-center gap-2">
                 <BookOpen className="w-4 h-4 text-forest-ink" aria-hidden="true" />
                 <h3 className="font-serif text-[16px] font-semibold text-iron-ink tabular-nums">
-                  Tài liệu liên quan ({contextPack.length})
+                  {t(`Tài liệu liên quan (${contextPack.length})`, `Linked Context (${contextPack.length})`)}
                 </h3>
               </div>
 
@@ -456,7 +486,7 @@ export function CardDetailModal({
                   type="file"
                   accept=".pdf,.md,.markdown,.txt"
                   onChange={(e) => void handleUploadFile(e)}
-                  aria-label="Chọn tệp PDF, Markdown hoặc TXT"
+                  aria-label={t("Chọn tệp PDF, Markdown hoặc TXT", "Select PDF, Markdown, or TXT file")}
                   className="hidden"
                 />
                 <button
@@ -471,7 +501,9 @@ export function CardDetailModal({
                     <Upload className="w-3.5 h-3.5 text-forest-ink" aria-hidden="true" />
                   )}
                   <span>
-                    {uploadDocMutation.isPending ? "Đang tách đoạn..." : "Tải file (PDF/MD)"}
+                    {uploadDocMutation.isPending
+                      ? t("Đang tách đoạn...", "Chunking file...")
+                      : t("Tải file (PDF/MD)", "Upload (PDF/MD)")}
                   </span>
                 </button>
 
@@ -481,7 +513,7 @@ export function CardDetailModal({
                   className="inline-flex items-center gap-1.5 rounded-xl border border-aged-stone bg-vellum px-3 py-1.5 text-[13px] font-medium text-iron-ink hover:bg-parchment cursor-pointer"
                 >
                   <BookPlus className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{ctxFormOpen ? "Ẩn biểu mẫu" : "Gắn tài liệu"}</span>
+                  <span>{ctxFormOpen ? t("Ẩn biểu mẫu", "Hide form") : t("Gắn tài liệu", "Attach note")}</span>
                 </button>
 
                 <button
@@ -491,7 +523,7 @@ export function CardDetailModal({
                   className="inline-flex items-center gap-1.5 rounded-xl border border-slate-ink/35 bg-slate-tint px-3 py-1.5 text-[13px] font-medium text-slate-ink hover:bg-parchment cursor-pointer"
                 >
                   <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Hỏi tài liệu (RAG)</span>
+                  <span>{t("Hỏi tài liệu (RAG)", "Ask Documents (RAG)")}</span>
                 </button>
               </div>
             </div>
@@ -510,7 +542,7 @@ export function CardDetailModal({
                   onClick={() => setUploadNotice(null)}
                   className="font-medium underline cursor-pointer shrink-0"
                 >
-                  Ẩn
+                  {t("Ẩn", "Dismiss")}
                 </button>
               </div>
             )}
@@ -531,24 +563,24 @@ export function CardDetailModal({
                   type="text"
                   value={ctxTitle}
                   onChange={(e) => setCtxTitle(e.target.value)}
-                  placeholder="Tiêu đề ghi chú / tài liệu..."
-                  aria-label="Tiêu đề tài liệu liên quan"
+                  placeholder={t("Tiêu đề ghi chú / tài liệu...", "Note / document title...")}
+                  aria-label={t("Tiêu đề tài liệu liên quan", "Reference document title")}
                   className="w-full rounded-xl border border-aged-stone bg-white px-3 py-1.5 text-sm text-iron-ink"
                 />
                 <input
                   type="url"
                   value={ctxUrl}
                   onChange={(e) => setCtxUrl(e.target.value)}
-                  placeholder="Liên kết tham khảo (https://...)"
-                  aria-label="Liên kết tài liệu liên quan"
+                  placeholder={t("Liên kết tham khảo (https://...)", "Reference URL (https://...)")}
+                  aria-label={t("Liên kết tài liệu liên quan", "Reference URL")}
                   className="w-full rounded-xl border border-aged-stone bg-white px-3 py-1.5 text-sm text-iron-ink"
                 />
                 <textarea
                   rows={2}
                   value={ctxContent}
                   onChange={(e) => setCtxContent(e.target.value)}
-                  placeholder="Nội dung tóm tắt..."
-                  aria-label="Nội dung tài liệu liên quan"
+                  placeholder={t("Nội dung tóm tắt...", "Summary notes...")}
+                  aria-label={t("Nội dung tài liệu liên quan", "Reference content")}
                   className="w-full rounded-xl border border-aged-stone bg-white px-3 py-1.5 text-sm text-iron-ink"
                 />
                 {ctxError && (
@@ -562,7 +594,9 @@ export function CardDetailModal({
                     disabled={createContextMutation.isPending}
                     className="rounded-xl bg-forest-moss hover:bg-forest-deep disabled:opacity-60 px-3.5 py-1.5 text-sm font-medium text-sidebar-ink cursor-pointer"
                   >
-                    {createContextMutation.isPending ? "Đang lưu..." : "Lưu tài liệu"}
+                    {createContextMutation.isPending
+                      ? t("Đang lưu...", "Saving...")
+                      : t("Lưu tài liệu", "Save note")}
                   </button>
                 </div>
               </form>
@@ -572,7 +606,10 @@ export function CardDetailModal({
               <div className="h-16 rounded-xl bg-parchment/50 animate-pulse" />
             ) : contextPack.length === 0 ? (
               <p className="text-[13px] text-muted-stone">
-                Chưa có ghi chú hay đường dẫn tham khảo nào gắn với thẻ này.
+                {t(
+                  "Chưa có ghi chú hay đường dẫn tham khảo nào gắn với thẻ này.",
+                  "No notes or reference links attached to this task yet."
+                )}
               </p>
             ) : (
               <ul className="space-y-2">
@@ -594,7 +631,7 @@ export function CardDetailModal({
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 text-[13px] font-medium text-slate-ink hover:underline shrink-0"
                           >
-                            <span>Mở nguồn</span>
+                            <span>{t("Mở nguồn", "Open link")}</span>
                             <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                           </a>
                         )}
@@ -611,26 +648,27 @@ export function CardDetailModal({
             {/* Compact Grounded Document RAG Panel */}
             {(ragOpen || contextPack.length > 0) && (
               <div
-                aria-label="Hỏi tài liệu RAG"
+                aria-label={t("Hỏi tài liệu RAG", "Ask Documents RAG")}
                 className="rounded-xl border border-aged-stone bg-vellum/65 p-3.5 space-y-3"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-iron-ink">
                     <Sparkles className="w-3.5 h-3.5 text-forest-ink" aria-hidden="true" />
-                    <span>Hỏi tài liệu (RAG)</span>
+                    <span>{t("Hỏi tài liệu (RAG)", "Ask Documents (RAG)")}</span>
                   </span>
                   {ragResult && (
                     <span className="text-[12px] text-muted-stone tabular-nums">
-                      Dùng {ragResult.token_budget.used_tokens} /{" "}
-                      {ragResult.token_budget.budget_tokens} token ·{" "}
-                      {ragResult.token_budget.chunks_used} đoạn trích
+                      {t(
+                        `Dùng ${ragResult.token_budget.used_tokens} / ${ragResult.token_budget.budget_tokens} token · ${ragResult.token_budget.chunks_used} đoạn trích`,
+                        `Used ${ragResult.token_budget.used_tokens} / ${ragResult.token_budget.budget_tokens} tokens · ${ragResult.token_budget.chunks_used} chunks`
+                      )}
                     </span>
                   )}
                 </div>
 
                 <form onSubmit={(e) => void handleAskRag(e)} className="flex gap-2" noValidate>
                   <label htmlFor="card-rag-question" className="sr-only">
-                    Câu hỏi tra cứu tài liệu
+                    {t("Câu hỏi tra cứu tài liệu", "Document query question")}
                   </label>
                   <input
                     id="card-rag-question"
@@ -640,7 +678,10 @@ export function CardDetailModal({
                       setRagQuestion(e.target.value);
                       if (ragError) setRagError(null);
                     }}
-                    placeholder="Hỏi nội dung trong các tài liệu đính kèm..."
+                    placeholder={t(
+                      "Hỏi nội dung trong các tài liệu đính kèm...",
+                      "Ask anything about the attached documents..."
+                    )}
                     className="flex-1 min-w-0 rounded-xl border border-aged-stone bg-white px-3 py-1.5 text-sm text-iron-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
                   />
                   <button
@@ -651,7 +692,7 @@ export function CardDetailModal({
                     {askRagMutation.isPending && (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
                     )}
-                    <span>{askRagMutation.isPending ? "Đang hỏi..." : "Hỏi AI"}</span>
+                    <span>{askRagMutation.isPending ? t("Đang hỏi...", "Asking...") : t("Hỏi AI", "Ask AI")}</span>
                   </button>
                 </form>
 
@@ -691,7 +732,7 @@ export function CardDetailModal({
                                         key={`${cite.item_id}-${channel}`}
                                         className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${meta.cls}`}
                                       >
-                                        {meta.label}
+                                        {locale === "en" ? meta.labelEn : meta.label}
                                       </span>
                                     );
                                   })}
@@ -702,7 +743,7 @@ export function CardDetailModal({
                                       rel="noopener noreferrer"
                                       className="inline-flex items-center gap-0.5 text-slate-ink hover:underline"
                                     >
-                                      <span>Nguồn</span>
+                                      <span>{t("Nguồn", "Source")}</span>
                                       <ExternalLink className="w-3 h-3" aria-hidden="true" />
                                     </a>
                                   )}

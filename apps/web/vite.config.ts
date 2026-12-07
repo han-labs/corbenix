@@ -14,6 +14,7 @@ export default defineConfig({
         skipWaiting: true,
       },
       includeAssets: [
+        "favicon.ico",
         "corbenic-login-bg.jpg",
         "logo-corbenix-official.jpg",
         "corbenix-castle-mark.png",
@@ -30,18 +31,18 @@ export default defineConfig({
         start_url: "/",
         icons: [
           {
-            src: "/pwa-192x192.png",
+            src: "/pwa-192x192.png?v=2",
             sizes: "192x192",
             type: "image/png",
           },
           {
-            src: "/pwa-512x512.png",
+            src: "/pwa-512x512.png?v=2",
             sizes: "512x512",
             type: "image/png",
             purpose: "any maskable",
           },
           {
-            src: "/logo-corbenix-official.jpg",
+            src: "/logo-corbenix-official.jpg?v=2",
             sizes: "1024x1024",
             type: "image/jpeg",
           },

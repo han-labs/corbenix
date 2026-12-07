@@ -1,3 +1,5 @@
+import type { Locale } from "../i18n/LocaleContext";
+
 const VN_TIMEZONE = "Asia/Ho_Chi_Minh";
 
 export function isSafeHttpUrl(url: string | null | undefined): url is string {
@@ -5,13 +7,18 @@ export function isSafeHttpUrl(url: string | null | undefined): url is string {
   return /^https?:\/\/\S+$/i.test(url.trim());
 }
 
-export function formatVnGreeting(now: Date = new Date()): string {
+export function formatVnGreeting(now: Date = new Date(), locale: Locale = "vi"): string {
   const hourStr = new Intl.DateTimeFormat("en-US", {
     timeZone: VN_TIMEZONE,
     hour: "numeric",
     hour12: false,
   }).format(now);
   const hour = Number.parseInt(hourStr, 10);
+  if (locale === "en") {
+    if (hour >= 5 && hour < 12) return "Good morning";
+    if (hour >= 12 && hour < 18) return "Good afternoon";
+    return "Good evening";
+  }
   if (hour >= 5 && hour < 11) return "Chào buổi sáng";
   if (hour >= 11 && hour < 14) return "Chào buổi trưa";
   if (hour >= 14 && hour < 18) return "Chào buổi chiều";
@@ -24,24 +31,27 @@ export function formatVnShortDate(yyyyMmDd: string): string {
   return `${parts[2]}/${parts[1]}`;
 }
 
-export function formatVnFullDate(now: Date = new Date()): string {
-  return new Intl.DateTimeFormat("vi-VN", {
+export function formatVnFullDate(now: Date = new Date(), locale: Locale = "vi"): string {
+  return new Intl.DateTimeFormat(locale === "en" ? "en-US" : "vi-VN", {
     timeZone: VN_TIMEZONE,
     weekday: "long",
     day: "2-digit",
-    month: "2-digit",
+    month: locale === "en" ? "short" : "2-digit",
     year: "numeric",
   }).format(now);
 }
 
-export function formatVnDateTime(iso: string | null | undefined): string {
-  if (!iso) return "Không đặt hạn";
+export function formatVnDateTime(
+  iso: string | null | undefined,
+  locale: Locale = "vi"
+): string {
+  if (!iso) return locale === "en" ? "No due date" : "Không đặt hạn";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return new Intl.DateTimeFormat("vi-VN", {
+  return new Intl.DateTimeFormat(locale === "en" ? "en-US" : "vi-VN", {
     timeZone: VN_TIMEZONE,
     day: "2-digit",
-    month: "2-digit",
+    month: locale === "en" ? "short" : "2-digit",
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
@@ -50,10 +60,15 @@ export function formatVnDateTime(iso: string | null | undefined): string {
 
 export function formatRelativeDeadline(
   iso: string | null | undefined,
-  now: Date = new Date()
+  now: Date = new Date(),
+  locale: Locale = "vi"
 ): { label: string; isOverdue: boolean; isUrgentSoon: boolean } {
   if (!iso) {
-    return { label: "Chưa đặt hạn", isOverdue: false, isUrgentSoon: false };
+    return {
+      label: locale === "en" ? "No due date" : "Chưa đặt hạn",
+      isOverdue: false,
+      isUrgentSoon: false,
+    };
   }
   const target = new Date(iso);
   if (Number.isNaN(target.getTime())) {
@@ -65,19 +80,27 @@ export function formatRelativeDeadline(
   if (diffMs < 0) {
     const label =
       absHours < 24
-        ? `Quá hạn ${Math.max(1, Math.round(absHours))} giờ`
-        : `Quá hạn ${Math.max(1, Math.round(absHours / 24))} ngày`;
+        ? locale === "en"
+          ? `Overdue ${Math.max(1, Math.round(absHours))}h`
+          : `Quá hạn ${Math.max(1, Math.round(absHours))} giờ`
+        : locale === "en"
+          ? `Overdue ${Math.max(1, Math.round(absHours / 24))}d`
+          : `Quá hạn ${Math.max(1, Math.round(absHours / 24))} ngày`;
     return { label, isOverdue: true, isUrgentSoon: true };
   }
   if (absHours <= 48) {
     const label =
       absHours < 1
-        ? `Còn ${Math.max(1, Math.round(diffMs / 60_000))} phút`
-        : `Còn ${Math.round(absHours)} giờ`;
+        ? locale === "en"
+          ? `Due in ${Math.max(1, Math.round(diffMs / 60_000))}m`
+          : `Còn ${Math.max(1, Math.round(diffMs / 60_000))} phút`
+        : locale === "en"
+          ? `Due in ${Math.round(absHours)}h`
+          : `Còn ${Math.round(absHours)} giờ`;
     return { label, isOverdue: false, isUrgentSoon: true };
   }
   return {
-    label: formatVnDateTime(iso),
+    label: formatVnDateTime(iso, locale),
     isOverdue: false,
     isUrgentSoon: false,
   };
@@ -118,32 +141,35 @@ export function currentVnYearMonth(now: Date = new Date()): string {
   return `${year}-${month}`;
 }
 
-export function formatSourceChannel(channel: string): string {
+export function formatSourceChannel(channel: string, locale: Locale = "vi"): string {
   switch (channel) {
     case "telegram_text":
-      return "Tin nhắn Telegram";
+      return locale === "en" ? "Telegram text" : "Tin nhắn Telegram";
     case "telegram_voice":
-      return "Tin nhắn thoại Telegram";
+      return locale === "en" ? "Telegram voice" : "Tin nhắn thoại Telegram";
     case "telegram_image":
-      return "Ảnh chụp từ Telegram";
+      return locale === "en" ? "Telegram image" : "Ảnh chụp từ Telegram";
     case "telegram_forward":
-      return "Tin nhắn chuyển tiếp";
+      return locale === "en" ? "Telegram forward" : "Tin nhắn chuyển tiếp";
     case "web":
-      return "Nhập nhanh trên web";
+      return locale === "en" ? "Web quick capture" : "Nhập nhanh trên web";
     default:
       return channel;
   }
 }
 
-export function formatApprovalActionType(actionType: string): string {
+export function formatApprovalActionType(
+  actionType: string,
+  locale: Locale = "vi"
+): string {
   switch (actionType) {
     case "update_task":
-      return "Đề xuất cập nhật việc";
+      return locale === "en" ? "Proposed task update" : "Đề xuất cập nhật việc";
     case "delete_task":
-      return "Đề xuất xóa việc";
+      return locale === "en" ? "Proposed task deletion" : "Đề xuất xóa việc";
     case "reschedule_task":
-      return "Đề xuất dời hạn";
+      return locale === "en" ? "Proposed reschedule" : "Đề xuất dời hạn";
     default:
-      return "Đề xuất thay đổi";
+      return locale === "en" ? "Proposed change" : "Đề xuất thay đổi";
   }
 }

@@ -30,7 +30,12 @@ from app.core.llm_router import (
 )
 from app.main import app as fastapi_app
 from app.modules.agent_chat import repository as chat_repo
-from app.modules.agent_chat.models import AgentChatMessage, AgentChatSummary, UserMemory
+from app.modules.agent_chat.models import (
+    AgentChatMessage,
+    AgentChatSummary,
+    AgentChatThread,
+    UserMemory,
+)
 from app.modules.agent_chat.tools import set_telegram_note_sender
 from app.modules.agent_config.models import AgentConfig
 from app.modules.approvals.models import PendingApproval
@@ -76,6 +81,7 @@ async def isolated_env(
         for model in (
             UserMemory,
             AgentChatSummary,
+            AgentChatThread,
             AgentChatMessage,
             PendingApproval,
             Task,

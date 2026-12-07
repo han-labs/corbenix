@@ -5,6 +5,7 @@ import logging
 from typing import Any
 import uuid
 
+from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings, get_settings
@@ -24,6 +25,9 @@ from app.modules.agent_chat.schemas import (
     ChatInlineApprovalSchema,
     ChatMessageSchema,
     ChatSendRequest,
+    ChatThreadCreateRequest,
+    ChatThreadDeleteResponse,
+    ChatThreadSummarySchema,
     ChatTurnResponse,
     ConsolidationResponse,
     UserMemoryDeleteResponse,
@@ -130,6 +134,61 @@ class AgentChatService:
         await self._session.commit()
         return ChatClearResponse(cleared=True, thread_id=thread_id)
 
+    async def list_threads(self) -> list[ChatThreadSummarySchema]:
+        """List non-Telegram web threads sorted newest-active first, auto-backfilling legacy threads."""
+        items, backfilled = await repository.list_threads_with_stats(
+            self._session,
+            user_id=self._user_id,
+        )
+        if backfilled:
+            await self._session.commit()
+        return [ChatThreadSummarySchema.model_validate(item) for item in items]
+
+    async def create_thread(
+        self, payload: ChatThreadCreateRequest | None = None
+    ) -> ChatThreadSummarySchema:
+        """Create a dedicated multi-thread Liod conversation session for Web UI."""
+        row = await repository.create_thread(
+            self._session,
+            user_id=self._user_id,
+            title=payload.title if payload is not None else None,
+        )
+        await self._session.commit()
+        await self._session.refresh(row)
+        return ChatThreadSummarySchema(
+            thread_id=row.thread_id,
+            title=row.title,
+            message_count=0,
+            last_message_preview="",
+            created_at=row.created_at,
+            updated_at=row.updated_at,
+        )
+
+    async def delete_thread(self, thread_id: str) -> ChatThreadDeleteResponse:
+        """Delete a web thread's messages, summaries, and metadata while keeping `user_memories` intact."""
+        tid = (thread_id or "").strip()
+        if not tid:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="thread_id không hợp lệ.",
+            )
+        if tid.lower() == repository.TELEGRAM_THREAD_ID:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Không thể xóa luồng hội thoại Telegram từ giao diện Web.",
+            )
+        deleted, deleted_messages = await repository.delete_thread_cascade(
+            self._session,
+            user_id=self._user_id,
+            thread_id=tid,
+        )
+        await self._session.commit()
+        return ChatThreadDeleteResponse(
+            deleted=deleted,
+            thread_id=tid,
+            deleted_messages=deleted_messages,
+        )
+
     async def send_message(
         self,
         payload: ChatSendRequest,
@@ -205,6 +264,14 @@ class AgentChatService:
             )
         except Exception:
             logger.debug("Post-turn rolling summary check skipped.", exc_info=True)
+
+        await repository.touch_or_create_thread(
+            self._session,
+            user_id=self._user_id,
+            thread_id=payload.thread_id,
+            first_user_message=payload.message,
+            now=assistant_created_at,
+        )
 
         await self._session.commit()
         await self._session.refresh(user_row)

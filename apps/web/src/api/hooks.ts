@@ -44,6 +44,7 @@ export const queryKeys = {
   digestSources: ["digest-sources"] as const,
   agentChatHistory: (threadId = "default") =>
     ["agent-chat-history", threadId] as const,
+  agentChatThreads: ["agent-chat-threads"] as const,
   agentMemories: ["agent-memories"] as const,
   trash: ["tasks-trash"] as const,
   mcpTools: ["mcp-tools"] as const,
@@ -563,6 +564,7 @@ export function useSendAgentChatMutation() {
         }
       );
       void qc.invalidateQueries({ queryKey: queryKeys.agentChatHistory(tid) });
+      void qc.invalidateQueries({ queryKey: queryKeys.agentChatThreads });
       void qc.invalidateQueries({ queryKey: queryKeys.agentMemories });
       void qc.invalidateQueries({ queryKey: ["telemetry-summary"] });
       void qc.invalidateQueries({ queryKey: ["telemetry-ai-surfaces"] });
@@ -582,6 +584,37 @@ export function useClearAgentChatMutation() {
   return useMutation({
     mutationFn: (threadId: string) => corbenixApi.clearAgentChatHistory(threadId),
     onSuccess: (_data, threadId) => {
+      void qc.invalidateQueries({ queryKey: queryKeys.agentChatHistory(threadId) });
+      void qc.invalidateQueries({ queryKey: queryKeys.agentChatThreads });
+    },
+  });
+}
+
+export function useAgentChatThreadsQuery(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.agentChatThreads,
+    queryFn: () => corbenixApi.listAgentChatThreads(),
+    enabled,
+    staleTime: 15_000,
+  });
+}
+
+export function useCreateAgentChatThreadMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (title?: string | null) => corbenixApi.createAgentChatThread(title),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.agentChatThreads });
+    },
+  });
+}
+
+export function useDeleteAgentChatThreadMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (threadId: string) => corbenixApi.deleteAgentChatThread(threadId),
+    onSuccess: (_data, threadId) => {
+      void qc.invalidateQueries({ queryKey: queryKeys.agentChatThreads });
       void qc.invalidateQueries({ queryKey: queryKeys.agentChatHistory(threadId) });
     },
   });

@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { AlertTriangle, X } from "lucide-react";
+import { useLocale } from "../i18n/LocaleContext";
 import type { TaskSummary } from "../types/corbenix";
 
 interface DeleteConfirmModalProps {
@@ -17,6 +18,8 @@ export function DeleteConfirmModal({
   onCancel,
   onConfirm,
 }: DeleteConfirmModalProps) {
+  const { locale, t } = useLocale();
+
   useEffect(() => {
     if (!task) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -40,13 +43,13 @@ export function DeleteConfirmModal({
           <div className="flex items-center gap-2 text-crimson-ink">
             <AlertTriangle className="w-5 h-5" aria-hidden="true" />
             <h2 id="delete-modal-heading" className="font-serif text-[18px] font-semibold">
-              Xác nhận xóa công việc
+              {t("Xác nhận xóa công việc", "Confirm delete task")}
             </h2>
           </div>
           <button
             type="button"
             onClick={onCancel}
-            aria-label="Đóng xác nhận xóa"
+            aria-label={t("Đóng xác nhận xóa", "Close delete confirmation")}
             className="p-1.5 rounded-lg text-muted-stone hover:text-iron-ink cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
           >
             <X className="w-4 h-4" aria-hidden="true" />
@@ -55,10 +58,19 @@ export function DeleteConfirmModal({
 
         <div className="p-6 space-y-4">
           <p className="text-sm text-iron-ink leading-relaxed">
-            Bạn có chắc muốn chuyển công việc{" "}
-            <span className="font-semibold break-words">&ldquo;{task.title}&rdquo;</span> vào
-            Thùng rác? Bạn có thể khôi phục trong 7 ngày và thao tác này không làm mất trí nhớ của
-            Liod.
+            {locale === "en" ? (
+              <>
+                Move task <span className="font-semibold break-words">&ldquo;{task.title}&rdquo;</span>{" "}
+                to Trash? You can restore it within 7 days, and Liod&apos;s memories will be preserved.
+              </>
+            ) : (
+              <>
+                Bạn có chắc muốn chuyển công việc{" "}
+                <span className="font-semibold break-words">&ldquo;{task.title}&rdquo;</span> vào
+                Thùng rác? Bạn có thể khôi phục trong 7 ngày và thao tác này không làm mất trí nhớ của
+                Liod.
+              </>
+            )}
           </p>
 
           {errorMessage && (
@@ -76,7 +88,7 @@ export function DeleteConfirmModal({
               onClick={onCancel}
               className="rounded-xl border border-aged-stone bg-ivory px-4 py-2 text-sm font-medium text-iron-ink hover:bg-parchment cursor-pointer"
             >
-              Hủy
+              {t("Hủy", "Cancel")}
             </button>
             <button
               type="button"
@@ -84,7 +96,7 @@ export function DeleteConfirmModal({
               onClick={() => void onConfirm(task.id)}
               className="rounded-xl bg-wax-crimson px-5 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-60 cursor-pointer"
             >
-              {isDeleting ? "Đang xóa..." : "Xóa việc"}
+              {isDeleting ? t("Đang xóa...", "Deleting...") : t("Xóa việc", "Delete task")}
             </button>
           </div>
         </div>

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AlertCircle, FileText, Image as ImageIcon, Mic, X } from "lucide-react";
 import { fetchAuthenticatedMediaBlobUrl } from "../api/client";
 import { useInboxRawQuery } from "../api/hooks";
+import { useLocale } from "../i18n/LocaleContext";
 import type { InboxRawRecord } from "../types/corbenix";
 import { formatSourceChannel, formatVnDateTime } from "../utils/format";
 
@@ -10,14 +11,18 @@ interface RawProvenanceDrawerProps {
   onClose: () => void;
 }
 
-const PROCESSING_STATUS_LABELS: Record<InboxRawRecord["processing_status"], string> = {
-  pending: "Đang xử lý",
-  processed: "Đã phân tích xong",
-  fallback_raw: "Đã lưu bản gốc",
-  failed: "Gặp lỗi xử lý",
+const PROCESSING_STATUS_LABELS: Record<
+  InboxRawRecord["processing_status"],
+  { vi: string; en: string }
+> = {
+  pending: { vi: "Đang xử lý", en: "Processing" },
+  processed: { vi: "Đã phân tích xong", en: "Processed" },
+  fallback_raw: { vi: "Đã lưu bản gốc", en: "Saved as raw" },
+  failed: { vi: "Gặp lỗi xử lý", en: "Processing failed" },
 };
 
 export function RawProvenanceDrawer({ rawId, onClose }: RawProvenanceDrawerProps) {
+  const { locale, t } = useLocale();
   const { data, isLoading, isError, error } = useInboxRawQuery(rawId);
   const [mediaObjectUrl, setMediaObjectUrl] = useState<string | null>(null);
   const [mediaLoading, setMediaLoading] = useState(false);
@@ -57,7 +62,7 @@ export function RawProvenanceDrawer({ rawId, onClose }: RawProvenanceDrawerProps
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
-        const msg = err instanceof Error ? err.message : "Không tải được ảnh đính kèm.";
+        const msg = err instanceof Error ? err.message : "__MEDIA_LOAD_ERROR__";
         setMediaError(msg);
         setMediaLoading(false);
       });
@@ -84,13 +89,13 @@ export function RawProvenanceDrawer({ rawId, onClose }: RawProvenanceDrawerProps
           <div className="flex items-center gap-2.5">
             <FileText className="w-5 h-5 text-forest-ink" aria-hidden="true" />
             <h2 id="raw-drawer-heading" className="font-serif text-[20px] font-semibold text-iron-ink">
-              Xem tin nhắn gốc
+              {t("Xem tin nhắn gốc", "Original Message")}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Đóng khung tin nhắn gốc"
+            aria-label={t("Đóng khung tin nhắn gốc", "Close original message drawer")}
             className="p-1.5 rounded-lg text-muted-stone hover:text-iron-ink hover:bg-aged-stone/40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
           >
             <X className="w-4 h-4" aria-hidden="true" />
@@ -112,7 +117,9 @@ export function RawProvenanceDrawer({ rawId, onClose }: RawProvenanceDrawerProps
             >
               <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
               <span>
-                {error instanceof Error ? error.message : "Không tải được tin nhắn gốc."}
+                {error instanceof Error
+                  ? error.message
+                  : t("Không tải được tin nhắn gốc.", "Could not load original message.")}
               </span>
             </div>
           )}
@@ -121,31 +128,36 @@ export function RawProvenanceDrawer({ rawId, onClose }: RawProvenanceDrawerProps
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl bg-vellum/70 border border-aged-stone p-4 text-sm">
                 <div>
-                  <p className="text-[13px] text-muted-stone">Kênh tiếp nhận</p>
+                  <p className="text-[13px] text-muted-stone">{t("Kênh tiếp nhận", "Channel")}</p>
                   <p className="font-medium text-iron-ink">
-                    {formatSourceChannel(data.source_channel)}
+                    {formatSourceChannel(data.source_channel, locale)}
                   </p>
                 </div>
                 <div>
-                  <p className="text-[13px] text-muted-stone">Thời gian nhận</p>
-                  <p className="text-iron-ink tabular-nums">{formatVnDateTime(data.created_at)}</p>
-                </div>
-                <div>
-                  <p className="text-[13px] text-muted-stone">Trạng thái xử lý</p>
-                  <p className="font-medium text-iron-ink">
-                    {PROCESSING_STATUS_LABELS[data.processing_status] ?? data.processing_status}
+                  <p className="text-[13px] text-muted-stone">{t("Thời gian nhận", "Received at")}</p>
+                  <p className="text-iron-ink tabular-nums">
+                    {formatVnDateTime(data.created_at, locale)}
                   </p>
                 </div>
                 <div>
-                  <p className="text-[13px] text-muted-stone">Mã bản ghi</p>
+                  <p className="text-[13px] text-muted-stone">{t("Trạng thái xử lý", "Processing status")}</p>
+                  <p className="font-medium text-iron-ink">
+                    {PROCESSING_STATUS_LABELS[data.processing_status]?.[locale] ??
+                      data.processing_status}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[13px] text-muted-stone">{t("Mã bản ghi", "Record ID")}</p>
                   <p className="text-muted-stone tabular-nums truncate">{data.id}</p>
                 </div>
               </div>
 
               <div className="space-y-2">
-                <h3 className="text-sm font-semibold text-iron-ink">Nội dung gốc nguyên bản</h3>
+                <h3 className="text-sm font-semibold text-iron-ink">
+                  {t("Nội dung gốc nguyên bản", "Verbatim Raw Content")}
+                </h3>
                 <pre className="whitespace-pre-wrap break-words rounded-xl border border-aged-stone bg-white/80 p-4 text-sm font-sans text-iron-ink leading-relaxed">
-                  {data.raw_text || "(Không có nội dung văn bản)"}
+                  {data.raw_text || t("(Không có nội dung văn bản)", "(No text content)")}
                 </pre>
               </div>
 
@@ -154,7 +166,7 @@ export function RawProvenanceDrawer({ rawId, onClose }: RawProvenanceDrawerProps
                   <div className="flex items-center gap-2">
                     <Mic className="w-4 h-4 text-slate-ink" aria-hidden="true" />
                     <h3 className="text-sm font-semibold text-slate-ink">
-                      Bản chép lời thoại (lưu lâu dài)
+                      {t("Bản chép lời thoại (lưu lâu dài)", "Voice Transcript (retained)")}
                     </h3>
                   </div>
                   <pre className="whitespace-pre-wrap break-words rounded-xl border border-aged-stone bg-vellum/60 p-4 text-sm font-sans text-iron-ink leading-relaxed">
@@ -162,7 +174,10 @@ export function RawProvenanceDrawer({ rawId, onClose }: RawProvenanceDrawerProps
                   </pre>
                   {data.media_purged_at && (
                     <p className="text-[13px] text-muted-stone tabular-nums">
-                      Tệp âm thanh gốc đã tự động dọn sau 7 ngày vào {formatVnDateTime(data.media_purged_at)}.
+                      {t(
+                        `Tệp âm thanh gốc đã tự động dọn sau 7 ngày vào ${formatVnDateTime(data.media_purged_at, "vi")}.`,
+                        `Original audio file was automatically purged after 7 days on ${formatVnDateTime(data.media_purged_at, "en")}.`
+                      )}
                     </p>
                   )}
                 </div>
@@ -172,7 +187,9 @@ export function RawProvenanceDrawer({ rawId, onClose }: RawProvenanceDrawerProps
                 <div className="space-y-2.5">
                   <div className="flex items-center gap-2">
                     <ImageIcon className="w-4 h-4 text-forest-ink" aria-hidden="true" />
-                    <h3 className="text-sm font-semibold text-forest-ink">Ảnh chụp đính kèm</h3>
+                    <h3 className="text-sm font-semibold text-forest-ink">
+                      {t("Ảnh chụp đính kèm", "Attached Image")}
+                    </h3>
                   </div>
 
                   {mediaLoading && (
@@ -184,14 +201,19 @@ export function RawProvenanceDrawer({ rawId, onClose }: RawProvenanceDrawerProps
                       role="alert"
                       className="rounded-xl border border-wax-crimson/45 bg-crimson-tint px-3.5 py-2.5 text-sm text-crimson-ink"
                     >
-                      {mediaError}
+                      {mediaError === "__MEDIA_LOAD_ERROR__"
+                        ? t("Không tải được ảnh đính kèm.", "Could not load attached image.")
+                        : mediaError}
                     </div>
                   )}
 
                   {mediaObjectUrl && (
                     <img
                       src={mediaObjectUrl}
-                      alt={`Ảnh đính kèm của bản ghi ${data.id}`}
+                      alt={t(
+                        `Ảnh đính kèm của bản ghi ${data.id}`,
+                        `Attached image for record ${data.id}`
+                      )}
                       className="w-full rounded-xl border border-aged-stone bg-vellum object-contain max-h-96"
                     />
                   )}

@@ -16,6 +16,7 @@ import {
   useUpdateWatchdogConfigMutation,
   useWatchdogConfigQuery,
 } from "../api/hooks";
+import { useLocale } from "../i18n/LocaleContext";
 import type {
   WatchdogConfigUpdateInput,
   WatchdogConnectionState,
@@ -58,6 +59,7 @@ export function AgentStationView({
   dismissingSessionKey = null,
   onDismissWatcherSession,
 }: AgentStationViewProps) {
+  const { locale, t } = useLocale();
   const configQuery = useWatchdogConfigQuery(true);
   const updateMutation = useUpdateWatchdogConfigMutation();
   const testAlertMutation = useTestWatchdogAlertMutation();
@@ -95,12 +97,18 @@ export function AgentStationView({
       await updateMutation.mutateAsync(form);
       setSaveNotice({
         kind: "success",
-        text: "Đã lưu cấu hình theo dõi và cảnh báo Telegram.",
+        text: t(
+          "Đã lưu cấu hình theo dõi và cảnh báo Telegram.",
+          "Saved monitoring and Telegram alert configuration."
+        ),
       });
     } catch (err) {
       setSaveNotice({
         kind: "error",
-        text: err instanceof Error ? err.message : "Không lưu được cấu hình Trạm Agent.",
+        text:
+          err instanceof Error
+            ? err.message
+            : t("Không lưu được cấu hình Trạm Agent.", "Could not save Agent Station settings."),
       });
     }
   }
@@ -112,7 +120,11 @@ export function AgentStationView({
       setTestResult(res);
     } catch (err) {
       setTestResult(null);
-      setTestError(err instanceof Error ? err.message : "Không gửi được cảnh báo thử.");
+      setTestError(
+        err instanceof Error
+          ? err.message
+          : t("Không gửi được cảnh báo thử.", "Could not send test alert.")
+      );
     }
   }
 
@@ -124,44 +136,56 @@ export function AgentStationView({
           <div className="flex items-center gap-2">
             <Radio className="w-5 h-5 text-forest-ink shrink-0" aria-hidden="true" />
             <h1 className="font-serif text-[24px] leading-tight font-semibold text-iron-ink">
-              Trạm Agent
+              {t("Trạm Agent", "Agent Station")}
             </h1>
           </div>
           <p className="text-sm text-muted-stone leading-relaxed">
-            Theo dõi Codex &amp; Antigravity theo thời gian thực và gửi thông báo qua Telegram.
+            {t(
+              "Theo dõi Codex & Antigravity theo thời gian thực và gửi thông báo qua Telegram.",
+              "Monitor local Codex & Antigravity sessions in real time with Telegram notifications."
+            )}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <WatchdogConnectionPill state={watcherConnectionState} />
           <span className="rounded-full border border-aged-stone bg-vellum px-2.5 py-0.5 text-[12px] font-medium text-muted-stone tabular-nums">
-            {watcherSessions.length} phiên
+            {watcherSessions.length}{" "}
+            {t("phiên", watcherSessions.length === 1 ? "session" : "sessions")}
           </span>
         </div>
       </header>
 
       {/* Section 1: Realtime Local Coding Agent Sessions */}
-      <section aria-label="Phiên đang chạy" className="codex-card overflow-hidden">
+      <section aria-label={t("Phiên đang chạy", "Running sessions")} className="codex-card overflow-hidden">
         <div className="px-6 py-4 border-b border-aged-stone/75 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Terminal className="w-4 h-4 text-forest-ink shrink-0" aria-hidden="true" />
             <h2 className="font-serif text-[19px] font-semibold text-iron-ink">
-              Phiên đang chạy (Realtime)
+              {t("Phiên đang chạy (Realtime)", "Running Sessions (Realtime)")}
             </h2>
           </div>
           <span className="text-[13px] text-muted-stone">
-            Cập nhật tức thì qua WebSocket từ máy cá nhân
+            {t(
+              "Cập nhật tức thì qua WebSocket từ máy cá nhân",
+              "Streamed live over WebSocket from your local machine"
+            )}
           </span>
         </div>
 
         {watcherSessions.length === 0 ? (
           <div className="px-6 py-6 text-sm text-muted-stone space-y-1 bg-ivory/60">
             <p className="font-medium text-iron-ink">
-              Chưa có phiên Codex hoặc Antigravity nào đang chạy trên máy.
+              {t(
+                "Chưa có phiên Codex hoặc Antigravity nào đang chạy trên máy.",
+                "No active Codex or Antigravity sessions detected on this machine."
+              )}
             </p>
             <p className="text-[13px] text-muted-stone">
-              Khi agent cục bộ gửi nhịp tim (heartbeat) hoặc gặp trạng thái chờ duyệt, thẻ phiên sẽ
-              tự xuất hiện tại đây.
+              {t(
+                "Khi agent cục bộ gửi nhịp tim (heartbeat) hoặc gặp trạng thái chờ duyệt, thẻ phiên sẽ tự xuất hiện tại đây.",
+                "When a local agent sends a heartbeat or requests approval, its session card will appear here automatically."
+              )}
             </p>
           </div>
         ) : (
@@ -185,7 +209,7 @@ export function AgentStationView({
                         </span>
                       )}
                       <span className="text-[12px] text-muted-stone tabular-nums">
-                        Cập nhật: {formatVnDateTime(session.last_heartbeat_at)}
+                        {t("Cập nhật", "Updated")}: {formatVnDateTime(session.last_heartbeat_at, locale)}
                       </span>
                     </div>
                     {session.summary && (
@@ -203,7 +227,9 @@ export function AgentStationView({
                       className="inline-flex items-center gap-1 rounded-lg border border-aged-stone bg-vellum hover:bg-crimson-tint hover:text-crimson-ink px-2.5 py-1 text-[12px] font-medium text-iron-ink transition-colors cursor-pointer disabled:opacity-50"
                     >
                       <X className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>{isDismissing ? "Đang xóa..." : "Xóa"}</span>
+                      <span>
+                        {isDismissing ? t("Đang xóa...", "Removing...") : t("Xóa", "Dismiss")}
+                      </span>
                     </button>
                   )}
                 </div>
@@ -214,17 +240,26 @@ export function AgentStationView({
       </section>
 
       {/* Section 2: Watchdog & Telegram Alert Configuration */}
-      <section aria-label="Cấu hình theo dõi và thông báo Telegram" className="codex-card p-6 space-y-5">
+      <section
+        aria-label={t(
+          "Cấu hình theo dõi và thông báo Telegram",
+          "Watchdog & Telegram alert configuration"
+        )}
+        className="codex-card p-6 space-y-5"
+      >
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-aged-stone/75 pb-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <Bell className="w-4 h-4 text-forest-ink shrink-0" aria-hidden="true" />
               <h2 className="font-serif text-[19px] font-semibold text-iron-ink">
-                Cấu hình theo dõi &amp; Thông báo Telegram
+                {t("Cấu hình theo dõi & Thông báo Telegram", "Monitoring & Telegram Alerts")}
               </h2>
             </div>
             <p className="text-[13px] text-muted-stone">
-              Chọn agent, sự kiện cần báo và ngưỡng chống spam để tránh làm phiền khi build dài.
+              {t(
+                "Chọn agent, sự kiện cần báo và ngưỡng chống spam để tránh làm phiền khi build dài.",
+                "Choose monitored agents, alert events, and anti-spam thresholds for long builds."
+              )}
             </p>
           </div>
 
@@ -238,7 +273,7 @@ export function AgentStationView({
               className="h-4 w-4 accent-forest-moss rounded cursor-pointer"
             />
             <span className="text-sm font-medium text-iron-ink">
-              Bật thông báo Telegram từ Trạm Agent
+              {t("Bật thông báo Telegram từ Trạm Agent", "Enable Telegram alerts from Agent Station")}
             </span>
           </label>
         </div>
@@ -252,7 +287,7 @@ export function AgentStationView({
             <span>
               {configQuery.error instanceof Error
                 ? configQuery.error.message
-                : "Không tải được cấu hình Trạm Agent."}
+                : t("Không tải được cấu hình Trạm Agent.", "Could not load Agent Station config.")}
             </span>
           </div>
         )}
@@ -264,7 +299,9 @@ export function AgentStationView({
             {/* Left Column: Sources & Events */}
             <div className="space-y-5">
               <div className="space-y-2">
-                <h3 className="text-sm font-semibold text-iron-ink">Nguồn theo dõi</h3>
+                <h3 className="text-sm font-semibold text-iron-ink">
+                  {t("Nguồn theo dõi", "Monitored Sources")}
+                </h3>
                 <div className="grid grid-cols-2 gap-2.5">
                   <label className="flex items-center gap-2.5 rounded-xl border border-aged-stone bg-vellum/80 px-3.5 py-2.5 cursor-pointer hover:bg-parchment/60 transition">
                     <input
@@ -293,14 +330,16 @@ export function AgentStationView({
               </div>
 
               <div className="space-y-2">
-                <h3 className="text-sm font-semibold text-iron-ink">Sự kiện cần báo</h3>
+                <h3 className="text-sm font-semibold text-iron-ink">
+                  {t("Sự kiện cần báo", "Alert Events")}
+                </h3>
                 <div className="grid grid-cols-2 gap-2.5">
                   {(
                     [
-                      ["notify_done", "Hoàn tất"],
-                      ["notify_waiting_approval", "Chờ duyệt quyền"],
-                      ["notify_error", "Gặp lỗi"],
-                      ["notify_stalled", "Nghi tạm dừng"],
+                      ["notify_done", t("Hoàn tất", "Completed")],
+                      ["notify_waiting_approval", t("Chờ duyệt quyền", "Waiting approval")],
+                      ["notify_error", t("Gặp lỗi", "Error")],
+                      ["notify_stalled", t("Nghi tạm dừng", "Possibly stalled")],
                     ] as const
                   ).map(([field, label]) => {
                     const checked = form[field];
@@ -331,11 +370,13 @@ export function AgentStationView({
 
             {/* Right Column: Anti-spam thresholds */}
             <div className="space-y-3">
-              <h3 className="text-sm font-semibold text-iron-ink">Chống spam thông minh</h3>
+              <h3 className="text-sm font-semibold text-iron-ink">
+                {t("Chống spam thông minh", "Smart Anti-Spam")}
+              </h3>
               <div className="grid grid-cols-1 sm:grid-cols-3 md:grid-cols-1 gap-3">
                 <div className="flex items-center justify-between gap-3 rounded-xl border border-aged-stone bg-vellum/80 px-3.5 py-2.5">
                   <label htmlFor="watchdog-stall-min" className="text-[13px] font-medium text-iron-ink">
-                    Ngưỡng nghi dừng (phút)
+                    {t("Ngưỡng nghi dừng (phút)", "Stall threshold (min)")}
                   </label>
                   <input
                     id="watchdog-stall-min"
@@ -355,7 +396,7 @@ export function AgentStationView({
 
                 <div className="flex items-center justify-between gap-3 rounded-xl border border-aged-stone bg-vellum/80 px-3.5 py-2.5">
                   <label htmlFor="watchdog-long-min" className="text-[13px] font-medium text-iron-ink">
-                    Lệnh build dài (phút)
+                    {t("Lệnh build dài (phút)", "Long build threshold (min)")}
                   </label>
                   <input
                     id="watchdog-long-min"
@@ -380,7 +421,7 @@ export function AgentStationView({
 
                 <div className="flex items-center justify-between gap-3 rounded-xl border border-aged-stone bg-vellum/80 px-3.5 py-2.5">
                   <label htmlFor="watchdog-cooldown-sec" className="text-[13px] font-medium text-iron-ink">
-                    Giãn cách nhắc lại (giây)
+                    {t("Giãn cách nhắc lại (giây)", "Repeat cooldown (sec)")}
                   </label>
                   <input
                     id="watchdog-cooldown-sec"
@@ -411,12 +452,16 @@ export function AgentStationView({
             className="inline-flex items-center gap-2 rounded-xl bg-forest-moss hover:bg-forest-deep text-parchment px-4 py-2 text-sm font-medium transition cursor-pointer disabled:opacity-50"
           >
             <Save className="w-4 h-4" aria-hidden="true" />
-            <span>{updateMutation.isPending ? "Đang lưu..." : "Lưu cấu hình"}</span>
+            <span>
+              {updateMutation.isPending
+                ? t("Đang lưu...", "Saving...")
+                : t("Lưu cấu hình", "Save Settings")}
+            </span>
           </button>
 
           <div className="flex flex-wrap items-center gap-2">
             <select
-              aria-label="Chọn công cụ gửi thử"
+              aria-label={t("Chọn công cụ gửi thử", "Select tool for test alert")}
               value={testTool}
               onChange={(e) => setTestTool(e.target.value as WatchdogToolName)}
               className="rounded-xl border border-aged-stone bg-vellum px-3 py-2 text-sm font-medium text-iron-ink focus:outline-none focus:ring-2 focus:ring-forest-moss cursor-pointer"
@@ -432,7 +477,11 @@ export function AgentStationView({
               className="inline-flex items-center gap-2 rounded-xl border border-aged-stone bg-vellum hover:bg-parchment px-4 py-2 text-sm font-medium text-iron-ink transition cursor-pointer disabled:opacity-50"
             >
               <Send className="w-4 h-4 text-forest-ink" aria-hidden="true" />
-              <span>{testAlertMutation.isPending ? "Đang gửi thử..." : "Gửi thử Telegram"}</span>
+              <span>
+                {testAlertMutation.isPending
+                  ? t("Đang gửi thử...", "Sending test...")
+                  : t("Gửi thử Telegram", "Send Test Telegram")}
+              </span>
             </button>
           </div>
         </div>
@@ -496,7 +545,7 @@ export function AgentStationView({
       </section>
 
       {/* Section 3: Collapsed-by-Default Quick Local Connect Guide */}
-      <section aria-label="Kết nối nhanh" className="codex-card overflow-hidden">
+      <section aria-label={t("Kết nối nhanh", "Quick Connect")} className="codex-card overflow-hidden">
         <button
           type="button"
           onClick={() => setGuideExpanded((prev) => !prev)}
@@ -505,15 +554,19 @@ export function AgentStationView({
         >
           <div className="space-y-0.5">
             <h2 className="font-serif text-[18px] font-semibold text-iron-ink">
-              Kết nối nhanh
+              {t("Kết nối nhanh", "Quick Connect")}
             </h2>
             <p className="text-[13px] text-muted-stone">
-              Hướng dẫn gắn hook cục bộ cho Codex &amp; Windows Watcher (chỉ đọc, không can thiệp
-              tiến trình).
+              {t(
+                "Hướng dẫn gắn hook cục bộ cho Codex & Windows Watcher (chỉ đọc, không can thiệp tiến trình).",
+                "Guide to attach local hooks for Codex & Windows Watcher (read-only, non-intrusive)."
+              )}
             </p>
           </div>
           <span className="inline-flex items-center gap-1.5 text-sm font-medium text-forest-ink shrink-0">
-            <span>{guideExpanded ? "Thu gọn" : "Mở hướng dẫn"}</span>
+            <span>
+              {guideExpanded ? t("Thu gọn", "Hide guide") : t("Mở hướng dẫn", "Show guide")}
+            </span>
             {guideExpanded ? (
               <ChevronUp className="w-4 h-4" aria-hidden="true" />
             ) : (
@@ -525,20 +578,26 @@ export function AgentStationView({
         {guideExpanded && (
           <div className="border-t border-aged-stone/75 px-6 py-4 space-y-3 text-sm text-iron-ink bg-ivory/65">
             <div className="space-y-1">
-              <p className="font-medium text-iron-ink">1. Cài đặt Windows Watcher / Startup</p>
+              <p className="font-medium text-iron-ink">
+                {t("1. Cài đặt Windows Watcher / Startup", "1. Install Windows Watcher / Startup")}
+              </p>
               <p className="rounded-lg border border-aged-stone bg-parchment/70 px-3 py-2 text-[13px] text-iron-ink select-all">
                 powershell -ExecutionPolicy Bypass -File apps\watcher\install_windows.ps1
               </p>
             </div>
             <div className="space-y-1">
-              <p className="font-medium text-iron-ink">2. Gửi sự kiện thủ công qua Hook Bridge</p>
+              <p className="font-medium text-iron-ink">
+                {t("2. Gửi sự kiện thủ công qua Hook Bridge", "2. Send manual event via Hook Bridge")}
+              </p>
               <p className="rounded-lg border border-aged-stone bg-parchment/70 px-3 py-2 text-[13px] text-iron-ink select-all">
                 python apps/watcher/hook_bridge.py --tool codex --status waiting_approval --summary &quot;Cần xác nhận lệnh&quot;
               </p>
             </div>
             <p className="text-[13px] text-muted-stone">
-              Script gửi nhịp tim tới endpoint POST /api/v1/watchdog/events sử dụng mã truy cập
-              cục bộ đang cấu hình trên máy.
+              {t(
+                "Script gửi nhịp tim tới endpoint POST /api/v1/watchdog/events sử dụng mã truy cập cục bộ đang cấu hình trên máy.",
+                "The script pushes heartbeats to POST /api/v1/watchdog/events using your locally configured access token."
+              )}
             </p>
           </div>
         )}

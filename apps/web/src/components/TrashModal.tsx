@@ -5,6 +5,7 @@ import {
   useRestoreTaskMutation,
   useTrashedTasksQuery,
 } from "../api/hooks";
+import { useLocale } from "../i18n/LocaleContext";
 import { formatVnDateTime } from "../utils/format";
 import { AreaBadge } from "./AreaBadge";
 
@@ -15,6 +16,7 @@ interface TrashModalProps {
 
 /** 7-day soft-delete Trash dialog keeping deleted tasks recoverable and separate from Liod's memories. */
 export function TrashModal({ isOpen, onClose }: TrashModalProps) {
+  const { locale, t } = useLocale();
   const trashQuery = useTrashedTasksQuery(isOpen);
   const restoreMutation = useRestoreTaskMutation();
   const permanentDeleteMutation = usePermanentDeleteTaskMutation();
@@ -41,7 +43,9 @@ export function TrashModal({ isOpen, onClose }: TrashModalProps) {
     try {
       await restoreMutation.mutateAsync(taskId);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Không thể khôi phục việc.");
+      setActionError(
+        err instanceof Error ? err.message : t("Không thể khôi phục việc.", "Could not restore task.")
+      );
     } finally {
       setBusyTaskId(null);
     }
@@ -53,7 +57,11 @@ export function TrashModal({ isOpen, onClose }: TrashModalProps) {
     try {
       await permanentDeleteMutation.mutateAsync(taskId);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Không thể xóa vĩnh viễn việc.");
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : t("Không thể xóa vĩnh viễn việc.", "Could not permanently delete task.")
+      );
     } finally {
       setBusyTaskId(null);
     }
@@ -75,18 +83,21 @@ export function TrashModal({ isOpen, onClose }: TrashModalProps) {
                 id="trash-modal-heading"
                 className="font-serif text-[20px] font-semibold leading-tight"
               >
-                Thùng rác
+                {t("Thùng rác", "Trash")}
               </h2>
             </div>
             <p className="text-[13px] text-muted-stone tabular-nums">
-              Việc đã xóa tự dọn vĩnh viễn sau {retentionDays} ngày và không ảnh hưởng trí nhớ của Liod.
+              {t(
+                `Việc đã xóa tự dọn vĩnh viễn sau ${retentionDays} ngày và không ảnh hưởng trí nhớ của Liod.`,
+                `Deleted tasks auto-purge after ${retentionDays} days without affecting Liod's memory.`
+              )}
             </p>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            aria-label="Đóng Thùng rác"
+            aria-label={t("Đóng Thùng rác", "Close Trash")}
             className="p-1.5 rounded-lg text-muted-stone hover:text-iron-ink hover:bg-aged-stone/35 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
           >
             <X className="w-4 h-4" aria-hidden="true" />
@@ -104,7 +115,7 @@ export function TrashModal({ isOpen, onClose }: TrashModalProps) {
                 {actionError ??
                   (trashQuery.error instanceof Error
                     ? trashQuery.error.message
-                    : "Không tải được danh sách Thùng rác.")}
+                    : t("Không tải được danh sách Thùng rác.", "Could not load Trash list."))}
               </span>
             </div>
           )}
@@ -112,11 +123,14 @@ export function TrashModal({ isOpen, onClose }: TrashModalProps) {
           {trashQuery.isLoading ? (
             <div className="flex items-center gap-2 py-6 justify-center text-sm text-muted-stone">
               <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-              <span>Đang tải Thùng rác...</span>
+              <span>{t("Đang tải Thùng rác...", "Loading Trash...")}</span>
             </div>
           ) : items.length === 0 ? (
             <p className="rounded-xl border border-dashed border-aged-stone bg-vellum/50 p-6 text-center text-sm text-muted-stone">
-              Thùng rác đang trống. Các việc bạn xóa sẽ nằm tạm ở đây {retentionDays} ngày trước khi tự dọn.
+              {t(
+                `Thùng rác đang trống. Các việc bạn xóa sẽ nằm tạm ở đây ${retentionDays} ngày trước khi tự dọn.`,
+                `Trash is empty. Deleted tasks remain recoverable here for ${retentionDays} days.`
+              )}
             </p>
           ) : (
             <ul className="space-y-2.5">
@@ -135,8 +149,8 @@ export function TrashModal({ isOpen, onClose }: TrashModalProps) {
                         </span>
                       </div>
                       <p className="text-[12px] text-muted-stone tabular-nums">
-                        Xóa lúc {formatVnDateTime(item.deleted_at)} · Tự dọn{" "}
-                        {formatVnDateTime(item.purge_at)}
+                        {t("Xóa lúc", "Deleted")} {formatVnDateTime(item.deleted_at, locale)} ·{" "}
+                        {t("Tự dọn", "Purges")} {formatVnDateTime(item.purge_at, locale)}
                       </p>
                     </div>
 
@@ -148,7 +162,7 @@ export function TrashModal({ isOpen, onClose }: TrashModalProps) {
                         className="inline-flex items-center gap-1.5 rounded-lg border border-olive/50 bg-olive-tint hover:bg-forest-moss hover:text-sidebar-ink disabled:opacity-50 px-3 py-1.5 text-[13px] font-medium text-olive-ink transition-colors cursor-pointer"
                       >
                         <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Khôi phục</span>
+                        <span>{t("Khôi phục", "Restore")}</span>
                       </button>
                       <button
                         type="button"
@@ -157,7 +171,7 @@ export function TrashModal({ isOpen, onClose }: TrashModalProps) {
                         className="inline-flex items-center gap-1.5 rounded-lg border border-wax-crimson/50 bg-ivory hover:bg-crimson-tint disabled:opacity-50 px-3 py-1.5 text-[13px] font-medium text-crimson-ink transition-colors cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Xóa hẳn</span>
+                        <span>{t("Xóa hẳn", "Delete permanently")}</span>
                       </button>
                     </div>
                   </li>

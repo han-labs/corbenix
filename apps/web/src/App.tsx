@@ -34,6 +34,7 @@ import { MonitorView } from "./components/MonitorView";
 import { RawProvenanceDrawer } from "./components/RawProvenanceDrawer";
 import { RhythmPreviewModal } from "./components/RhythmPreviewModal";
 import { Sidebar } from "./components/Sidebar";
+import { LocaleProvider, useLocale } from "./i18n/LocaleContext";
 import type {
   AppView,
   DigestItem,
@@ -53,7 +54,8 @@ function readInitialNewsToggle(): boolean {
   }
 }
 
-export function App() {
+function AppContent() {
+  const { t } = useLocale();
   const queryClient = useQueryClient();
   const [hasToken, setHasToken] = useState<boolean>(() => Boolean(getStoredToken()));
   const [authSubmitting, setAuthSubmitting] = useState(false);
@@ -110,10 +112,13 @@ export function App() {
       clearStoredToken();
       setHasToken(false);
       setAuthError(
-        "Phiên đăng nhập đã hết hạn hoặc mã không hợp lệ. Vui lòng nhập lại mã truy cập cục bộ."
+        t(
+          "Phiên đăng nhập đã hết hạn hoặc mã không hợp lệ. Vui lòng nhập lại mã truy cập cục bộ.",
+          "Your session expired or the token is invalid. Please enter your local access token again."
+        )
       );
     }
-  }, [hasToken, dashboardQuery.isError, dashboardQuery.error]);
+  }, [hasToken, dashboardQuery.isError, dashboardQuery.error, t]);
 
   const handleToggleNewsWidget = () => {
     setShowNewsWidget((prev) => {
@@ -138,11 +143,26 @@ export function App() {
       setActiveView("board");
     } catch (err) {
       if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
-        setAuthError("Mã truy cập chưa hợp lệ. Vui lòng kiểm tra lại và thử lại.");
+        setAuthError(
+          t(
+            "Mã truy cập chưa hợp lệ. Vui lòng kiểm tra lại và thử lại.",
+            "Invalid access token. Please check and try again."
+          )
+        );
       } else if (err instanceof ApiError) {
-        setAuthError(`Không thể kết nối máy chủ (${err.status || "lỗi mạng"}): ${err.detail}`);
+        setAuthError(
+          t(
+            `Không thể kết nối máy chủ (${err.status || "lỗi mạng"}): ${err.detail}`,
+            `Unable to connect to server (${err.status || "network error"}): ${err.detail}`
+          )
+        );
       } else {
-        setAuthError("Không thể xác thực với máy chủ Corbenix.");
+        setAuthError(
+          t(
+            "Không thể xác thực với máy chủ Corbenix.",
+            "Could not authenticate with the Corbenix server."
+          )
+        );
       }
     } finally {
       setAuthSubmitting(false);
@@ -171,7 +191,9 @@ export function App() {
       watchdog.removeLocalSession(sessionKey);
     } catch (err) {
       setActionError(
-        err instanceof Error ? err.message : "Không thể xóa phiên agent cục bộ."
+        err instanceof Error
+          ? err.message
+          : t("Không thể xóa phiên agent cục bộ.", "Could not dismiss local agent session.")
       );
     } finally {
       setDismissingSessionKey((curr) => (curr === sessionKey ? null : curr));
@@ -188,7 +210,11 @@ export function App() {
       const updated = await toggleDigestSaveMutation.mutateAsync(itemId);
       setReadingDigestItem((prev) => (prev && prev.id === itemId ? updated : prev));
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Không thể cập nhật trạng thái lưu bài.");
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : t("Không thể cập nhật trạng thái lưu bài.", "Could not update saved state.")
+      );
     }
   };
 
@@ -203,7 +229,11 @@ export function App() {
       await createTaskMutation.mutateAsync(payload);
       return true;
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Không thể thêm thẻ công việc mới.");
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : t("Không thể thêm thẻ công việc mới.", "Could not create new task card.")
+      );
       return false;
     }
   };
@@ -214,7 +244,11 @@ export function App() {
     try {
       await updateTaskMutation.mutateAsync({ id: taskId, payload });
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Không thể cập nhật thẻ.");
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : t("Không thể cập nhật thẻ.", "Could not update task card.")
+      );
     } finally {
       setBusyTaskId(null);
     }
@@ -226,7 +260,11 @@ export function App() {
       await updateTaskMutation.mutateAsync({ id: taskId, payload });
       setDetailTask(null);
     } catch (err) {
-      setDetailError(err instanceof Error ? err.message : "Không thể lưu thay đổi thẻ.");
+      setDetailError(
+        err instanceof Error
+          ? err.message
+          : t("Không thể lưu thay đổi thẻ.", "Could not save task changes.")
+      );
     }
   };
 
@@ -237,7 +275,11 @@ export function App() {
       setDeleteTarget(null);
       setDetailTask(null);
     } catch (err) {
-      setDeleteError(err instanceof Error ? err.message : "Không thể xóa công việc.");
+      setDeleteError(
+        err instanceof Error
+          ? err.message
+          : t("Không thể xóa công việc.", "Could not delete task.")
+      );
     }
   };
 
@@ -250,7 +292,9 @@ export function App() {
       return true;
     } catch (err) {
       setCaptureError(
-        err instanceof Error ? err.message : "Chưa tách được nội dung tự động."
+        err instanceof Error
+          ? err.message
+          : t("Chưa tách được nội dung tự động.", "Could not auto-extract structured tasks.")
       );
       return false;
     }
@@ -269,7 +313,9 @@ export function App() {
       });
     } catch (err) {
       setApprovalError(
-        err instanceof Error ? err.message : "Không thể xử lý yêu cầu chờ duyệt này."
+        err instanceof Error
+          ? err.message
+          : t("Không thể xử lý yêu cầu chờ duyệt này.", "Could not resolve this approval request.")
       );
     } finally {
       setResolvingApprovalId(null);
@@ -319,7 +365,7 @@ export function App() {
                 onClick={() => setActionError(null)}
                 className="font-medium underline cursor-pointer shrink-0"
               >
-                Đóng
+                {t("Đóng", "Close")}
               </button>
             </div>
           )}
@@ -340,12 +386,12 @@ export function App() {
             <div role="alert" className="codex-card border-wax-crimson/45 p-6 space-y-3">
               <div className="flex items-center gap-2 text-crimson-ink font-semibold text-base">
                 <AlertCircle className="w-5 h-5" aria-hidden="true" />
-                <span>Không tải được bảng làm việc</span>
+                <span>{t("Không tải được bảng làm việc", "Could not load workspace board")}</span>
               </div>
               <p className="text-sm text-muted-stone">
                 {dashboardQuery.error instanceof Error
                   ? dashboardQuery.error.message
-                  : "Lỗi kết nối máy chủ."}
+                  : t("Lỗi kết nối máy chủ.", "Server connection error.")}
               </p>
               <button
                 type="button"
@@ -353,7 +399,7 @@ export function App() {
                 className="inline-flex items-center gap-2 rounded-xl border border-aged-stone bg-vellum px-4 py-2 text-sm font-medium text-iron-ink hover:bg-parchment cursor-pointer"
               >
                 <RefreshCw className="w-4 h-4" aria-hidden="true" />
-                <span>Tải lại</span>
+                <span>{t("Tải lại", "Reload")}</span>
               </button>
             </div>
           )}
@@ -453,6 +499,14 @@ export function App() {
 
       <RhythmPreviewModal isOpen={rhythmOpen} onClose={() => setRhythmOpen(false)} />
     </div>
+  );
+}
+
+export function App() {
+  return (
+    <LocaleProvider>
+      <AppContent />
+    </LocaleProvider>
   );
 }
 
