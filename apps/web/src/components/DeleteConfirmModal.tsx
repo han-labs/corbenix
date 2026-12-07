@@ -55,9 +55,10 @@ export function DeleteConfirmModal({
 
         <div className="p-6 space-y-4">
           <p className="text-sm text-iron-ink leading-relaxed">
-            Bạn có chắc muốn xóa vĩnh viễn công việc{" "}
-            <span className="font-semibold break-words">&ldquo;{task.title}&rdquo;</span>?
-            Nếu việc này được tạo từ tin nhắn gốc, bản tin nhắn gốc vẫn được lưu trữ nguyên vẹn.
+            Bạn có chắc muốn chuyển công việc{" "}
+            <span className="font-semibold break-words">&ldquo;{task.title}&rdquo;</span> vào
+            Thùng rác? Bạn có thể khôi phục trong 7 ngày và thao tác này không làm mất trí nhớ của
+            Liod.
           </p>
 
           {errorMessage && (

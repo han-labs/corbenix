@@ -20,14 +20,14 @@ from app.prompts.loader import PromptRegistry
 
 
 def test_liod_prompt_yaml_valid_and_tool_policies() -> None:
-    """Verify YAML prompt versioning v1.1.0, variable contract, and 9-auto / 1-ask policy split."""
+    """Verify YAML prompt v1.2.0 prefix-cached variables and 11-auto / 1-ask tool policy split."""
     tpl = PromptRegistry().get("liod_agent")
-    assert tpl.version == "1.1.0"
+    assert tpl.version == "1.2.0"
     assert tpl.variables == {
+        "current_time_vn",
         "language",
         "response_style",
         "custom_instructions",
-        "tool_descriptions",
         "long_term_user_memory",
         "memory_context",
         "conversation_summary",
@@ -35,6 +35,8 @@ def test_liod_prompt_yaml_valid_and_tool_policies() -> None:
         "user_message",
         "tool_observations",
     }
+    assert "{current_time_vn}" not in tpl.system
+    assert "<tools>" in tpl.system
     assert set(TOOL_POLICIES.keys()) == {
         "get_workspace_overview",
         "list_tasks",
@@ -45,10 +47,12 @@ def test_liod_prompt_yaml_valid_and_tool_policies() -> None:
         "bulk_capture_inbox",
         "update_task_status_or_priority",
         "save_note",
+        "read_recent_telegram_messages",
+        "send_telegram_note",
         "propose_task_mutation",
     }
     assert TOOL_POLICIES["propose_task_mutation"] == "ask"
-    assert sum(1 for v in TOOL_POLICIES.values() if v == "auto") == 9
+    assert sum(1 for v in TOOL_POLICIES.values() if v == "auto") == 11
 
 
 def test_input_guardrail_blocks_injection_and_exfiltration() -> None:

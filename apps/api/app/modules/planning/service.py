@@ -12,10 +12,13 @@ from app.config import get_settings
 from app.core.llm_router import LLMRouter
 from app.core.telemetry import TelemetryRecorder, TraceContext
 from app.modules.planning import repository
+from app.modules.planning.models import Task
 
 TIER1_LIMIT = 3
 OVERLOAD_THRESHOLD = 3
 STALE_DAYS = 5
+TRASH_RETENTION_DAYS = 7
+DONE_ARCHIVE_DAYS = 7
 LIFE_AREAS: tuple[str, ...] = ("work", "study", "personal_project", "life")
 
 
@@ -198,3 +201,46 @@ class PlanningService:
         task.first_step = draft.action
         await self._session.flush()
         return draft
+
+    async def archive_old_done_tasks(
+        self,
+        older_than_days: int = DONE_ARCHIVE_DAYS,
+        now_utc: datetime | None = None,
+    ) -> list[Task]:
+        """Archive non-deleted `done` tasks completed before `now - older_than_days`."""
+        now = self._require_aware(now_utc)
+        cutoff = now - timedelta(days=max(1, older_than_days))
+        return await repository.archive_old_done_tasks(
+            self._session,
+            self._user_id,
+            cutoff_utc=cutoff,
+            now_utc=now,
+        )
+
+    async def purge_expired_trash(
+        self,
+        retention_days: int = TRASH_RETENTION_DAYS,
+        now_utc: datetime | None = None,
+    ) -> int:
+        """Permanently purge soft-deleted Trash tasks older than `retention_days`."""
+        now = self._require_aware(now_utc)
+        cutoff = now - timedelta(days=max(1, retention_days))
+        return await repository.purge_expired_trash(
+            self._session,
+            self._user_id,
+            cutoff_utc=cutoff,
+        )
+
+    async def list_recently_completed(
+        self,
+        days: int = 7,
+        now_utc: datetime | None = None,
+    ) -> list[Task]:
+        """Return non-deleted `done`/`archived` tasks completed within the last `days` days."""
+        now = self._require_aware(now_utc)
+        since = now - timedelta(days=max(1, days))
+        return await repository.list_recently_completed(
+            self._session,
+            self._user_id,
+            since_utc=since,
+        )

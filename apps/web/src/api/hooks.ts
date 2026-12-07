@@ -43,6 +43,7 @@ export const queryKeys = {
   agentChatHistory: (threadId = "default") =>
     ["agent-chat-history", threadId] as const,
   agentMemories: ["agent-memories"] as const,
+  trash: ["tasks-trash"] as const,
   mcpTools: ["mcp-tools"] as const,
   mcpServers: ["mcp-servers"] as const,
 };
@@ -123,6 +124,40 @@ export function useDeleteTaskMutation() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.dashboard });
       void qc.invalidateQueries({ queryKey: queryKeys.tasks });
+      void qc.invalidateQueries({ queryKey: queryKeys.trash });
+    },
+  });
+}
+
+export function useTrashedTasksQuery(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.trash,
+    queryFn: () => corbenixApi.getTrashedTasks(),
+    enabled,
+    staleTime: 10_000,
+    refetchOnWindowFocus: "always",
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function useRestoreTaskMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (taskId: string) => corbenixApi.restoreTrashedTask(taskId),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.dashboard });
+      void qc.invalidateQueries({ queryKey: queryKeys.tasks });
+      void qc.invalidateQueries({ queryKey: queryKeys.trash });
+    },
+  });
+}
+
+export function usePermanentDeleteTaskMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (taskId: string) => corbenixApi.permanentlyDeleteTask(taskId),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.trash });
     },
   });
 }
@@ -547,6 +582,19 @@ export function useDeleteAgentMemoryMutation() {
     mutationFn: (memoryId: string) => corbenixApi.deleteAgentMemory(memoryId),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.agentMemories });
+    },
+  });
+}
+
+export function useConsolidateMemoriesMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => corbenixApi.consolidateAgentMemories(),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.agentMemories });
+      void qc.invalidateQueries({ queryKey: queryKeys.tasks });
+      void qc.invalidateQueries({ queryKey: queryKeys.dashboard });
+      void qc.invalidateQueries({ queryKey: queryKeys.trash });
     },
   });
 }

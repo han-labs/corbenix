@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import Counter
+from datetime import UTC, datetime
 import logging
 import math
 import re
@@ -25,9 +27,12 @@ from app.modules.agent_chat import repository
 from app.modules.agent_chat.guardrails import detect_prompt_injection, redact_sensitive_output
 from app.modules.agent_chat.models import UserMemory
 from app.modules.agent_chat.schemas import (
+    CompactedSummaryOutput,
+    ConsolidationResponse,
     LiodMemoryExtractOutput,
     normalize_memory_key,
 )
+from app.modules.planning.service import PlanningService
 
 logger = logging.getLogger(__name__)
 
@@ -92,8 +97,10 @@ async def refresh_rolling_summary_if_needed(
     *,
     user_id: uuid.UUID,
     thread_id: str,
+    router: LLMRouter | None = None,
+    recorder: TelemetryRecorder | None = None,
 ) -> str:
-    """Compress older unsummarized turns into `agent_chat_summaries` once thread passes threshold."""
+    """Compress older unsummarized turns via LLM semantic compaction (deterministic fallback)."""
     summary_row = await repository.get_summary(
         session, user_id=user_id, thread_id=thread_id
     )
@@ -121,7 +128,39 @@ async def refresh_rolling_summary_if_needed(
     if not older_batch:
         return prev_summary
 
-    new_summary = _condense_messages_deterministically(prev_summary, older_batch)
+    new_summary: str | None = None
+    if router is not None and not isinstance(router.llm, StubProvider):
+        try:
+            turns_text = "\n".join(
+                f"- {'User' if m.role == 'user' else 'Liod'}: {redact_sensitive_output(' '.join((m.content or '').split())[:320])}"
+                for m in older_batch
+                if (m.content or "").strip()
+            )
+            if turns_text:
+                compacted = await router.complete_structured(
+                    "liod_summary_compact",
+                    {
+                        "max_chars": MAX_SUMMARY_CHARS,
+                        "existing_summary": prev_summary.strip() or "(chưa có)",
+                        "new_turns": turns_text,
+                    },
+                    CompactedSummaryOutput,
+                    trace=TraceContext(
+                        trace_id=new_trace_id(),
+                        graph_name="liod_agent",
+                        node_name="compact_rolling_summary",
+                    ),
+                    recorder=recorder,
+                )
+                candidate = redact_sensitive_output(compacted.summary_text.strip())
+                if candidate:
+                    new_summary = candidate[:MAX_SUMMARY_CHARS]
+        except (ProviderConfigError, ProviderError, LLMOutputError, LLMRouterError, Exception):
+            logger.debug("LLM semantic compaction fell back to deterministic bullet condensation.", exc_info=True)
+
+    if not new_summary:
+        new_summary = _condense_messages_deterministically(prev_summary, older_batch)
+
     await repository.upsert_summary(
         session,
         user_id=user_id,
@@ -423,3 +462,130 @@ async def extract_and_upsert_memories(
         )
         saved.append(row)
     return saved
+
+
+_AREA_LABELS_VI: dict[str, str] = {
+    "work": "Công việc",
+    "study": "Học tập",
+    "personal_project": "Dự án cá nhân",
+    "life": "Đời sống",
+}
+
+
+def _normalized_memory_signature(text: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9]+", normalize_text(text)))
+
+
+async def _dedup_user_memories(session: AsyncSession, user_id: uuid.UUID) -> int:
+    rows = await repository.list_user_memories(session, user_id=user_id, limit=200)
+    if len(rows) < 2:
+        return 0
+
+    # Keep highest confidence / most recently updated entry first
+    ordered = sorted(
+        rows,
+        key=lambda r: (float(r.confidence), r.updated_at, r.created_at),
+        reverse=True,
+    )
+    kept: list[tuple[UserMemory, str]] = []
+    deduped = 0
+
+    for row in ordered:
+        sig = _normalized_memory_signature(row.content)
+        is_dup = False
+        for k_row, k_sig in kept:
+            if sig and k_sig and sig == k_sig:
+                is_dup = True
+                break
+            if (
+                row.category == k_row.category
+                and row.memory_key != "habit:weekly_rhythm"
+                and k_row.memory_key != "habit:weekly_rhythm"
+                and row.embedding is not None
+                and k_row.embedding is not None
+                and _cosine_similarity(row.embedding, k_row.embedding) >= 0.92
+            ):
+                is_dup = True
+                break
+        if is_dup:
+            if await repository.delete_user_memory(session, user_id=user_id, memory_id=row.id):
+                deduped += 1
+        else:
+            kept.append((row, sig))
+    return deduped
+
+
+async def consolidate_memory_and_lifecycle(
+    session: AsyncSession,
+    router: LLMRouter,
+    *,
+    user_id: uuid.UUID,
+    timezone: str = "Asia/Ho_Chi_Minh",
+    now_utc: datetime | None = None,
+    recorder: TelemetryRecorder | None = None,
+) -> ConsolidationResponse:
+    """Run lifecycle maintenance (7d Done->Archived, >7d Trash purge) & LTM weekly consolidation."""
+    now = now_utc or datetime.now(UTC)
+    planning = PlanningService(session, user_id=user_id, timezone=timezone)
+
+    # 1. Transition completed tasks (>7d) from done -> archived (retaining history cleanly)
+    archived_rows = await planning.archive_old_done_tasks(older_than_days=7, now_utc=now)
+    archived_done_count = len(archived_rows)
+
+    # 2. Permanently purge soft-deleted Trash tasks (>7d retention)
+    purged_trash_count = await planning.purge_expired_trash(retention_days=7, now_utc=now)
+
+    # 3. Extract weekly productivity insight strictly from non-deleted completed tasks
+    recent_completed = await planning.list_recently_completed(days=7, now_utc=now)
+    weekly_insight_updated = False
+    if recent_completed:
+        area_counts = Counter(t.life_area for t in recent_completed)
+        top_area, top_cnt = area_counts.most_common(1)[0]
+        area_label = _AREA_LABELS_VI.get(top_area, top_area)
+        sample_titles = ", ".join(t.title[:60] for t in recent_completed[:3])
+        insight = (
+            f"Nhịp tuần qua: đã hoàn thành {len(recent_completed)} việc "
+            f"(trọng tâm {area_label}: {top_cnt} việc), tiêu biểu: {sample_titles}."
+        )[:400]
+        emb: list[float] | None = None
+        try:
+            [emb] = await router.embed(
+                [insight],
+                trace=TraceContext(
+                    trace_id=new_trace_id(),
+                    graph_name="liod_agent",
+                    node_name="embed_weekly_insight",
+                ),
+                recorder=recorder,
+            )
+        except Exception:
+            logger.debug("Weekly insight embedding skipped cleanly.", exc_info=True)
+
+        await repository.upsert_user_memory(
+            session,
+            user_id=user_id,
+            category="habit",
+            memory_key="habit:weekly_rhythm",
+            content=insight,
+            source="web_chat",
+            confidence=0.92,
+            embedding=emb,
+        )
+        weekly_insight_updated = True
+
+    # 4. Deduplicate near-identical long-term memories
+    memories_deduped = await _dedup_user_memories(session, user_id)
+
+    summary_message = (
+        f"Đã lưu trữ {archived_done_count} việc hoàn thành (>7 ngày), "
+        f"dọn vĩnh viễn {purged_trash_count} mục trong Thùng rác (>7 ngày), "
+        f"gộp {memories_deduped} trí nhớ trùng lặp"
+        + (", và cập nhật nhịp hoàn thành tuần vào trí nhớ dài hạn." if weekly_insight_updated else ".")
+    )
+    return ConsolidationResponse(
+        archived_done_count=archived_done_count,
+        purged_trash_count=purged_trash_count,
+        memories_deduped=memories_deduped,
+        weekly_insight_updated=weekly_insight_updated,
+        summary_message=summary_message,
+    )

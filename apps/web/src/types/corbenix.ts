@@ -659,3 +659,26 @@ export interface UserMemoryCreateInput {
   content: string;
   memory_key?: string | null;
 }
+
+export interface TrashedTaskItem {
+  id: string;
+  title: string;
+  life_area: LifeArea;
+  status: TaskStatus;
+  due_at: string | null;
+  deleted_at: string;
+  purge_at: string;
+}
+
+export interface TrashListResponse {
+  retention_days: number;
+  items: TrashedTaskItem[];
+}
+
+export interface MemoryConsolidationResponse {
+  archived_done_count: number;
+  purged_trash_count: number;
+  memories_deduped: number;
+  weekly_insight_updated: boolean;
+  summary_message: string;
+}

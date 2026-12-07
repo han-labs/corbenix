@@ -55,3 +55,10 @@
 - **Task card:** `ops/tasks/T-024.md` (Contract v3.2)
 - **Summary:** Fix `llm_router.py:675` embed error model logging bug; fix shared header-date inheritance (`"hôm nay tôi có 3 task:\n1. ..."`) in `inbox_capture.yaml` & `guardrail.py`; Alembic `0007_liod_memory_summaries` (`user_memories` with `pgvector` + `agent_chat_summaries`); Liod 3-tier memory (Rolling Summary + auto Long-Term User Memory extraction + `/memories` CRUD) + `bulk_capture_inbox` + instant `update_task_status_or_priority` (`done`/`in_progress`/pin) + inline HITL `pending_approvals` + unified Telegram↔Liod brain.
 - **CRITICAL DATA SAFETY:** NEVER truncate or overwrite PO's live `agent_configs` row in PostgreSQL!
+
+
+---
+### [2026-12-07 14:28 +07:00] Coordinator → Dev1 (`ASSIGNMENT` — `T-027` rev 1, lease_gen 1, branch `feat/phase3-digest-rag-selfhost`)
+- **Task card:** `ops/tasks/T-027.md` (Contract v3.3)
+- **Summary:** Alembic `0008_task_soft_delete` (`tasks.deleted_at`), `Done -> Archived` vs 7-day Soft-Delete Trash (`/api/v1/tasks/trash`, `/restore`, `?permanent=true`, trash excluded from memory/RAG/summaries), LRU TTL Embedding Cache (`core/cache.py`), Prompt Prefix Caching alignment, LLM Semantic Compaction (`liod_summary_compact.yaml`) + Nightly Memory Consolidation (`02:00` VN + `POST /api/v1/agent-chat/memories/consolidate`), and on-demand Telegram bridge tools (`read_recent_telegram_messages`, `send_telegram_note`) keeping chat histories cleanly separate.
+- **CRITICAL DATA SAFETY:** NEVER modify PO's live `agent_configs` or wipe live user data!

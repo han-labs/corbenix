@@ -6,6 +6,7 @@ import {
 } from "react";
 import {
   AlertTriangle,
+  Archive,
   ArrowRight,
   Check,
   ChevronDown,
@@ -23,9 +24,14 @@ import {
   Star,
   Sun,
   Terminal,
+  Trash2,
   X,
 } from "lucide-react";
-import { useDigestFeedQuery, useTasksQuery } from "../api/hooks";
+import {
+  useDigestFeedQuery,
+  useTasksQuery,
+  useTrashedTasksQuery,
+} from "../api/hooks";
 import {
   LIFE_AREAS,
   LIFE_AREA_LABELS,
@@ -48,6 +54,7 @@ import {
 } from "../utils/format";
 import { AreaBadge } from "./AreaBadge";
 import { LiodHubPopup } from "./LiodHubPopup";
+import { TrashModal } from "./TrashModal";
 import { WatcherStatusBadge } from "./WatcherStatusBadge";
 
 export type BoardColumnId = "priority" | "todo" | "in_progress" | "done";
@@ -165,7 +172,12 @@ export function BoardView({
   });
 
   const tasksQuery = useTasksQuery(undefined, true);
+  const trashQuery = useTrashedTasksQuery(true);
   const miniDigestQuery = useDigestFeedQuery(undefined, showNewsWidget);
+  const [trashModalOpen, setTrashModalOpen] = useState(false);
+  const trashedCount = Array.isArray(trashQuery.data?.items)
+    ? trashQuery.data.items.length
+    : 0;
 
   const fallbackOpenTasks = useMemo<TaskSummary[]>(() => {
     const merged: TaskSummary[] = [...dashboard.tier1];
@@ -542,6 +554,7 @@ export function BoardView({
               onClick={() => {
                 onRefreshBoard?.();
                 void tasksQuery.refetch();
+                void trashQuery.refetch();
               }}
               aria-label="Làm mới bảng việc"
               title="Làm mới bảng việc"
@@ -555,6 +568,25 @@ export function BoardView({
                 }`}
                 aria-hidden="true"
               />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTrashModalOpen(true)}
+              aria-label={
+                trashedCount > 0
+                  ? `Thùng rác (tự xóa sau 7 ngày) — ${trashedCount} mục`
+                  : "Thùng rác (tự xóa sau 7 ngày)"
+              }
+              title="Thùng rác"
+              className="relative inline-flex h-[34px] w-[34px] items-center justify-center rounded-xl border border-aged-stone bg-white/85 hover:bg-parchment text-muted-stone hover:text-crimson-ink transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
+            >
+              <Trash2 className="w-4 h-4" aria-hidden="true" />
+              {trashedCount > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full border border-aged-stone bg-ochre text-[11px] font-semibold text-white flex items-center justify-center tabular-nums">
+                  {trashedCount}
+                </span>
+              )}
             </button>
           </div>
         </div>
@@ -800,7 +832,7 @@ export function BoardView({
                                   <MoveRight className="w-3 h-3" aria-hidden="true" />
                                 </button>
                               )}
-                              {column.id !== "done" && (
+                              {column.id !== "done" ? (
                                 <button
                                   type="button"
                                   disabled={isBusy}
@@ -810,6 +842,19 @@ export function BoardView({
                                   className="p-1 rounded-md border border-olive/50 bg-olive-tint hover:bg-olive-ink text-olive-ink hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-olive-ink"
                                 >
                                   <Check className="w-3 h-3" aria-hidden="true" />
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    void onQuickPatchTask(task.id, { status: "archived" })
+                                  }
+                                  title="Ẩn khỏi cột Đã xong (giữ vào lưu trữ cho tổng kết & Liod)"
+                                  aria-label={`Lưu trữ khỏi cột Đã xong "${task.title}"`}
+                                  className="p-1 rounded-md border border-olive/50 bg-olive-tint hover:bg-forest-moss text-olive-ink hover:text-sidebar-ink cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
+                                >
+                                  <Archive className="w-3 h-3" aria-hidden="true" />
                                 </button>
                               )}
                             </div>
@@ -946,6 +991,8 @@ export function BoardView({
         onResolveApproval={onResolveApproval}
         onInspectRaw={onInspectRaw}
       />
+
+      <TrashModal isOpen={trashModalOpen} onClose={() => setTrashModalOpen(false)} />
     </div>
   );
 }

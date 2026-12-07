@@ -13,6 +13,7 @@ from app.core.telemetry import TraceContext, new_trace_id
 from app.modules.agent_chat import repository
 from app.modules.agent_chat.graph import LiodAgentGraph
 from app.modules.agent_chat.memory_engine import (
+    consolidate_memory_and_lifecycle,
     extract_and_upsert_memories,
     refresh_rolling_summary_if_needed,
 )
@@ -23,6 +24,7 @@ from app.modules.agent_chat.schemas import (
     ChatMessageSchema,
     ChatSendRequest,
     ChatTurnResponse,
+    ConsolidationResponse,
     UserMemoryDeleteResponse,
     UserMemorySchema,
     UserMemoryUpsertRequest,
@@ -197,6 +199,8 @@ class AgentChatService:
                 self._session,
                 user_id=self._user_id,
                 thread_id=payload.thread_id,
+                router=router,
+                recorder=telemetry,
             )
         except Exception:
             logger.debug("Post-turn rolling summary check skipped.", exc_info=True)
@@ -272,3 +276,19 @@ class AgentChatService:
         if not deleted:
             return None
         return UserMemoryDeleteResponse(deleted=True, id=memory_id)
+
+    async def consolidate_memories(
+        self, *, now_utc: datetime | None = None
+    ) -> ConsolidationResponse:
+        """Archive >7d done tasks, purge >7d Trash, compact duplicate memories & update weekly habit."""
+        router, telemetry, _cfg = await self._build_router()
+        result = await consolidate_memory_and_lifecycle(
+            self._session,
+            router,
+            user_id=self._user_id,
+            timezone=self._settings.timezone,
+            now_utc=now_utc,
+            recorder=telemetry,
+        )
+        await self._session.commit()
+        return result

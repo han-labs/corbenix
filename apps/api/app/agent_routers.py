@@ -14,8 +14,10 @@ from app.channels.telegram_bot import CorbenixTelegramBot
 from app.config import Settings, get_settings
 from app.core.db import AsyncSessionLocal
 from app.modules.agent_chat import (
+    AgentChatService,
     router as agent_chat_router,
     set_approval_notifier as set_agent_chat_approval_notifier,
+    set_telegram_note_sender,
 )
 from app.modules.agent_config.router import (
     router as agent_config_router,
@@ -142,6 +144,24 @@ async def _run_daily_ai_digest_refresh() -> None:
         logger.exception("Scheduled AI digest refresh failed gracefully.")
 
 
+async def _run_nightly_memory_and_lifecycle() -> None:
+    settings = get_settings()
+    try:
+        async with AsyncSessionLocal() as session:
+            summary = await AgentChatService(
+                session, settings=settings, user_id=settings.corbenix_default_user_id
+            ).consolidate_memories()
+            logger.info(
+                "Nightly lifecycle & memory consolidation: archived=%d purged=%d deduped=%d weekly=%s.",
+                summary.archived_done_count,
+                summary.purged_trash_count,
+                summary.memories_deduped,
+                summary.weekly_insight_updated,
+            )
+    except Exception:
+        logger.exception("Nightly memory & lifecycle consolidation failed gracefully.")
+
+
 async def _report_mcp_agent_progress(event: dict[str, Any]) -> dict[str, Any]:
     """Bridge MCP `report_agent_progress` events into WatchdogService (DB + WS + Telegram)."""
     settings = get_settings()
@@ -187,6 +207,7 @@ def _bind_telegram_notifiers(bot: CorbenixTelegramBot | None) -> None:
         set_approval_notifier(None)
         set_mcp_approval_notifier(None)
         set_agent_chat_approval_notifier(None)
+        set_telegram_note_sender(None)
         if hasattr(core_routers, "set_rhythm_notifier"):
             core_routers.set_rhythm_notifier(None)
         if hasattr(core_routers, "set_watchdog_notifier"):
@@ -195,6 +216,15 @@ def _bind_telegram_notifiers(bot: CorbenixTelegramBot | None) -> None:
     set_approval_notifier(bot.send_approval_prompt)
     set_mcp_approval_notifier(bot.send_approval_prompt)
     set_agent_chat_approval_notifier(bot.send_approval_prompt)
+
+    async def _send_telegram_relay_note(text: str) -> bool:
+        chat_id = await bot._resolve_alert_chat_id()
+        if not bot._running or chat_id is None:
+            return False
+        await bot.send_rhythm_message("relay", text)
+        return True
+
+    set_telegram_note_sender(_send_telegram_relay_note)
     if hasattr(core_routers, "set_rhythm_notifier"):
         core_routers.set_rhythm_notifier(bot.send_rhythm_message)
     if hasattr(core_routers, "set_watchdog_notifier"):
@@ -238,6 +268,11 @@ async def register_agent_lifespan(app: FastAPI) -> AsyncIterator[None]:
             _run_daily_ai_digest_refresh,
             {"hour": settings.digest_hour, "minute": settings.digest_minute},
         )
+        scheduler.register_maintenance_job(
+            "nightly_memory_and_lifecycle",
+            _run_nightly_memory_and_lifecycle,
+            {"hour": 2, "minute": 0},
+        )
 
     bot = CorbenixTelegramBot(
         settings,
@@ -279,6 +314,7 @@ async def register_agent_lifespan(app: FastAPI) -> AsyncIterator[None]:
             scheduler.unregister_maintenance_job("daily_audio_purge")
             scheduler.unregister_maintenance_job("daily_digest_purge")
             scheduler.unregister_maintenance_job("daily_ai_digest_refresh")
+            scheduler.unregister_maintenance_job("nightly_memory_and_lifecycle")
 
         _runtime_checkpointer = None
         app.state.checkpointer = None

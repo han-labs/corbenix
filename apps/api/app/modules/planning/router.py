@@ -1,7 +1,7 @@
 """Authenticated Planning, Dashboard, and Daily Rhythm REST endpoints."""
 
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 import inspect
 import logging
 from typing import Any, Literal
@@ -18,6 +18,7 @@ from app.core.security import require_bearer_auth
 from app.modules.agent_config.service import AgentConfigService
 from app.modules.memory.schemas import ContextItemSchema
 from app.modules.memory.service import MemoryService
+from app.modules.planning import repository as planning_repo
 from app.modules.planning.models import Task
 from app.modules.planning.rhythm_service import RhythmService
 from app.modules.planning.schemas import (
@@ -32,8 +33,10 @@ from app.modules.planning.schemas import (
     TaskUpdateRequest,
     TaskWithContextSchema,
     Tier2BucketSchema,
+    TrashedTaskSchema,
+    TrashListResponseSchema,
 )
-from app.modules.planning.service import LIFE_AREAS, PlanningService
+from app.modules.planning.service import LIFE_AREAS, TRASH_RETENTION_DAYS, PlanningService
 from app.modules.telemetry.service import TelemetryService
 from app.modules.watchdog.service import WatchdogService
 
@@ -94,7 +97,11 @@ async def _load_tasks_map(
         return {}
     rows = (
         await session.execute(
-            select(Task).where(Task.user_id == user_id, Task.id.in_(task_ids))
+            select(Task).where(
+                Task.user_id == user_id,
+                Task.id.in_(task_ids),
+                Task.deleted_at.is_(None),
+            )
         )
     ).scalars()
     return {row.id: row for row in rows}
@@ -262,8 +269,11 @@ async def list_tasks(
     session: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> list[TaskSummarySchema]:
-    """List tasks scoped to the configured user."""
-    stmt = select(Task).where(Task.user_id == settings.corbenix_default_user_id)
+    """List active (non-deleted) tasks scoped to the configured user."""
+    stmt = select(Task).where(
+        Task.user_id == settings.corbenix_default_user_id,
+        Task.deleted_at.is_(None),
+    )
     if status_filter is not None:
         stmt = stmt.where(Task.status == status_filter)
     if life_area is not None:
@@ -273,17 +283,46 @@ async def list_tasks(
     return [_task_to_schema(row) for row in rows]
 
 
+@router.get("/tasks/trash", response_model=TrashListResponseSchema)
+async def list_trashed_tasks(
+    session: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> TrashListResponseSchema:
+    """List soft-deleted tasks currently waiting in the 7-day Trash."""
+    rows = await planning_repo.list_trashed_tasks(
+        session, settings.corbenix_default_user_id
+    )
+    items = [
+        TrashedTaskSchema(
+            id=row.id,
+            title=row.title,
+            life_area=row.life_area,  # type: ignore[arg-type]
+            status=row.status,  # type: ignore[arg-type]
+            due_at=row.due_at,
+            deleted_at=row.deleted_at,  # type: ignore[arg-type]
+            purge_at=row.deleted_at + timedelta(days=TRASH_RETENTION_DAYS),  # type: ignore[operator]
+        )
+        for row in rows
+        if row.deleted_at is not None
+    ]
+    return TrashListResponseSchema(retention_days=TRASH_RETENTION_DAYS, items=items)
+
+
 @router.get("/tasks/{task_id}", response_model=TaskWithContextSchema)
 async def get_task(
     task_id: uuid.UUID,
     session: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> TaskWithContextSchema:
-    """Fetch a single task with its dynamically assembled Context Pack."""
+    """Fetch a single non-deleted task with its dynamically assembled Context Pack."""
     user_id = settings.corbenix_default_user_id
     task = (
         await session.execute(
-            select(Task).where(Task.id == task_id, Task.user_id == user_id)
+            select(Task).where(
+                Task.id == task_id,
+                Task.user_id == user_id,
+                Task.deleted_at.is_(None),
+            )
         )
     ).scalar_one_or_none()
     if task is None:
@@ -293,6 +332,26 @@ async def get_task(
     return TaskWithContextSchema(**_task_to_schema(task).model_dump(), context_pack=context_pack)
 
 
+@router.post("/tasks/{task_id}/restore", response_model=TaskSummarySchema)
+async def restore_trashed_task(
+    task_id: uuid.UUID,
+    session: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> TaskSummarySchema:
+    """Restore a soft-deleted task from the 7-day Trash back onto the board."""
+    user_id = settings.corbenix_default_user_id
+    task = await planning_repo.get_trashed_task(session, user_id, task_id)
+    if task is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found in trash.")
+    now = datetime.now(UTC)
+    task.deleted_at = None
+    task.last_touched_at = now
+    task.updated_at = now
+    await session.commit()
+    await session.refresh(task)
+    return _task_to_schema(task)
+
+
 @router.patch("/tasks/{task_id}", response_model=TaskSummarySchema)
 async def update_task(
     task_id: uuid.UUID,
@@ -300,11 +359,15 @@ async def update_task(
     session: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> TaskSummarySchema:
-    """Partially update a task via manual Web UI CRUD."""
+    """Partially update a non-deleted task via manual Web UI CRUD."""
     user_id = settings.corbenix_default_user_id
     task = (
         await session.execute(
-            select(Task).where(Task.id == task_id, Task.user_id == user_id)
+            select(Task).where(
+                Task.id == task_id,
+                Task.user_id == user_id,
+                Task.deleted_at.is_(None),
+            )
         )
     ).scalar_one_or_none()
     if task is None:
@@ -349,20 +412,26 @@ async def update_task(
 @router.delete("/tasks/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_task(
     task_id: uuid.UUID,
+    permanent: bool = Query(default=False),
     session: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> Response:
-    """Delete a task directly via manual Web UI confirmation."""
+    """Soft-delete a task to 7-day Trash by default, or hard-delete when `permanent=true`."""
     user_id = settings.corbenix_default_user_id
-    task = (
-        await session.execute(
-            select(Task).where(Task.id == task_id, Task.user_id == user_id)
-        )
-    ).scalar_one_or_none()
+    stmt = select(Task).where(Task.id == task_id, Task.user_id == user_id)
+    if not permanent:
+        stmt = stmt.where(Task.deleted_at.is_(None))
+    task = (await session.execute(stmt)).scalar_one_or_none()
     if task is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found.")
 
-    await session.delete(task)
+    if permanent:
+        await session.delete(task)
+    else:
+        now = datetime.now(UTC)
+        task.deleted_at = now
+        task.tier1_pinned_at = None
+        task.updated_at = now
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

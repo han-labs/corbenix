@@ -29,6 +29,7 @@ import { getApiBaseUrl } from "../api/client";
 import {
   useAgentConfigQuery,
   useAgentMemoriesQuery,
+  useConsolidateMemoriesMutation,
   useCreateAgentMemoryMutation,
   useDeleteAgentMemoryMutation,
   useMcpServersQuery,
@@ -306,12 +307,14 @@ export function AgentConfigView() {
   const agentMemoriesQuery = useAgentMemoriesQuery(isBehaviorTab);
   const createMemoryMutation = useCreateAgentMemoryMutation();
   const deleteMemoryMutation = useDeleteAgentMemoryMutation();
+  const consolidateMemoriesMutation = useConsolidateMemoriesMutation();
 
   const [sttEmbedExpanded, setSttEmbedExpanded] = useState(false);
   const [memoriesExpanded, setMemoriesExpanded] = useState(false);
   const [newMemoryContent, setNewMemoryContent] = useState("");
   const [newMemoryCategory, setNewMemoryCategory] = useState<UserMemoryCategory>("fact");
   const [memoryActionError, setMemoryActionError] = useState<string | null>(null);
+  const [consolidateMessage, setConsolidateMessage] = useState<string | null>(null);
   const [deletingMemoryId, setDeletingMemoryId] = useState<string | null>(null);
   const [mcpUrlCopied, setMcpUrlCopied] = useState(false);
   const [mcpPingResults, setMcpPingResults] = useState<Record<string, McpServerPingResponse>>({});
@@ -617,6 +620,19 @@ export function AgentConfigView() {
       );
     } finally {
       setDeletingMemoryId(null);
+    }
+  };
+
+  const handleConsolidateMemories = async () => {
+    setMemoryActionError(null);
+    setConsolidateMessage(null);
+    try {
+      const res = await consolidateMemoriesMutation.mutateAsync();
+      setConsolidateMessage(res.summary_message);
+    } catch (err) {
+      setMemoryActionError(
+        err instanceof Error ? err.message : "Không thể củng cố trí nhớ lúc này."
+      );
     }
   };
 
@@ -1549,9 +1565,39 @@ export function AgentConfigView() {
 
                   {memoriesExpanded && (
                     <div className="mt-3 rounded-xl border border-aged-stone bg-white/80 p-4 space-y-4">
-                      <p className="text-[13px] text-muted-stone leading-relaxed">
-                        Thông tin về dự án, thói quen và ưu tiên mà Liod tự học qua trò chuyện hoặc bạn thêm thủ công (dùng chung cho Web và Telegram).
-                      </p>
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <p className="text-[13px] text-muted-stone leading-relaxed">
+                          Thông tin về dự án, thói quen và ưu tiên mà Liod tự học qua trò chuyện hoặc bạn thêm thủ công (dùng chung cho Web và Telegram).
+                        </p>
+
+                        <button
+                          type="button"
+                          disabled={consolidateMemoriesMutation.isPending}
+                          onClick={() => void handleConsolidateMemories()}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-aged-stone bg-vellum hover:bg-parchment disabled:opacity-60 px-3 py-1.5 text-[13px] font-medium text-forest-ink transition-colors cursor-pointer shrink-0"
+                        >
+                          {consolidateMemoriesMutation.isPending ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                          )}
+                          <span>
+                            {consolidateMemoriesMutation.isPending
+                              ? "Đang củng cố..."
+                              : "Củng cố & dọn trí nhớ"}
+                          </span>
+                        </button>
+                      </div>
+
+                      {consolidateMessage && (
+                        <div
+                          role="status"
+                          className="flex items-start gap-2 rounded-xl border border-olive/50 bg-olive-tint px-3.5 py-2 text-sm text-olive-ink"
+                        >
+                          <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                          <span>{consolidateMessage}</span>
+                        </div>
+                      )}
 
                       <div
                         role="group"

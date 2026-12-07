@@ -63,3 +63,10 @@
 - **Scope:** `apps/web/**`, `ops/reports/T-026-dev.md`
 - **Summary:** Expressive live voice mic animation (pulsing halo ring + 3-bar equalizer wave + smooth `interimTranscript` preview) in `LiodHubPopup` (`Chat Liod` + `Nhập nhanh`), plus icon-only `RefreshCw` manual board refresh button & non-intrusive `20s`/focus background auto-sync (`placeholderData: prev => prev`) on `BoardView`.
 - **CRITICAL DATA SAFETY:** NEVER modify PO's `agent_configs` or wipe live tasks/chat/memories!
+
+
+---
+### [2026-12-07 14:28 +07:00] Coordinator → Dev2 (`ASSIGNMENT` — `T-028` rev 1, lease_gen 1, branch `feat/phase3-digest-rag-selfhost`)
+- **Task card:** `ops/tasks/T-028.md` (Contract v3.3)
+- **Summary:** Quick 1-click Archive tick button on `Đã xong` column cards (`status: "archived"`), compact icon-only `Thùng rác` button & `TrashModal` (7-day retention, `Khôi phục` / `Xóa hẳn`), and `Củng cố & dọn trí nhớ` action inside `Trợ lý AI → Hành vi & Lịch → Trí nhớ dài hạn của Liod`.
+- **CRITICAL DATA SAFETY:** NEVER modify PO's live `agent_configs` or delete PO's real tasks/memories!

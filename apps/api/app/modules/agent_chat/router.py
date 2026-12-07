@@ -13,6 +13,7 @@ from app.modules.agent_chat.schemas import (
     ChatHistoryResponse,
     ChatSendRequest,
     ChatTurnResponse,
+    ConsolidationResponse,
     MemoryCategoryLiteral,
     UserMemoryDeleteResponse,
     UserMemorySchema,
@@ -101,3 +102,14 @@ async def delete_agent_memory(
     if out is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy ghi nhớ.")
     return out
+
+
+@router.post("/memories/consolidate", response_model=ConsolidationResponse)
+async def consolidate_agent_memories(
+    session: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> ConsolidationResponse:
+    """Run lifecycle maintenance (>7d done archive, >7d Trash purge) and LTM consolidation."""
+    return await AgentChatService(
+        session, settings=settings, user_id=settings.corbenix_default_user_id
+    ).consolidate_memories()

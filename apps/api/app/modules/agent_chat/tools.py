@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings, get_settings
 from app.core.llm_router import LLMRouter, LLMRouterError, normalize_text
+from app.modules.agent_chat import repository as agent_chat_repo
 from app.modules.agent_chat.guardrails import TOOL_POLICIES, validate_tool_call
 from app.modules.agent_chat.schemas import (
     BulkCaptureInboxArgs,
@@ -20,8 +21,10 @@ from app.modules.agent_chat.schemas import (
     GetDailyDigestArgs,
     ListTasksArgs,
     ProposeTaskMutationArgs,
+    ReadRecentTelegramMessagesArgs,
     SaveNoteArgs,
     SearchKnowledgeArgs,
+    SendTelegramNoteArgs,
     UpdateTaskStatusOrPriorityArgs,
 )
 from app.modules.approvals.schemas import PendingApprovalSchema
@@ -43,7 +46,9 @@ from app.modules.watchdog.service import WatchdogService
 logger = logging.getLogger(__name__)
 
 AgentChatApprovalNotifier = Callable[[PendingApprovalSchema], Awaitable[None]]
+TelegramNoteSender = Callable[[str], Awaitable[bool | None]]
 _approval_notifier: AgentChatApprovalNotifier | None = None
+_telegram_note_sender: TelegramNoteSender | None = None
 
 
 def set_approval_notifier(notifier: AgentChatApprovalNotifier | None) -> None:
@@ -52,11 +57,17 @@ def set_approval_notifier(notifier: AgentChatApprovalNotifier | None) -> None:
     _approval_notifier = notifier
 
 
+def set_telegram_note_sender(sender: TelegramNoteSender | None) -> None:
+    """Bind optional async Telegram relay callback used on demand by `send_telegram_note`."""
+    global _telegram_note_sender
+    _telegram_note_sender = sender
+
+
 def describe_tools_for_prompt() -> str:
-    """Concise structured catalog of Liod's 10 workspace tools for `liod_agent.yaml`."""
+    """Concise structured catalog of Liod's 12 workspace tools for docs & reference."""
     lines = [
         "- get_workspace_overview() [auto]: Xem Tier 1 (tối đa 3 việc), số việc mở, hoàn thành hôm nay, dồn hạn, việc bỏ quên và số đề xuất HITL đang chờ.",
-        "- list_tasks(life_area?, status?, search?) [auto]: Liệt kê công việc có lọc theo mảng ('work'|'study'|'personal_project'|'life'), trạng thái ('open'|'in_progress'|'done'|'archived') hoặc từ khóa.",
+        "- list_tasks(life_area?, status?, search?) [auto]: Liệt kê công việc còn hiệu lực có lọc theo mảng ('work'|'study'|'personal_project'|'life'), trạng thái ('open'|'in_progress'|'done'|'archived') hoặc từ khóa.",
         "- search_knowledge(query, top_k=5) [auto]: Tìm kiếm Hybrid RAG trên ghi chú và tài liệu PDF/MD/TXT đã lưu trong Kho ngữ cảnh.",
         "- get_daily_digest(limit=5) [auto]: Đọc các bản tin công nghệ AI đã kiểm chứng mới nhất từ Bảng tin.",
         "- get_agent_sessions() [auto]: Xem trạng thái các phiên agent lập trình (Antigravity, Codex, Claude) qua Watchdog.",
@@ -64,6 +75,8 @@ def describe_tools_for_prompt() -> str:
         "- bulk_capture_inbox(raw_text) [auto]: Chạy ống thu thập Zero-Drop Inbox để tách đồng thời danh sách nhiều đầu việc (tự kế thừa ngày từ dòng tiêu đề), liên kết tham khảo và ngữ cảnh.",
         "- update_task_status_or_priority(target_task_id_or_title, status?, tier1_pinned?, is_important?) [auto]: Cập nhật nhanh trạng thái ('open'|'in_progress'|'done') hoặc ghim/gắn cờ quan trọng cho MỘT đầu việc khớp rõ ràng.",
         "- save_note(title, content, source_url?, life_area='personal_project') [auto]: Lưu ghi chú/ngữ cảnh mới kèm embedding vào Kho ngữ cảnh.",
+        "- read_recent_telegram_messages(limit=5) [auto]: Đọc 1..10 tin nhắn gần nhất trong luồng Telegram riêng khi người dùng hỏi về tin nhắn bên Telegram.",
+        "- send_telegram_note(message) [auto]: Gửi một ghi chú ngắn sang Telegram cá nhân theo yêu cầu trực tiếp của người dùng.",
         "- propose_task_mutation(action_type, target_task_id_or_title, title?, due_at?, status?, reason?) [ask HITL]: Tạo đề xuất sửa tiêu đề, đổi hạn hoặc xóa công việc hiện có để người dùng duyệt HITL ('update_task'|'reschedule_task'|'delete_task').",
     ]
     return "\n".join(lines)
@@ -215,6 +228,12 @@ class LiodToolset:
                 assert isinstance(args, SaveNoteArgs)
                 payload = await self._save_note(args)
                 context_items_created = 1
+            elif tool_name == "read_recent_telegram_messages":
+                assert isinstance(args, ReadRecentTelegramMessagesArgs)
+                payload = await self._read_recent_telegram_messages(args)
+            elif tool_name == "send_telegram_note":
+                assert isinstance(args, SendTelegramNoteArgs)
+                payload = await self._send_telegram_note(args)
             elif tool_name == "propose_task_mutation":
                 assert isinstance(args, ProposeTaskMutationArgs)
                 payload = await self._propose_task_mutation(args)
@@ -491,6 +510,47 @@ class LiodToolset:
             "life_area": item.life_area,
         }
 
+    async def _read_recent_telegram_messages(
+        self, args: ReadRecentTelegramMessagesArgs
+    ) -> dict[str, Any]:
+        rows = await agent_chat_repo.list_messages(
+            self._session,
+            user_id=self._user_id,
+            thread_id="telegram",
+            limit=args.limit,
+        )
+        return {
+            "thread_id": "telegram",
+            "count": len(rows),
+            "messages": [
+                {
+                    "role": r.role,
+                    "content": r.content,
+                    "created_at": r.created_at.isoformat(),
+                }
+                for r in rows
+            ],
+        }
+
+    async def _send_telegram_note(self, args: SendTelegramNoteArgs) -> dict[str, Any]:
+        if _telegram_note_sender is None:
+            return {
+                "sent": False,
+                "message": "Bot Telegram chưa bật hoặc chưa được cấu hình trong Cài đặt AI.",
+            }
+        res = _telegram_note_sender(args.message)
+        sent = (await res) if inspect.isawaitable(res) else res
+        if sent is False:
+            return {
+                "sent": False,
+                "message": "Bot Telegram chưa bật hoặc chưa ghép cặp chat_id Telegram.",
+            }
+        return {
+            "sent": True,
+            "message": "Đã gửi ghi chú sang Telegram của bạn.",
+            "preview": args.message[:140],
+        }
+
     async def _propose_task_mutation(self, args: ProposeTaskMutationArgs) -> dict[str, Any]:
         tasks = await list_planning_tasks(
             status_filter=None,
@@ -578,6 +638,10 @@ def format_tool_summary(tool_name: str, result: dict[str, Any]) -> str:
         )
     if tool_name == "save_note":
         return f"Đã lưu ghi chú: {data.get('title', '')}"
+    if tool_name == "read_recent_telegram_messages":
+        return f"Đọc {data.get('count', 0)} tin nhắn gần nhất từ Telegram"
+    if tool_name == "send_telegram_note":
+        return "Đã gửi ghi chú qua Telegram" if data.get("sent") else str(data.get("message", "Telegram chưa bật"))
     if tool_name == "propose_task_mutation":
         return f"Tạo đề xuất HITL: {data.get('summary_text', '')}"
     return json.dumps(data, ensure_ascii=False)[:140]

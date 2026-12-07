@@ -169,6 +169,22 @@ class LiodMemoryExtractOutput(BaseModel):
     memories: list[ExtractedMemoryCandidate] = Field(default_factory=list, max_length=5)
 
 
+class CompactedSummaryOutput(BaseModel):
+    """Structured semantic compaction output produced by `liod_summary_compact.yaml`."""
+
+    summary_text: str = Field(min_length=1, max_length=2000)
+
+
+class ConsolidationResponse(BaseModel):
+    """Summary returned by Nightly Memory Consolidation & `POST /memories/consolidate`."""
+
+    archived_done_count: int = 0
+    purged_trash_count: int = 0
+    memories_deduped: int = 0
+    weekly_insight_updated: bool = False
+    summary_message: str
+
+
 # ------------------------------------------------------------------ Tool Argument Schemas
 
 
@@ -269,6 +285,26 @@ class ProposeTaskMutationArgs(BaseModel):
     due_at: str | None = Field(default=None, max_length=64)
     status: TaskStatusLiteral | None = None
     reason: str | None = Field(default=None, max_length=500)
+
+
+class ReadRecentTelegramMessagesArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    limit: int = Field(default=5, ge=1, le=10)
+
+
+class SendTelegramNoteArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    message: str = Field(min_length=1, max_length=1500)
+
+    @field_validator("message")
+    @classmethod
+    def _non_blank_note(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Nội dung ghi chú gửi Telegram không được để trống.")
+        return cleaned
 
 
 class LiodPlanOutput(BaseModel):

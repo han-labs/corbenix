@@ -12,6 +12,7 @@ import type {
   DashboardResponse,
   PendingApproval,
   TaskWithContext,
+  TrashedTaskItem,
   UserMemoryItem,
 } from "../types/corbenix";
 
@@ -736,6 +737,197 @@ describe("Contract v3.2 — Smooth Liod Popup, Inline HITL, Long-Term Memory & E
     expect(await within(popup).findByText(/Đang đọc ghi chú nhanh/i)).toBeInTheDocument();
 
     fireEvent.click(within(popup).getByRole("button", { name: /^Dừng thu âm$/i }));
+    expect(container.querySelector(".font-mono")).toBeNull();
+  });
+
+  it("supports Done quick-archive tick, 7-day TrashModal restore/permanent-delete, and Trí nhớ consolidation (T-028)", async () => {
+    window.localStorage.setItem("corbenix_api_token", "valid-token");
+    const openTask = createMinimalTask("t-open", "Việc cần xóa tạm");
+    const doneTask: TaskWithContext = {
+      ...createMinimalTask("t-done", "Việc đã hoàn tất"),
+      status: "done",
+      completed_at: "2026-12-07T06:00:00Z",
+    };
+
+    let activeTasks: TaskWithContext[] = [openTask, doneTask];
+    let trashedTasks: TrashedTaskItem[] = [];
+    const patchPayloads: Array<{ id: string; body: Record<string, unknown> }> = [];
+    const deleteUrls: string[] = [];
+    let consolidateCalls = 0;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        if (url.endsWith("/api/v1/health")) {
+          return jsonResponse({ status: "ok", db: "ok", pgvector: true, version: "1.0" });
+        }
+        if (url.endsWith("/api/v1/dashboard")) {
+          return jsonResponse({
+            watchdog: { mode: "phase2_standby", sessions: [] },
+            tier1: activeTasks.filter((t) => t.status === "open").slice(0, 1),
+            tier1_overflow_count: 0,
+            alerts: {
+              overload_days: [],
+              stale_tasks: [],
+              completed_today: activeTasks.filter((t) => t.status === "done").length,
+              open_total: activeTasks.filter((t) => t.status === "open").length,
+            },
+            tier2: {
+              work: { count: 0, items: [] },
+              study: { count: 0, items: [] },
+              personal_project: { count: 0, items: [] },
+              life: { count: 0, items: [] },
+            },
+            pending_approvals: [],
+          });
+        }
+        if (url.endsWith("/api/v1/tasks/trash") && method === "GET") {
+          return jsonResponse({ retention_days: 7, items: trashedTasks });
+        }
+        if (url.includes("/api/v1/tasks/") && url.endsWith("/restore") && method === "POST") {
+          const id = url.split("/api/v1/tasks/")[1].split("/restore")[0];
+          const item = trashedTasks.find((t) => t.id === id);
+          trashedTasks = trashedTasks.filter((t) => t.id !== id);
+          const restored = createMinimalTask(id, item?.title ?? "Restored");
+          activeTasks = [...activeTasks, restored];
+          return jsonResponse(restored);
+        }
+        if (url.includes("/api/v1/tasks/") && method === "PATCH") {
+          const id = url.split("/api/v1/tasks/")[1];
+          const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+          patchPayloads.push({ id, body });
+          activeTasks = activeTasks.map((t) =>
+            t.id === id ? { ...t, ...(body as Partial<TaskWithContext>) } : t
+          );
+          const updated = activeTasks.find((t) => t.id === id);
+          return jsonResponse(updated);
+        }
+        if (url.includes("/api/v1/tasks/") && method === "DELETE") {
+          deleteUrls.push(url);
+          const pathPart = url.split("/api/v1/tasks/")[1];
+          const id = pathPart.split("?")[0];
+          if (url.includes("permanent=true")) {
+            trashedTasks = trashedTasks.filter((t) => t.id !== id);
+          } else {
+            const removed = activeTasks.find((t) => t.id === id);
+            activeTasks = activeTasks.filter((t) => t.id !== id);
+            if (removed) {
+              trashedTasks = [
+                ...trashedTasks,
+                {
+                  id: removed.id,
+                  title: removed.title,
+                  life_area: removed.life_area,
+                  status: removed.status,
+                  due_at: removed.due_at,
+                  deleted_at: "2026-12-07T07:20:00Z",
+                  purge_at: "2026-12-14T07:20:00Z",
+                },
+              ];
+            }
+          }
+          return new Response(null, { status: 204 });
+        }
+        if (url.includes("/api/v1/tasks/") && method === "GET") {
+          const id = url.split("/api/v1/tasks/")[1];
+          const found = activeTasks.find((t) => t.id === id);
+          return found ? jsonResponse(found) : jsonResponse({}, 404);
+        }
+        if (url.endsWith("/api/v1/tasks") && method === "GET") {
+          return jsonResponse(activeTasks.filter((t) => t.status !== "archived"));
+        }
+        if (url.endsWith("/api/v1/agent-config")) {
+          return jsonResponse(createSampleConfig());
+        }
+        if (url.endsWith("/api/v1/agent-chat/memories") && method === "GET") {
+          return jsonResponse([]);
+        }
+        if (url.endsWith("/api/v1/agent-chat/memories/consolidate") && method === "POST") {
+          consolidateCalls += 1;
+          return jsonResponse({
+            archived_done_count: 1,
+            purged_trash_count: 0,
+            memories_deduped: 2,
+            weekly_insight_updated: true,
+            summary_message: "Đã lưu trữ 1 việc xong >7 ngày, gộp 2 ghi nhớ trùng lặp.",
+          });
+        }
+        return jsonResponse({}, 404);
+      })
+    );
+
+    const { container } = renderApp();
+    expect(await screen.findByText("Việc đã hoàn tất")).toBeInTheDocument();
+
+    // 1. Archive done card via compact 1-click tick in Đã xong column
+    const archiveBtn = screen.getByRole("button", {
+      name: /Lưu trữ khỏi cột Đã xong "Việc đã hoàn tất"/i,
+    });
+    fireEvent.click(archiveBtn);
+    await waitFor(() => {
+      expect(patchPayloads).toContainEqual({ id: "t-done", body: { status: "archived" } });
+      expect(screen.queryByText("Việc đã hoàn tất")).not.toBeInTheDocument();
+    });
+
+    // 2. Soft-delete an open task -> verify Trash count -> open TrashModal -> Restore
+    fireEvent.click(screen.getByText("Việc cần xóa tạm"));
+    const detailDlg = await screen.findByRole("dialog");
+    fireEvent.click(within(detailDlg).getByRole("button", { name: /^Xóa$/i }));
+    const confirmDlg = await screen.findByRole("dialog", { name: /Xác nhận xóa công việc/i });
+    fireEvent.click(within(confirmDlg).getByRole("button", { name: /^Xóa việc$/i }));
+
+    const trashBtn = await screen.findByRole("button", {
+      name: /Thùng rác \(tự xóa sau 7 ngày\) — 1 mục/i,
+    });
+    expect(screen.queryByText("Việc cần xóa tạm")).not.toBeInTheDocument();
+
+    fireEvent.click(trashBtn);
+    const trashModal = await screen.findByRole("dialog", { name: /^Thùng rác$/i });
+    expect(within(trashModal).getByText(/tự dọn vĩnh viễn sau 7 ngày/i)).toBeInTheDocument();
+    expect(within(trashModal).getByText("Việc cần xóa tạm")).toBeInTheDocument();
+
+    fireEvent.click(within(trashModal).getByRole("button", { name: /^Khôi phục$/i }));
+    await waitFor(() => {
+      expect(within(trashModal).getByText(/Thùng rác đang trống/i)).toBeInTheDocument();
+      expect(screen.getByText("Việc cần xóa tạm")).toBeInTheDocument();
+    });
+    fireEvent.click(within(trashModal).getByRole("button", { name: /^Đóng Thùng rác$/i }));
+
+    // 3. Soft-delete again -> open TrashModal -> Xóa hẳn (permanent=true)
+    fireEvent.click(screen.getByText("Việc cần xóa tạm"));
+    const detailDlg2 = await screen.findByRole("dialog");
+    fireEvent.click(within(detailDlg2).getByRole("button", { name: /^Xóa$/i }));
+    const confirmDlg2 = await screen.findByRole("dialog", { name: /Xác nhận xóa công việc/i });
+    fireEvent.click(within(confirmDlg2).getByRole("button", { name: /^Xóa việc$/i }));
+
+    const trashBtn2 = await screen.findByRole("button", {
+      name: /Thùng rác \(tự xóa sau 7 ngày\) — 1 mục/i,
+    });
+    fireEvent.click(trashBtn2);
+    const trashModal2 = await screen.findByRole("dialog", { name: /^Thùng rác$/i });
+    fireEvent.click(within(trashModal2).getByRole("button", { name: /^Xóa hẳn$/i }));
+    await waitFor(() => {
+      expect(deleteUrls.some((u) => u.includes("permanent=true"))).toBe(true);
+      expect(within(trashModal2).getByText(/Thùng rác đang trống/i)).toBeInTheDocument();
+    });
+    fireEvent.click(within(trashModal2).getByRole("button", { name: /^Đóng Thùng rác$/i }));
+
+    // 4. Trợ lý AI -> Hành vi & Lịch -> Củng cố & dọn trí nhớ
+    const nav = screen.getByRole("navigation", { name: /Điều hướng chính/i });
+    fireEvent.click(within(nav).getByRole("button", { name: /^Trợ lý AI/i }));
+    fireEvent.click(await screen.findByRole("tab", { name: /^Hành vi & Lịch$/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Trí nhớ dài hạn của Liod/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Củng cố & dọn trí nhớ/i }));
+
+    await waitFor(() => {
+      expect(consolidateCalls).toBe(1);
+    });
+    expect(
+      await screen.findByText(/Đã lưu trữ 1 việc xong >7 ngày, gộp 2 ghi nhớ trùng lặp\./i)
+    ).toBeInTheDocument();
+
     expect(container.querySelector(".font-mono")).toBeNull();
   });
 });

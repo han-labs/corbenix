@@ -13,8 +13,10 @@ from app.modules.agent_chat.schemas import (
     GetWorkspaceOverviewArgs,
     ListTasksArgs,
     ProposeTaskMutationArgs,
+    ReadRecentTelegramMessagesArgs,
     SaveNoteArgs,
     SearchKnowledgeArgs,
+    SendTelegramNoteArgs,
     UpdateTaskStatusOrPriorityArgs,
 )
 
@@ -32,6 +34,8 @@ TOOL_POLICIES: dict[str, ToolPolicyLiteral] = {
     "bulk_capture_inbox": "auto",
     "update_task_status_or_priority": "auto",
     "save_note": "auto",
+    "read_recent_telegram_messages": "auto",
+    "send_telegram_note": "auto",
     "propose_task_mutation": "ask",
 }
 
@@ -45,6 +49,8 @@ TOOL_ARG_SCHEMAS: dict[str, type[BaseModel]] = {
     "bulk_capture_inbox": BulkCaptureInboxArgs,
     "update_task_status_or_priority": UpdateTaskStatusOrPriorityArgs,
     "save_note": SaveNoteArgs,
+    "read_recent_telegram_messages": ReadRecentTelegramMessagesArgs,
+    "send_telegram_note": SendTelegramNoteArgs,
     "propose_task_mutation": ProposeTaskMutationArgs,
 }
 

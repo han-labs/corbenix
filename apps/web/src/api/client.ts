@@ -31,6 +31,7 @@ import type {
   McpServerPingResponse,
   McpServersListResponse,
   McpToolsDiscoveryResponse,
+  MemoryConsolidationResponse,
   PagedAgentTracesResponse,
   PendingApproval,
   RhythmPreviewResponse,
@@ -41,6 +42,7 @@ import type {
   TelemetrySummary,
   TelegramTestInput,
   TelegramTestResponse,
+  TrashListResponse,
   UserMemoryCreateInput,
   UserMemoryItem,
   WatchdogDeleteResponse,
@@ -237,6 +239,18 @@ export const corbenixApi = {
 
   deleteTask: (taskId: string) =>
     apiRequest<void>(`/api/v1/tasks/${encodeURIComponent(taskId)}`, {
+      method: "DELETE",
+    }),
+
+  getTrashedTasks: () => apiRequest<TrashListResponse>("/api/v1/tasks/trash"),
+
+  restoreTrashedTask: (taskId: string) =>
+    apiRequest<TaskSummary>(`/api/v1/tasks/${encodeURIComponent(taskId)}/restore`, {
+      method: "POST",
+    }),
+
+  permanentlyDeleteTask: (taskId: string) =>
+    apiRequest<void>(`/api/v1/tasks/${encodeURIComponent(taskId)}?permanent=true`, {
       method: "DELETE",
     }),
 
@@ -451,4 +465,9 @@ export const corbenixApi = {
       `/api/v1/agent-chat/memories/${encodeURIComponent(memoryId)}`,
       { method: "DELETE" }
     ),
+
+  consolidateAgentMemories: () =>
+    apiRequest<MemoryConsolidationResponse>("/api/v1/agent-chat/memories/consolidate", {
+      method: "POST",
+    }),
 };

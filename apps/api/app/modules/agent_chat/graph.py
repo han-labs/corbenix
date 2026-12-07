@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 import json
 import logging
 import re
 import time
 from typing import Any, TypedDict
 import uuid
+from zoneinfo import ZoneInfo
 
 from langgraph.graph import END, START, StateGraph
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -39,7 +41,6 @@ from app.modules.agent_chat.memory_engine import (
 from app.modules.agent_chat.schemas import LiodPlanOutput
 from app.modules.agent_chat.tools import (
     LiodToolset,
-    describe_tools_for_prompt,
     format_tool_summary,
 )
 from app.modules.memory.service import MemoryService
@@ -137,6 +138,43 @@ def _infer_stub_plan(variables: dict[str, Any]) -> str:
             },
             ensure_ascii=False,
         )
+
+    # 0. On-demand Telegram bridge tools (only when user explicitly mentions Telegram bridge actions)
+    if "telegram" in norm:
+        if any(
+            k in norm
+            for k in ("gui ", "nhan qua ", "nhan sang ", "chuyen qua ", "send ", "relay ")
+        ):
+            quoted = _extract_quoted_text(msg)
+            cleaned_note = quoted or re.sub(
+                r"^.*?\btelegram\b\s*[:,-]?\s*",
+                "",
+                msg,
+                count=1,
+                flags=re.IGNORECASE,
+            ).strip()
+            return json.dumps(
+                {
+                    "action": "call_tool",
+                    "tool_name": "send_telegram_note",
+                    "arguments": {"message": (cleaned_note or msg)[:1500]},
+                },
+                ensure_ascii=False,
+            )
+        if any(
+            k in norm
+            for k in ("xem ", "doc ", "tin nhan", "lich su", "ben telegram", "read ", "recent ")
+        ):
+            num_m = re.search(r"\b(\d{1,2})\b", norm)
+            limit_val = max(1, min(10, int(num_m.group(1)))) if num_m else 5
+            return json.dumps(
+                {
+                    "action": "call_tool",
+                    "tool_name": "read_recent_telegram_messages",
+                    "arguments": {"limit": limit_val},
+                },
+                ensure_ascii=False,
+            )
 
     # 1. Instant direct done / in_progress / pin status update (`auto`)
     is_done_cue = any(
@@ -517,6 +555,8 @@ class LiodAgentGraph:
                 self._session,
                 user_id=self._user_id,
                 thread_id=thread_id,
+                router=self._router,
+                recorder=self._capturing_recorder,
             )
         except Exception:
             logger.debug("Rolling summary refresh skipped gracefully.", exc_info=True)
@@ -612,10 +652,12 @@ class LiodAgentGraph:
             }
 
         variables = {
+            "current_time_vn": datetime.now(ZoneInfo(self._settings.timezone)).strftime(
+                "%Y-%m-%d %H:%M VN"
+            ),
             "language": state.get("language", "vi"),
             "response_style": state.get("response_style", "concise"),
             "custom_instructions": state.get("custom_instructions") or "(không có)",
-            "tool_descriptions": describe_tools_for_prompt(),
             "long_term_user_memory": state.get("long_term_user_memory", "(trống)"),
             "memory_context": state.get("memory_context", "(trống)"),
             "conversation_summary": state.get("conversation_summary", "(trống)"),
