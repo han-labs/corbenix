@@ -221,7 +221,7 @@ async def test_free_tier_rpm_gate_budgets_and_natural_copy(
         WORKING_WINDOW_SIZE,
         should_extract_long_term_memory,
     )
-    from app.modules.agent_chat.models import AgentChatMessage, UserMemory
+    from app.modules.agent_chat.models import AgentChatMessage, AgentChatThread, UserMemory
     from app.modules.agent_chat.schemas import ChatSendRequest
     from app.modules.agent_chat.service import AgentChatService
     from sqlalchemy import delete
@@ -300,6 +300,7 @@ async def test_free_tier_rpm_gate_budgets_and_natural_copy(
         assert llm_calls == ["liod_agent", "liod_memory_extract"]
     finally:
         await db_session.execute(delete(UserMemory).where(UserMemory.user_id == uid))
+        await db_session.execute(delete(AgentChatThread).where(AgentChatThread.user_id == uid))
         await db_session.execute(delete(AgentChatMessage).where(AgentChatMessage.user_id == uid))
         await db_session.commit()
 
@@ -342,3 +343,16 @@ async def test_telemetry_and_agent_config_natural_copy(
         fastapi_app.dependency_overrides.clear()
         await db_session.execute(delete(AgentConfig).where(AgentConfig.user_id == uid))
         await db_session.commit()
+
+
+def test_derive_thread_title_formatting_and_truncation() -> None:
+    """Verify web thread title normalization collapses whitespace and caps length at 60 chars."""
+    from app.modules.agent_chat.repository import DEFAULT_THREAD_TITLE, derive_thread_title
+
+    assert derive_thread_title(None) == DEFAULT_THREAD_TITLE
+    assert derive_thread_title("   \n\t  ") == DEFAULT_THREAD_TITLE
+    assert derive_thread_title("  Họp   sprint\nchiều nay  ") == "Họp sprint chiều nay"
+    long_txt = " ".join(["Corbenix"] * 15)
+    derived = derive_thread_title(long_txt, max_len=60)
+    assert len(derived) <= 60
+    assert derived.endswith("…")

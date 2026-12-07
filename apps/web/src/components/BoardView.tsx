@@ -32,9 +32,11 @@ import {
   useTasksQuery,
   useTrashedTasksQuery,
 } from "../api/hooks";
+import { useLocale } from "../i18n/LocaleContext";
 import {
   LIFE_AREAS,
   LIFE_AREA_LABELS,
+  LIFE_AREA_LABELS_EN,
   type ActiveBoardStatus,
   type DashboardResponse,
   type DigestItem,
@@ -62,39 +64,49 @@ export type BoardColumnId = "priority" | "todo" | "in_progress" | "done";
 interface ColumnDef {
   id: BoardColumnId;
   title: string;
+  titleEn: string;
   dotClass: string;
   headerBgClass: string;
   emptyText: string;
+  emptyTextEn: string;
 }
 
 const BOARD_COLUMNS: readonly ColumnDef[] = [
   {
     id: "priority",
     title: "Ưu tiên hôm nay",
+    titleEn: "Today Focus",
     dotClass: "bg-ochre",
     headerBgClass: "bg-ochre-tint/70 border-ochre/40",
     emptyText: "Kéo việc quan trọng vào đây.",
+    emptyTextEn: "Drag priority tasks here.",
   },
   {
     id: "todo",
     title: "Cần làm",
+    titleEn: "To Do",
     dotClass: "bg-olive",
     headerBgClass: "bg-olive-tint/70 border-olive/40",
     emptyText: "Chưa có việc nào trong cột này.",
+    emptyTextEn: "No tasks in this column yet.",
   },
   {
     id: "in_progress",
     title: "Đang làm",
+    titleEn: "In Progress",
     dotClass: "bg-slate-blue",
     headerBgClass: "bg-slate-tint/80 border-slate-blue/40",
     emptyText: "Kéo việc đang thực hiện vào đây.",
+    emptyTextEn: "Drag active work here.",
   },
   {
     id: "done",
     title: "Đã xong",
+    titleEn: "Done",
     dotClass: "bg-olive-ink",
     headerBgClass: "bg-parchment/75 border-aged-stone",
     emptyText: "Việc hoàn tất sẽ nằm gọn tại đây.",
+    emptyTextEn: "Completed tasks will appear here.",
   },
 ] as const;
 
@@ -151,6 +163,7 @@ export function BoardView({
   dismissingSessionKey = null,
   onDismissWatcherSession,
 }: BoardViewProps) {
+  const { locale, t } = useLocale();
   const [watcherExpanded, setWatcherExpanded] = useState(true);
 
   const [selectedArea, setSelectedArea] = useState<LifeArea | "all">("all");
@@ -346,7 +359,10 @@ export function BoardView({
       <header className="codex-card relative overflow-hidden min-h-[118px]">
         <img
           src="/corbenic-login-bg.jpg"
-          alt="Minh họa màu nước lâu đài Corbenic bên hồ"
+          alt={t(
+            "Minh họa màu nước lâu đài Corbenic bên hồ",
+            "Watercolor illustration of Corbenic castle by the lake"
+          )}
           className="absolute inset-0 w-full h-full object-cover object-[25%_38%] pointer-events-none"
         />
         <div
@@ -361,10 +377,10 @@ export function BoardView({
         <div className="relative z-10 px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-h-[118px]">
           <div>
             <h1 className="font-serif text-[24px] leading-tight font-semibold text-iron-ink tracking-tight">
-              {formatVnGreeting()}
+              {formatVnGreeting(undefined, locale)}
             </h1>
             <p className="mt-1 text-sm text-muted-stone capitalize">
-              {formatVnFullDate()}
+              {formatVnFullDate(undefined, locale)}
             </p>
           </div>
 
@@ -375,7 +391,7 @@ export function BoardView({
               className="inline-flex items-center gap-2 rounded-xl border-[1.5px] border-aged-stone bg-ivory/95 hover:bg-ivory px-3.5 py-2 text-sm font-medium text-iron-ink shadow-codex transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
             >
               <Sun className="w-4 h-4 text-ochre-ink shrink-0" aria-hidden="true" />
-              <span>Tóm tắt ngày</span>
+              <span>{t("Tóm tắt ngày", "Daily Brief")}</span>
             </button>
 
             <button
@@ -389,7 +405,11 @@ export function BoardView({
               }`}
             >
               <Newspaper className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>{showNewsWidget ? "Tin nhanh: Bật" : "Tin nhanh: Tắt"}</span>
+              <span>
+                {showNewsWidget
+                  ? t("Tin nhanh: Bật", "Quick Digest: On")
+                  : t("Tin nhanh: Tắt", "Quick Digest: Off")}
+              </span>
             </button>
           </div>
         </div>
@@ -397,7 +417,7 @@ export function BoardView({
 
       {watcherSessions.length > 0 && (
         <section
-          aria-label="Trạm Agent cục bộ"
+          aria-label={t("Trạm Agent cục bộ", "Local Agent Station")}
           className="codex-card bg-vellum px-4 py-3 space-y-2.5"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -405,10 +425,14 @@ export function BoardView({
               <span className="inline-flex h-2 w-2 rounded-full bg-olive-ink shrink-0" aria-hidden="true" />
               <Terminal className="w-4 h-4 text-forest-ink shrink-0" aria-hidden="true" />
               <h2 className="font-serif text-[16px] font-semibold text-iron-ink">
-                Trạm Agent cục bộ
+                {t("Trạm Agent cục bộ", "Local Agent Station")}
               </h2>
               <span className="rounded-full border border-aged-stone bg-parchment px-2.5 py-0.5 text-[12px] font-medium text-iron-ink tabular-nums">
-                {watcherSessions.length} phiên đang hoạt động
+                {watcherSessions.length}{" "}
+                {t(
+                  "phiên đang hoạt động",
+                  watcherSessions.length === 1 ? "active session" : "active sessions"
+                )}
               </span>
             </div>
 
@@ -418,7 +442,7 @@ export function BoardView({
               aria-expanded={watcherExpanded}
               className="inline-flex items-center gap-1 rounded-lg border border-aged-stone bg-ivory hover:bg-parchment px-2.5 py-1 text-[12px] font-medium text-iron-ink cursor-pointer"
             >
-              <span>{watcherExpanded ? "Thu gọn" : "Mở rộng"}</span>
+              <span>{watcherExpanded ? t("Thu gọn", "Collapse") : t("Mở rộng", "Expand")}</span>
               {watcherExpanded ? (
                 <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
               ) : (
@@ -455,15 +479,18 @@ export function BoardView({
 
                     <div className="flex items-center gap-2 shrink-0">
                       <span className="text-[12px] text-muted-stone tabular-nums">
-                        {formatVnDateTime(session.last_heartbeat_at)}
+                        {formatVnDateTime(session.last_heartbeat_at, locale)}
                       </span>
                       {onDismissWatcherSession && (
                         <button
                           type="button"
                           disabled={isDismissing}
                           onClick={() => onDismissWatcherSession(session.session_key)}
-                          aria-label={`Xóa phiên ${session.tool_name}${session.project_name ? ` ${session.project_name}` : ""}`}
-                          title="Xóa phiên này"
+                          aria-label={t(
+                            `Xóa phiên ${session.tool_name}${session.project_name ? ` ${session.project_name}` : ""}`,
+                            `Dismiss session ${session.tool_name}${session.project_name ? ` ${session.project_name}` : ""}`
+                          )}
+                          title={t("Xóa phiên này", "Dismiss session")}
                           className="inline-flex items-center justify-center h-6 w-6 rounded-md border border-aged-stone bg-ivory hover:bg-crimson-tint hover:text-crimson-ink text-muted-stone transition-colors cursor-pointer disabled:opacity-50"
                         >
                           <X className="w-3.5 h-3.5" aria-hidden="true" />
@@ -479,11 +506,11 @@ export function BoardView({
       )}
 
       {/* Compact Filter Bar */}
-      <section aria-label="Bộ lọc bảng việc" className="codex-card p-3 sm:px-4 space-y-2.5">
+      <section aria-label={t("Bộ lọc bảng việc", "Board filters")} className="codex-card p-3 sm:px-4 space-y-2.5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div
             role="group"
-            aria-label="Lọc theo mảng cuộc sống"
+            aria-label={t("Lọc theo mảng cuộc sống", "Filter by life area")}
             className="flex flex-wrap items-center gap-1.5"
           >
             <button
@@ -496,7 +523,7 @@ export function BoardView({
                   : "bg-vellum/60 border-aged-stone text-iron-ink hover:bg-parchment"
               }`}
             >
-              <span>Tất cả</span>
+              <span>{t("Tất cả", "All")}</span>
               <span className="tabular-nums opacity-85">{countByArea.all}</span>
             </button>
 
@@ -512,7 +539,7 @@ export function BoardView({
                     : "bg-vellum/60 border-aged-stone text-iron-ink hover:bg-parchment"
                 }`}
               >
-                <span>{LIFE_AREA_LABELS[area]}</span>
+                <span>{locale === "en" ? LIFE_AREA_LABELS_EN[area] : LIFE_AREA_LABELS[area]}</span>
                 <span className="tabular-nums opacity-85">{countByArea[area]}</span>
               </button>
             ))}
@@ -527,7 +554,13 @@ export function BoardView({
                 className="inline-flex items-center gap-1.5 rounded-full border border-wax-crimson/45 bg-crimson-tint px-3 py-1 text-[13px] font-medium text-crimson-ink cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson-ink"
               >
                 <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
-                <span className="tabular-nums">{totalAlerts} cảnh báo lịch</span>
+                <span className="tabular-nums">
+                  {totalAlerts}{" "}
+                  {t(
+                    "cảnh báo lịch",
+                    totalAlerts === 1 ? "schedule alert" : "schedule alerts"
+                  )}
+                </span>
               </button>
             )}
 
@@ -537,14 +570,14 @@ export function BoardView({
                 aria-hidden="true"
               />
               <label htmlFor="board-search-input" className="sr-only">
-                Tìm kiếm thẻ trên bảng việc
+                {t("Tìm kiếm thẻ trên bảng việc", "Search tasks on board")}
               </label>
               <input
                 id="board-search-input"
                 type="search"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Tìm nhanh việc..."
+                placeholder={t("Tìm nhanh việc...", "Search tasks...")}
                 className="w-full rounded-xl border border-aged-stone bg-white/85 pl-9 pr-3 py-1.5 text-sm text-iron-ink placeholder:text-muted-stone/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
               />
             </div>
@@ -556,8 +589,8 @@ export function BoardView({
                 void tasksQuery.refetch();
                 void trashQuery.refetch();
               }}
-              aria-label="Làm mới bảng việc"
-              title="Làm mới bảng việc"
+              aria-label={t("Làm mới bảng việc", "Refresh board")}
+              title={t("Làm mới bảng việc", "Refresh board")}
               className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-xl border border-aged-stone bg-white/85 hover:bg-parchment text-forest-ink transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
             >
               <RefreshCw
@@ -575,10 +608,13 @@ export function BoardView({
               onClick={() => setTrashModalOpen(true)}
               aria-label={
                 trashedCount > 0
-                  ? `Thùng rác (tự xóa sau 7 ngày) — ${trashedCount} mục`
-                  : "Thùng rác (tự xóa sau 7 ngày)"
+                  ? t(
+                      `Thùng rác (tự xóa sau 7 ngày) — ${trashedCount} mục`,
+                      `Trash (auto-deletes after 7 days) — ${trashedCount} items`
+                    )
+                  : t("Thùng rác (tự xóa sau 7 ngày)", "Trash (auto-deletes after 7 days)")
               }
-              title="Thùng rác"
+              title={t("Thùng rác (tự xóa sau 7 ngày)", "Trash (auto-deletes after 7 days)")}
               className="relative inline-flex h-[34px] w-[34px] items-center justify-center rounded-xl border border-aged-stone bg-white/85 hover:bg-parchment text-muted-stone hover:text-crimson-ink transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
             >
               <Trash2 className="w-4 h-4" aria-hidden="true" />
@@ -598,18 +634,23 @@ export function BoardView({
           >
             {hasOverload && (
               <p>
-                <span className="font-semibold">Dồn hạn trong ngày: </span>
+                <span className="font-semibold">
+                  {t("Dồn hạn trong ngày: ", "Overloaded days: ")}
+                </span>
                 <span className="tabular-nums">
                   {dashboard.alerts.overload_days
-                    .map((d) => `${d.date} (${d.task_count} việc)`)
+                    .map(
+                      (d) =>
+                        `${d.date} (${d.task_count} ${t("việc", d.task_count === 1 ? "task" : "tasks")})`
+                    )
                     .join(", ")}
                 </span>
               </p>
             )}
             {hasStale && (
               <p>
-                <span className="font-semibold">Bỏ quên lâu: </span>
-                {dashboard.alerts.stale_tasks.slice(0, 4).map((t) => t.title).join(", ")}
+                <span className="font-semibold">{t("Bỏ quên lâu: ", "Stale tasks: ")}</span>
+                {dashboard.alerts.stale_tasks.slice(0, 4).map((taskItem) => taskItem.title).join(", ")}
               </p>
             )}
           </div>
@@ -625,7 +666,7 @@ export function BoardView({
         }
       >
         <section
-          aria-label="Bảng công việc 4 cột"
+          aria-label={t("Bảng công việc 4 cột", "4-column task board")}
           className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 items-start"
         >
           {BOARD_COLUMNS.map((column) => {
@@ -633,6 +674,8 @@ export function BoardView({
             const isDropActive = dragOverColumn === column.id;
             const quickAddOpen = quickAddColumn === column.id;
             const quickAddValue = quickAddTextByCol[column.id] ?? "";
+            const columnTitle = locale === "en" ? column.titleEn : column.title;
+            const columnEmptyText = locale === "en" ? column.emptyTextEn : column.emptyText;
 
             return (
               <div
@@ -656,7 +699,7 @@ export function BoardView({
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className={`w-2 h-2 rounded-full shrink-0 ${column.dotClass}`} />
                     <h2 className="font-serif text-[15px] leading-tight font-semibold text-iron-ink">
-                      {column.title}
+                      {columnTitle}
                     </h2>
                   </div>
                   <span className="inline-flex items-center justify-center rounded-full bg-ivory/90 border border-aged-stone px-2 py-0.5 text-[13px] font-medium text-iron-ink tabular-nums shrink-0">
@@ -667,11 +710,11 @@ export function BoardView({
                 <div className="space-y-2.5 flex-1">
                   {colTasks.length === 0 ? (
                     <p className="rounded-xl border border-dashed border-aged-stone/80 bg-vellum/45 px-3 py-4 text-center text-[13px] text-muted-stone">
-                      {column.emptyText}
+                      {columnEmptyText}
                     </p>
                   ) : (
                     colTasks.map((task) => {
-                      const deadline = formatRelativeDeadline(task.due_at);
+                      const deadline = formatRelativeDeadline(task.due_at, undefined, locale);
                       const isDone = column.id === "done";
                       const isEditingHere = editingTitleTaskId === task.id;
                       const isBusy = busyTaskId === task.id;
@@ -706,7 +749,7 @@ export function BoardView({
                               {task.inbox_unreviewed && (
                                 <span className="inline-flex items-center gap-1 rounded-md border border-plum/45 bg-plum-tint px-1.5 py-0.5 text-[13px] font-medium text-plum-ink">
                                   <Inbox className="w-3 h-3" aria-hidden="true" />
-                                  <span>Hộp thư</span>
+                                  <span>{t("Hộp thư", "Inbox")}</span>
                                 </span>
                               )}
                             </div>
@@ -725,8 +768,14 @@ export function BoardView({
                                 }
                                 aria-label={
                                   task.is_important
-                                    ? `Bỏ đánh dấu quan trọng "${task.title}"`
-                                    : `Đánh dấu quan trọng "${task.title}"`
+                                    ? t(
+                                        `Bỏ đánh dấu quan trọng "${task.title}"`,
+                                        `Unmark important "${task.title}"`
+                                      )
+                                    : t(
+                                        `Đánh dấu quan trọng "${task.title}"`,
+                                        `Mark important "${task.title}"`
+                                      )
                                 }
                                 className={`p-1 rounded-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss ${
                                   task.is_important
@@ -745,7 +794,10 @@ export function BoardView({
                               <button
                                 type="button"
                                 onClick={() => startInlineEdit(task)}
-                                aria-label={`Sửa nhanh tiêu đề "${task.title}"`}
+                                aria-label={t(
+                                  `Sửa nhanh tiêu đề "${task.title}"`,
+                                  `Quick edit title "${task.title}"`
+                                )}
                                 className="p-1 rounded-md text-muted-stone/70 hover:text-iron-ink cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
                               >
                                 <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
@@ -769,7 +821,7 @@ export function BoardView({
                                   setEditingTitleTaskId(null);
                                 }
                               }}
-                              aria-label="Sửa nhanh tiêu đề thẻ"
+                              aria-label={t("Sửa nhanh tiêu đề thẻ", "Quick edit card title")}
                               className="w-full rounded-lg border-[1.5px] border-forest-moss bg-ivory px-2.5 py-1 text-sm font-medium text-iron-ink focus-visible:outline-none"
                             />
                           ) : (
@@ -813,8 +865,11 @@ export function BoardView({
                                   type="button"
                                   disabled={isBusy}
                                   onClick={() => void handleMoveToColumn(task.id, "priority")}
-                                  title="Đưa lên Ưu tiên hôm nay"
-                                  aria-label={`Đưa "${task.title}" lên Ưu tiên hôm nay`}
+                                  title={t("Đưa lên Ưu tiên hôm nay", "Move to Today Focus")}
+                                  aria-label={t(
+                                    `Đưa "${task.title}" lên Ưu tiên hôm nay`,
+                                    `Move "${task.title}" to Today Focus`
+                                  )}
                                   className="p-1 rounded-md border border-aged-stone/70 bg-ivory hover:border-ochre text-muted-stone hover:text-ochre-ink cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
                                 >
                                   <Pin className="w-3 h-3" aria-hidden="true" />
@@ -825,8 +880,11 @@ export function BoardView({
                                   type="button"
                                   disabled={isBusy}
                                   onClick={() => void handleMoveToColumn(task.id, "in_progress")}
-                                  title="Chuyển sang Đang làm"
-                                  aria-label={`Chuyển "${task.title}" sang Đang làm`}
+                                  title={t("Chuyển sang Đang làm", "Move to In Progress")}
+                                  aria-label={t(
+                                    `Chuyển "${task.title}" sang Đang làm`,
+                                    `Move "${task.title}" to In Progress`
+                                  )}
                                   className="p-1 rounded-md border border-aged-stone/70 bg-ivory hover:border-slate-blue text-muted-stone hover:text-slate-ink cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
                                 >
                                   <MoveRight className="w-3 h-3" aria-hidden="true" />
@@ -837,8 +895,11 @@ export function BoardView({
                                   type="button"
                                   disabled={isBusy}
                                   onClick={() => void handleMoveToColumn(task.id, "done")}
-                                  title="Hoàn thành"
-                                  aria-label={`Đánh dấu hoàn thành "${task.title}"`}
+                                  title={t("Hoàn thành", "Mark Done")}
+                                  aria-label={t(
+                                    `Đánh dấu hoàn thành "${task.title}"`,
+                                    `Mark "${task.title}" done`
+                                  )}
                                   className="p-1 rounded-md border border-olive/50 bg-olive-tint hover:bg-olive-ink text-olive-ink hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-olive-ink"
                                 >
                                   <Check className="w-3 h-3" aria-hidden="true" />
@@ -850,8 +911,14 @@ export function BoardView({
                                   onClick={() =>
                                     void onQuickPatchTask(task.id, { status: "archived" })
                                   }
-                                  title="Ẩn khỏi cột Đã xong (giữ vào lưu trữ cho tổng kết & Liod)"
-                                  aria-label={`Lưu trữ khỏi cột Đã xong "${task.title}"`}
+                                  title={t(
+                                    "Ẩn khỏi cột Đã xong (giữ vào lưu trữ cho tổng kết & Liod)",
+                                    "Archive from Done (kept in archive for reviews & Liod)"
+                                  )}
+                                  aria-label={t(
+                                    `Lưu trữ khỏi cột Đã xong "${task.title}"`,
+                                    `Archive "${task.title}" from Done`
+                                  )}
                                   className="p-1 rounded-md border border-olive/50 bg-olive-tint hover:bg-forest-moss text-olive-ink hover:text-sidebar-ink cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
                                 >
                                   <Archive className="w-3 h-3" aria-hidden="true" />
@@ -884,8 +951,11 @@ export function BoardView({
                         onKeyDown={(e) => {
                           if (e.key === "Escape") setQuickAddColumn(null);
                         }}
-                        placeholder="Nhập tiêu đề thẻ + Enter..."
-                        aria-label={`Thêm thẻ mới vào cột ${column.title}`}
+                        placeholder={t("Nhập tiêu đề thẻ + Enter...", "Enter card title + Enter...")}
+                        aria-label={t(
+                          `Thêm thẻ mới vào cột ${columnTitle}`,
+                          `Add new card to ${columnTitle}`
+                        )}
                         className="w-full rounded-xl border-[1.5px] border-forest-moss bg-white px-3 py-2 text-sm text-iron-ink placeholder:text-muted-stone/75 focus-visible:outline-none"
                       />
                       <div className="flex items-center justify-end gap-1.5">
@@ -894,14 +964,14 @@ export function BoardView({
                           onClick={() => setQuickAddColumn(null)}
                           className="rounded-lg px-2.5 py-1 text-[13px] font-medium text-muted-stone hover:text-iron-ink cursor-pointer"
                         >
-                          Hủy
+                          {t("Hủy", "Cancel")}
                         </button>
                         <button
                           type="submit"
                           disabled={isCreatingTask || !quickAddValue.trim()}
                           className="rounded-lg bg-forest-moss hover:bg-forest-deep disabled:opacity-50 px-3 py-1 text-[13px] font-medium text-sidebar-ink cursor-pointer"
                         >
-                          Thêm thẻ
+                          {t("Thêm thẻ", "+ Add card")}
                         </button>
                       </div>
                     </form>
@@ -912,7 +982,7 @@ export function BoardView({
                       className="w-full inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-sm font-medium text-muted-stone hover:text-iron-ink hover:bg-parchment/70 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
                     >
                       <Plus className="w-4 h-4" aria-hidden="true" />
-                      <span>Thêm thẻ</span>
+                      <span>{t("Thêm thẻ", "Add card")}</span>
                     </button>
                   )}
                 </div>
@@ -923,12 +993,12 @@ export function BoardView({
 
         {/* Mini "Tin nhanh" Corner Widget (1–2 core items from GET /api/v1/digest, directly clickable) */}
         {showNewsWidget && (
-          <aside aria-label="Tin nhanh công nghệ" className="codex-card p-3.5 space-y-3">
+          <aside aria-label={t("Tin nhanh công nghệ", "Quick tech digest")} className="codex-card p-3.5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Newspaper className="w-4 h-4 text-forest-ink shrink-0" aria-hidden="true" />
                 <h2 className="font-serif text-[16px] font-semibold text-iron-ink">
-                  Tin nhanh
+                  {t("Tin nhanh", "Quick Digest")}
                 </h2>
               </div>
               <button
@@ -936,7 +1006,7 @@ export function BoardView({
                 onClick={onOpenDigestTab}
                 className="inline-flex items-center gap-1 text-[13px] font-medium text-slate-ink hover:underline cursor-pointer"
               >
-                <span>Tất cả</span>
+                <span>{t("Tất cả", "All")}</span>
                 <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             </div>
@@ -947,7 +1017,7 @@ export function BoardView({
               </div>
             ) : miniDigestItems.length === 0 ? (
               <p className="rounded-xl border border-dashed border-aged-stone bg-vellum/50 p-3 text-[13px] text-muted-stone text-center">
-                Chưa có bản tin hôm nay.
+                {t("Chưa có bản tin hôm nay.", "No digest items today.")}
               </p>
             ) : (
               <ul className="space-y-2">

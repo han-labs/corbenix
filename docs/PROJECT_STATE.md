@@ -1,16 +1,16 @@
 # Project State
 
-- Phase: PHASE_3_DELIVERED_AND_PUSHED (Waves P3-1..P3-9 `T-018`..`T-034` ALL DONE, verified & pushed on `origin/feat/phase3-digest-rag-selfhost`; PO's live `agent_configs`, real tasks & `@corbenix_bot` preserved intact)
-- Implementation authorized: Yes (Phase 3 Waves P3-1..P3-9 delivered & pushed; `main` remains untouched at `fd8b505` pending PR review/merge by PO)
-- Plan revision: Phase 3 rev 9 (Contract version: `3.4`)
-- Active feature / milestone: `PHASE-3-DIGEST-RAG-SELFHOST` — DELIVERED (`T-018`..`T-034`)
+- Phase: PHASE_4_DELIVERED_AND_PUSHED (Phase 1–3 merged into `origin/main` @ `e16f873`; Phase 4 branch `feat/phase4-multithread-i18n-benchmarks-readme` committed & pushed cleanly with Multi-Thread Liod `0010`, `VI|EN` i18n, harmonized Login & Forest-Moss `?v=2` icons, real Cloud vs. Self-Hosted Ollama benchmarks in `docs/BENCHMARKS.md`, 5 English screenshots, and 100% English `README.md`)
+- Implementation authorized: Yes (Phase 4 delivered & pushed; `main` stays untouched at `e16f873` pending PO PR merge on GitHub)
+- Plan revision: Phase 4 rev 1 (Contract version: `4.0`)
+- Active feature / milestone: `PHASE-4-MULTITHREAD-I18N-BENCHMARKS-README` — DELIVERED (`T-036` & `T-037` + Live Cloud vs. Ollama Benchmark + English Showcase README)
 - Coordinator conversation: `39d038bd-0be2-4b67-b399-ef97c4f9640b` (Gemini 4 Neon (High))
 - DEV1 / DEV2 / QA: All 3 standalone chats IDLE (`ops/SESSIONS.md`).
 - Feature base / head / branch:
-  - Remote `origin`: `https://github.com/han-labs/corbenix.git` (`main` @ `fd8b505`; `origin/feat/phase1-corbenix-core` @ `ba81c97`; `origin/feat/phase2-watcher-mcp` @ `b17fd89`; `origin/feat/phase3-digest-rag-selfhost` pushed)
-  - Active Phase 3 branch: `feat/phase3-digest-rag-selfhost` (cleanly pushed; NOT merged into `main`)
-- Whole branch review: Phase 1..3 verified (`152 passed, 1 skipped` backend pytest, `alembic check` `0009_watchdog_prefs` exit `0`, `14/14` Vitest, `6/6` Watcher, live Chromium E2E `0` errors).
-- Last update: 2026-12-07T20:09+07:00 (2026-12-07T13:09Z)
+  - Remote `origin`: `https://github.com/han-labs/corbenix.git` (`main` @ `e16f873`; `origin/feat/phase4-multithread-i18n-benchmarks-readme` pushed)
+  - Active Phase 4 branch: `feat/phase4-multithread-i18n-benchmarks-readme` (cleanly pushed; NOT merged into `main`)
+- Whole branch review: Phase 4 verified (`157 passed, 1 skipped` backend pytest, `alembic check` `0010_liod_chat_threads` exit `0`, `18/18` Vitest, `7/7` cross-platform Watcher, live Cloud vs. Ollama benchmarks PASS, 5 English README screenshots verified, `corbenix-ollama` cleanly stopped).
+- Last update: 2026-12-07T23:52+07:00 (2026-12-07T16:52Z)
 
 ## Improvement rhythms
 | Rhythm | Last actual review date / period | Findings / next action | Next due |

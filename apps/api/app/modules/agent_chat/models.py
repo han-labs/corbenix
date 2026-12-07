@@ -103,3 +103,21 @@ class AgentChatSummary(TimestampUserMixin, Base):
     summarized_message_count: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default=text("0")
     )
+
+
+class AgentChatThread(TimestampUserMixin, Base):
+    """Durable web chat thread metadata (`thread_id != 'telegram'`); LTM stays shared per user."""
+
+    __tablename__ = "agent_chat_threads"
+    __table_args__ = (
+        UniqueConstraint("user_id", "thread_id", name="uq_agent_chat_threads_user_thread"),
+        Index("ix_agent_chat_threads_user_updated", "user_id", "updated_at"),
+    )
+
+    thread_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    title: Mapped[str] = mapped_column(
+        String(120),
+        nullable=False,
+        default="Cuộc trò chuyện mới",
+        server_default=text("'Cuộc trò chuyện mới'"),
+    )

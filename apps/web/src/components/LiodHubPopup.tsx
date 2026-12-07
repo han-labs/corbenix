@@ -15,19 +15,26 @@ import {
   ChevronUp,
   FileText,
   Maximize2,
+  MessageSquare,
   Minimize2,
+  Plus,
   RotateCcw,
   Shield,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Wrench,
   X,
 } from "lucide-react";
 import {
   useAgentChatHistoryQuery,
+  useAgentChatThreadsQuery,
   useClearAgentChatMutation,
+  useCreateAgentChatThreadMutation,
+  useDeleteAgentChatThreadMutation,
   useSendAgentChatMutation,
 } from "../api/hooks";
+import { useLocale } from "../i18n/LocaleContext";
 import { useVoiceDictation } from "../hooks/useVoiceDictation";
 import type {
   AgentChatMessage,
@@ -61,12 +68,6 @@ function ArcheryArrowIcon({ className = "w-4 h-4" }: { className?: string }) {
     </svg>
   );
 }
-
-const STARTER_PROMPTS: readonly string[] = [
-  "Tổng quan & xếp ưu tiên hôm nay",
-  "Tìm tài liệu liên quan",
-  "Tóm tắt tin AI mới nhất",
-] as const;
 
 function collectInlineApprovals(
   msg: AgentChatMessage,
@@ -130,11 +131,15 @@ export function LiodHubPopup({
   onBrainDump,
   onResolveApproval,
   onInspectRaw,
-  threadId = resolveDefaultThreadId(),
+  threadId: initialThreadId = resolveDefaultThreadId(),
 }: LiodHubPopupProps) {
+  const { locale, t } = useLocale();
   const [isOpen, setIsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<LiodHubTab>("chat");
   const [popupSize, setPopupSize] = useState<LiodPopupSize>("small");
+  const [activeThreadId, setActiveThreadId] = useState<string>(initialThreadId);
+  const [threadMenuOpen, setThreadMenuOpen] = useState(false);
+  const [deletingThreadId, setDeletingThreadId] = useState<string | null>(null);
 
   // Chat Liod state
   const [chatInput, setChatInput] = useState("");
@@ -156,9 +161,29 @@ export function LiodHubPopup({
   const [captureText, setCaptureText] = useState("");
   const [captureValidationError, setCaptureValidationError] = useState<string | null>(null);
 
-  const historyQuery = useAgentChatHistoryQuery(threadId, isOpen && activeTab === "chat");
+  const historyQuery = useAgentChatHistoryQuery(activeThreadId, isOpen && activeTab === "chat");
+  const threadsQuery = useAgentChatThreadsQuery(isOpen && activeTab === "chat");
+  const createThreadMutation = useCreateAgentChatThreadMutation();
+  const deleteThreadMutation = useDeleteAgentChatThreadMutation();
   const sendChatMutation = useSendAgentChatMutation();
   const clearChatMutation = useClearAgentChatMutation();
+
+  const starterPrompts = useMemo(
+    () => [
+      t("Tổng quan & xếp ưu tiên hôm nay", "Today's overview & priorities"),
+      t("Tìm tài liệu liên quan", "Search saved docs"),
+      t("Tóm tắt tin AI mới nhất", "Latest AI tech digest"),
+    ],
+    [t]
+  );
+
+  const threads = useMemo(() => threadsQuery.data ?? [], [threadsQuery.data]);
+  const activeThread = threads.find((th) => th.thread_id === activeThreadId);
+  const activeThreadLabel =
+    activeThread?.title ||
+    (activeThreadId === "default"
+      ? t("Cuộc trò chuyện chính", "Main conversation")
+      : t("Cuộc trò chuyện mới", "New conversation"));
 
   const chatVoice = useVoiceDictation({
     onTranscript: (text) => {
@@ -285,15 +310,21 @@ export function LiodHubPopup({
   const sendChatText = async (rawText: string) => {
     const trimmed = rawText.trim();
     if (!trimmed) {
-      setChatError("Vui lòng nhập nội dung tin nhắn cho Liod.");
+      setChatError(
+        t("Vui lòng nhập nội dung tin nhắn cho Liod.", "Please enter a message for Liod.")
+      );
       return;
     }
     setChatError(null);
+    setThreadMenuOpen(false);
     setChatInput("");
     setOptimisticUserMsg(trimmed);
     pendingTurnScrollRef.current = true;
     try {
-      const turn = await sendChatMutation.mutateAsync({ message: trimmed, threadId });
+      const turn = await sendChatMutation.mutateAsync({
+        message: trimmed,
+        threadId: activeThreadId,
+      });
       setRevealedLength(0);
       setRevealingMsgId(turn.assistant_message.id);
       setOptimisticUserMsg(null);
@@ -301,7 +332,9 @@ export function LiodHubPopup({
       setOptimisticUserMsg(null);
       setChatInput((curr) => (curr ? curr : trimmed));
       setChatError(
-        err instanceof Error ? err.message : "Liod chưa thể phản hồi lúc này."
+        err instanceof Error
+          ? err.message
+          : t("Liod chưa thể phản hồi lúc này.", "Liod couldn't respond right now.")
       );
     }
   };
@@ -325,7 +358,12 @@ export function LiodHubPopup({
   const submitQuickCapture = async () => {
     const trimmed = captureText.trim();
     if (!trimmed) {
-      setCaptureValidationError("Vui lòng nhập nội dung hoặc liên kết cần ghi nhận.");
+      setCaptureValidationError(
+        t(
+          "Vui lòng nhập nội dung hoặc liên kết cần ghi nhận.",
+          "Please enter a note, task, or URL to capture."
+        )
+      );
       return;
     }
     setCaptureValidationError(null);
@@ -352,11 +390,63 @@ export function LiodHubPopup({
   const handleClearChat = async () => {
     setChatError(null);
     try {
-      await clearChatMutation.mutateAsync(threadId);
+      await clearChatMutation.mutateAsync(activeThreadId);
     } catch (err) {
       setChatError(
-        err instanceof Error ? err.message : "Không thể làm mới cuộc trò chuyện."
+        err instanceof Error
+          ? err.message
+          : t("Không thể làm mới cuộc trò chuyện.", "Could not clear this conversation.")
       );
+    }
+  };
+
+  const handleCreateThread = async () => {
+    setChatError(null);
+    try {
+      const created = await createThreadMutation.mutateAsync(
+        locale === "en" ? "New conversation" : "Cuộc trò chuyện mới"
+      );
+      setActiveThreadId(created.thread_id);
+      setThreadMenuOpen(false);
+      setOptimisticUserMsg(null);
+      setRevealingMsgId(null);
+      initialScrollDoneRef.current = false;
+    } catch (err) {
+      setChatError(
+        err instanceof Error
+          ? err.message
+          : t("Không thể tạo cuộc trò chuyện mới.", "Could not create a new conversation.")
+      );
+    }
+  };
+
+  const handleSelectThread = (nextThreadId: string) => {
+    setActiveThreadId(nextThreadId);
+    setThreadMenuOpen(false);
+    setChatError(null);
+    setOptimisticUserMsg(null);
+    setRevealingMsgId(null);
+    initialScrollDoneRef.current = false;
+  };
+
+  const handleDeleteThread = async (targetThreadId: string) => {
+    setChatError(null);
+    setDeletingThreadId(targetThreadId);
+    try {
+      await deleteThreadMutation.mutateAsync(targetThreadId);
+      if (activeThreadId === targetThreadId) {
+        const remaining = threads.filter((item) => item.thread_id !== targetThreadId);
+        setActiveThreadId(remaining[0]?.thread_id ?? "default");
+        initialScrollDoneRef.current = false;
+      }
+    } catch (err) {
+      setChatError(
+        err instanceof Error
+          ? err.message
+          : t("Không thể xóa đoạn chat này.", "Could not delete this conversation.")
+      );
+    } finally {
+      setDeletingThreadId((curr) => (curr === targetThreadId ? null : curr));
     }
   };
 
@@ -367,7 +457,11 @@ export function LiodHubPopup({
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
         aria-expanded={isOpen}
-        aria-label={isOpen ? "Đóng trợ lý Liod" : "Mở trợ lý Liod"}
+        aria-label={
+          isOpen
+            ? t("Đóng trợ lý Liod", "Close Liod assistant")
+            : t("Mở trợ lý Liod", "Open Liod assistant")
+        }
         className="fixed bottom-6 right-6 z-40 w-14 h-14 rounded-full bg-forest-moss hover:bg-forest-deep text-sidebar-ink border-2 border-aged-stone shadow-lg flex items-center justify-center transition-transform hover:scale-[1.03] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-forest-moss"
       >
         {isOpen ? (
@@ -378,7 +472,10 @@ export function LiodHubPopup({
 
         {activeApprovals.length > 0 && (
           <span
-            aria-label={`${activeApprovals.length} mục chờ duyệt`}
+            aria-label={t(
+              `${activeApprovals.length} mục chờ duyệt`,
+              `${activeApprovals.length} pending approvals`
+            )}
             className="absolute -top-1.5 -right-1.5 min-w-[22px] h-[22px] px-1.5 rounded-full border border-ochre-ink bg-ochre text-[12px] font-semibold text-white flex items-center justify-center shadow-sm tabular-nums"
           >
             {activeApprovals.length}
@@ -391,7 +488,7 @@ export function LiodHubPopup({
         <section
           role="dialog"
           aria-modal="false"
-          aria-label="Trợ lý Liod"
+          aria-label={t("Trợ lý Liod", "Liod Assistant")}
           data-popup-size={popupSize}
           className={`fixed bottom-24 right-6 z-40 rounded-2xl codex-card bg-ivory shadow-2xl flex flex-col overflow-hidden transition-[width,height] duration-200 ${
             popupSize === "medium"
@@ -408,7 +505,7 @@ export function LiodHubPopup({
                 </span>
                 <div className="min-w-0">
                   <h2 className="font-serif text-[17px] leading-tight font-semibold text-iron-ink truncate">
-                    Liod · Trợ lý Corbenix
+                    {t("Liod · Trợ lý Corbenix", "Liod · Corbenix Assistant")}
                   </h2>
                 </div>
               </div>
@@ -419,12 +516,12 @@ export function LiodHubPopup({
                     type="button"
                     disabled={clearChatMutation.isPending}
                     onClick={() => void handleClearChat()}
-                    title="Cuộc trò chuyện mới"
-                    aria-label="Cuộc trò chuyện mới"
+                    title={t("Xóa nội dung đoạn chat này", "Clear messages in this chat")}
+                    aria-label={t("Cuộc trò chuyện mới", "Clear chat history")}
                     className="inline-flex items-center gap-1 rounded-lg border border-aged-stone bg-ivory hover:bg-parchment px-2 py-1 text-[12px] font-medium text-iron-ink cursor-pointer disabled:opacity-50"
                   >
                     <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span className="hidden sm:inline">Mới</span>
+                    <span className="hidden sm:inline">{t("Dọn", "Clear")}</span>
                   </button>
                 )}
 
@@ -433,8 +530,16 @@ export function LiodHubPopup({
                   onClick={() =>
                     setPopupSize((prev) => (prev === "small" ? "medium" : "small"))
                   }
-                  title={popupSize === "small" ? "Mở rộng (Vừa)" : "Thu gọn (Nhỏ)"}
-                  aria-label={popupSize === "small" ? "Mở rộng (Vừa)" : "Thu gọn (Nhỏ)"}
+                  title={
+                    popupSize === "small"
+                      ? t("Mở rộng (Vừa)", "Expand (Medium)")
+                      : t("Thu gọn (Nhỏ)", "Compact (Small)")
+                  }
+                  aria-label={
+                    popupSize === "small"
+                      ? t("Mở rộng (Vừa)", "Expand (Medium)")
+                      : t("Thu gọn (Nhỏ)", "Compact (Small)")
+                  }
                   className="p-1.5 rounded-lg text-muted-stone hover:text-iron-ink hover:bg-aged-stone/40 cursor-pointer"
                 >
                   {popupSize === "small" ? (
@@ -447,7 +552,7 @@ export function LiodHubPopup({
                 <button
                   type="button"
                   onClick={() => setIsOpen(false)}
-                  aria-label="Thu gọn trợ lý Liod"
+                  aria-label={t("Thu gọn trợ lý Liod", "Close Liod assistant")}
                   className="p-1.5 rounded-lg text-muted-stone hover:text-iron-ink hover:bg-aged-stone/40 cursor-pointer"
                 >
                   <X className="w-4 h-4" aria-hidden="true" />
@@ -457,7 +562,7 @@ export function LiodHubPopup({
 
             <div
               role="tablist"
-              aria-label="Chức năng trợ lý Liod"
+              aria-label={t("Chức năng trợ lý Liod", "Liod Assistant tabs")}
               className="grid grid-cols-3 gap-1 rounded-xl border border-aged-stone bg-vellum/80 p-1"
             >
               <button
@@ -472,7 +577,7 @@ export function LiodHubPopup({
                 }`}
               >
                 <Shield className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>Chat Liod</span>
+                <span>{t("Chat Liod", "Liod Chat")}</span>
               </button>
 
               <button
@@ -487,7 +592,7 @@ export function LiodHubPopup({
                 }`}
               >
                 <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>Nhập nhanh</span>
+                <span>{t("Nhập nhanh", "Quick Capture")}</span>
               </button>
 
               <button
@@ -503,7 +608,8 @@ export function LiodHubPopup({
               >
                 <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>
-                  Chờ duyệt{activeApprovals.length > 0 ? ` (${activeApprovals.length})` : ""}
+                  {t("Chờ duyệt", "Approvals")}
+                  {activeApprovals.length > 0 ? ` (${activeApprovals.length})` : ""}
                 </span>
               </button>
             </div>
@@ -511,7 +617,119 @@ export function LiodHubPopup({
 
           {/* Tab 1: Chat Liod */}
           {activeTab === "chat" && (
-            <div role="tabpanel" aria-label="Chat Liod" className="flex-1 min-h-0 flex flex-col">
+            <div
+              role="tabpanel"
+              aria-label={t("Chat Liod", "Liod Chat")}
+              className="flex-1 min-h-0 flex flex-col"
+            >
+              {/* Multi-Thread Switcher Bar */}
+              <div className="relative border-b border-aged-stone/75 bg-vellum/75 px-3 py-2 flex items-center justify-between gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setThreadMenuOpen((prev) => !prev)}
+                  aria-expanded={threadMenuOpen}
+                  aria-label={t("Chọn đoạn trò chuyện", "Select conversation")}
+                  className="min-w-0 flex-1 inline-flex items-center justify-between gap-1.5 rounded-lg border border-aged-stone bg-ivory hover:bg-parchment px-2.5 py-1.5 text-[12.5px] font-medium text-iron-ink transition-colors cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-1.5 min-w-0">
+                    <MessageSquare className="w-3.5 h-3.5 text-forest-ink shrink-0" aria-hidden="true" />
+                    <span className="truncate">{activeThreadLabel}</span>
+                  </span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-muted-stone shrink-0 transition-transform ${
+                      threadMenuOpen ? "rotate-180" : ""
+                    }`}
+                    aria-hidden="true"
+                  />
+                </button>
+
+                <button
+                  type="button"
+                  disabled={createThreadMutation.isPending}
+                  onClick={() => void handleCreateThread()}
+                  className="inline-flex items-center gap-1 rounded-lg border border-aged-stone bg-ivory hover:bg-parchment px-2.5 py-1.5 text-[12.5px] font-medium text-forest-ink transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{t("Mới", "New")}</span>
+                </button>
+
+                {threadMenuOpen && (
+                  <div
+                    role="region"
+                    aria-label={t("Danh sách cuộc trò chuyện", "Conversations")}
+                    className="absolute left-3 right-3 top-full mt-1 z-20 rounded-xl border-[1.5px] border-aged-stone bg-ivory shadow-xl p-2 space-y-2 max-h-64 overflow-y-auto"
+                  >
+                    <div className="px-2 pt-0.5 text-[11px] font-semibold uppercase tracking-wide text-muted-stone">
+                      {t("Các cuộc trò chuyện", "Conversations")}
+                    </div>
+                    {threads.length === 0 ? (
+                      <p className="px-2 py-2 text-[12.5px] text-muted-stone">
+                        {t(
+                          "Chưa có cuộc trò chuyện nào được lưu.",
+                          "No saved conversations yet."
+                        )}
+                      </p>
+                    ) : (
+                      <ul className="space-y-1">
+                        {threads.map((th) => {
+                          const isActive = th.thread_id === activeThreadId;
+                          const isDeleting = deletingThreadId === th.thread_id;
+                          return (
+                            <li
+                              key={th.thread_id}
+                              className={`flex items-center gap-1.5 rounded-lg border transition-colors ${
+                                isActive
+                                  ? "border-forest-moss/55 bg-parchment/90"
+                                  : "border-transparent hover:bg-vellum"
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => handleSelectThread(th.thread_id)}
+                                className="min-w-0 flex-1 px-2.5 py-1.5 text-left cursor-pointer"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[12.5px] font-medium text-iron-ink truncate">
+                                    {th.title}
+                                  </span>
+                                  <span className="text-[11px] text-muted-stone tabular-nums shrink-0">
+                                    {th.message_count}
+                                  </span>
+                                </div>
+                                {th.last_message_preview && (
+                                  <p className="text-[11.5px] text-muted-stone truncate">
+                                    {th.last_message_preview}
+                                  </p>
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isDeleting}
+                                onClick={() => void handleDeleteThread(th.thread_id)}
+                                aria-label={t(
+                                  `Xóa đoạn chat ${th.title}`,
+                                  `Delete conversation ${th.title}`
+                                )}
+                                title={t("Xóa đoạn chat này", "Delete conversation")}
+                                className="p-1.5 mr-1 rounded-md text-muted-stone hover:text-crimson-ink hover:bg-crimson-tint/70 cursor-pointer disabled:opacity-40 shrink-0"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                    <p className="border-t border-aged-stone/70 px-2 pt-1.5 text-[11.5px] text-muted-stone">
+                      {t(
+                        "Trí nhớ dài hạn của Liod vẫn được giữ chung giữa các đoạn chat.",
+                        "Liod's long-term memory is shared across all chats."
+                      )}
+                    </p>
+                  </div>
+                )}
+              </div>
+
               <div className="relative flex-1 min-h-0 flex flex-col">
                 <div
                   ref={chatScrollRef}
@@ -519,7 +737,9 @@ export function LiodHubPopup({
                   className="flex-1 overflow-y-auto px-4 py-3.5 space-y-3"
                 >
                   {historyQuery.isLoading && !optimisticUserMsg && (
-                    <p className="text-sm text-muted-stone">Đang tải lịch sử trò chuyện...</p>
+                    <p className="text-sm text-muted-stone">
+                      {t("Đang tải lịch sử trò chuyện...", "Loading chat history...")}
+                    </p>
                   )}
 
                   {historyQuery.isError && (
@@ -529,7 +749,10 @@ export function LiodHubPopup({
                     >
                       {historyQuery.error instanceof Error
                         ? historyQuery.error.message
-                        : "Không tải được lịch sử trò chuyện với Liod."}
+                        : t(
+                            "Không tải được lịch sử trò chuyện với Liod.",
+                            "Could not load Liod chat history."
+                          )}
                     </div>
                   )}
 
@@ -539,10 +762,13 @@ export function LiodHubPopup({
                     !optimisticUserMsg && (
                       <div className="rounded-xl border border-aged-stone bg-vellum/65 p-4 space-y-3">
                         <p className="text-sm text-iron-ink text-justify leading-relaxed">
-                          Chào bạn, Liod sẵn sàng hỗ trợ tra cứu việc, tài liệu hoặc tạo việc mới.
+                          {t(
+                            "Chào bạn, Liod sẵn sàng hỗ trợ tra cứu việc, tài liệu hoặc tạo việc mới.",
+                            "Hi there, Liod is ready to help you review tasks, search saved docs, or create new items."
+                          )}
                         </p>
                         <div className="flex flex-wrap gap-1.5">
-                          {STARTER_PROMPTS.map((prompt) => (
+                          {starterPrompts.map((prompt) => (
                             <button
                               key={prompt}
                               type="button"
@@ -600,7 +826,12 @@ export function LiodHubPopup({
                                 className="inline-flex items-center gap-1.5 rounded-full border border-aged-stone bg-vellum px-2.5 py-0.5 text-[12px] font-medium text-slate-ink hover:bg-parchment cursor-pointer tabular-nums"
                               >
                                 <Wrench className="w-3 h-3" aria-hidden="true" />
-                                <span>Đã dùng {msg.tool_calls.length} công cụ</span>
+                                <span>
+                                  {t(
+                                    `Đã dùng ${msg.tool_calls.length} công cụ`,
+                                    `Used ${msg.tool_calls.length} tool${msg.tool_calls.length === 1 ? "" : "s"}`
+                                  )}
+                                </span>
                                 {toolsExpanded ? (
                                   <ChevronUp className="w-3 h-3" aria-hidden="true" />
                                 ) : (
@@ -662,10 +893,10 @@ export function LiodHubPopup({
                                   >
                                     <div className="flex flex-wrap items-center justify-between gap-1.5 text-[12px]">
                                       <span className="inline-flex rounded-md border border-ochre/45 bg-ivory px-2 py-0.5 font-medium text-ochre-ink">
-                                        {formatApprovalActionType(ap.action_type)}
+                                        {formatApprovalActionType(ap.action_type, locale)}
                                       </span>
                                       <span className="text-muted-stone tabular-nums">
-                                        Hết hạn: {formatVnDateTime(ap.expires_at)}
+                                        {t("Hết hạn:", "Expires:")} {formatVnDateTime(ap.expires_at, locale)}
                                       </span>
                                     </div>
 
@@ -682,7 +913,11 @@ export function LiodHubPopup({
                                           className="inline-flex items-center gap-1 rounded-lg bg-olive-ink hover:opacity-90 disabled:opacity-50 px-3 py-1 text-[12px] font-medium text-white cursor-pointer"
                                         >
                                           <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                                          <span>{isResolving ? "Đang xử lý..." : "Duyệt"}</span>
+                                          <span>
+                                            {isResolving
+                                              ? t("Đang xử lý...", "Processing...")
+                                              : t("Duyệt", "Approve")}
+                                          </span>
                                         </button>
                                         <button
                                           type="button"
@@ -691,7 +926,7 @@ export function LiodHubPopup({
                                           className="inline-flex items-center gap-1 rounded-lg border border-wax-crimson/50 bg-ivory hover:bg-crimson-tint disabled:opacity-50 px-3 py-1 text-[12px] font-medium text-crimson-ink cursor-pointer"
                                         >
                                           <X className="w-3.5 h-3.5" aria-hidden="true" />
-                                          <span>Từ chối</span>
+                                          <span>{t("Từ chối", "Reject")}</span>
                                         </button>
                                       </div>
                                     ) : (
@@ -703,10 +938,10 @@ export function LiodHubPopup({
                                         }`}
                                       >
                                         {effectiveStatus === "approved"
-                                          ? "Đã duyệt"
+                                          ? t("Đã duyệt", "Approved")
                                           : effectiveStatus === "rejected"
-                                            ? "Đã từ chối"
-                                            : "Đã hết hạn"}
+                                            ? t("Đã từ chối", "Rejected")
+                                            : t("Đã hết hạn", "Expired")}
                                       </span>
                                     )}
                                   </li>
@@ -725,7 +960,7 @@ export function LiodHubPopup({
                                   className="inline-flex items-center gap-1.5 rounded-lg border border-ochre/65 bg-ochre-tint hover:bg-ochre hover:text-white px-2.5 py-1 text-[12px] font-semibold text-ochre-ink transition-colors cursor-pointer"
                                 >
                                   <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                                  <span>Xem mục Chờ duyệt</span>
+                                  <span>{t("Xem mục Chờ duyệt", "View Approvals")}</span>
                                 </button>
                               </div>
                             )}
@@ -760,7 +995,12 @@ export function LiodHubPopup({
                           <Shield className="w-3.5 h-3.5" aria-hidden="true" />
                         </span>
                         <span className="flex items-center gap-1.5 text-[13px] text-muted-stone">
-                          <span>Liod đang suy nghĩ và kiểm tra Corbenix...</span>
+                          <span>
+                            {t(
+                              "Liod đang suy nghĩ và kiểm tra Corbenix...",
+                              "Liod is thinking and checking Corbenix..."
+                            )}
+                          </span>
                           <span className="inline-flex items-center gap-0.5" aria-hidden="true">
                             <span
                               className="h-1.5 w-1.5 rounded-full bg-forest-moss animate-bounce"
@@ -787,8 +1027,8 @@ export function LiodHubPopup({
                   <button
                     type="button"
                     onClick={() => scrollToBottom("smooth")}
-                    aria-label="Cuộn xuống tin nhắn mới nhất"
-                    title="Cuộn xuống dưới"
+                    aria-label={t("Cuộn xuống tin nhắn mới nhất", "Scroll to latest messages")}
+                    title={t("Cuộn xuống dưới", "Scroll down")}
                     className="absolute bottom-3 right-3 z-10 w-8 h-8 rounded-full border border-aged-stone bg-ivory/95 hover:bg-parchment text-forest-ink shadow-md flex items-center justify-center transition-opacity cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
                   >
                     <ArrowDown className="w-4 h-4" aria-hidden="true" />
@@ -828,7 +1068,7 @@ export function LiodHubPopup({
 
                 <div className="flex items-end gap-1.5">
                   <label htmlFor="liod-chat-input" className="sr-only">
-                    Nhắn tin cho Liod
+                    {t("Nhắn tin cho Liod", "Message Liod")}
                   </label>
                   <textarea
                     id="liod-chat-input"
@@ -839,7 +1079,7 @@ export function LiodHubPopup({
                       if (chatError) setChatError(null);
                     }}
                     onKeyDown={handleChatKeyDown}
-                    placeholder="Nhắn tin cho Liod..."
+                    placeholder={t("Nhắn tin cho Liod...", "Message Liod...")}
                     className={`flex-1 min-w-0 rounded-xl border border-aged-stone bg-white/95 px-3 py-[10px] leading-5 text-sm text-iron-ink placeholder:text-muted-stone/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss resize-none ${
                       chatInput.includes("\n") || chatInput.length > 28
                         ? "min-h-[42px] max-h-28 overflow-y-auto"
@@ -850,7 +1090,7 @@ export function LiodHubPopup({
                   <VoiceMicButton
                     isListening={chatVoice.isListening}
                     onToggle={chatVoice.toggleListening}
-                    ariaLabel="Giọng nói cho Chat Liod"
+                    ariaLabel={t("Giọng nói cho Chat Liod", "Voice input for Liod Chat")}
                     compact
                     className="w-[42px] h-[42px]"
                   />
@@ -858,11 +1098,11 @@ export function LiodHubPopup({
                   <button
                     type="submit"
                     disabled={sendChatMutation.isPending}
-                    aria-label="Gửi tin nhắn cho Liod"
+                    aria-label={t("Gửi tin nhắn cho Liod", "Send message to Liod")}
                     className="inline-flex items-center justify-center gap-1.5 h-[42px] px-3.5 rounded-xl bg-forest-moss hover:bg-forest-deep disabled:opacity-60 text-sm font-medium text-sidebar-ink cursor-pointer shrink-0"
                   >
                     <ArcheryArrowIcon className="w-4 h-4 shrink-0" />
-                    <span>Gửi</span>
+                    <span>{t("Gửi", "Send")}</span>
                   </button>
                 </div>
               </form>
@@ -873,12 +1113,15 @@ export function LiodHubPopup({
           {activeTab === "quick_capture" && (
             <div
               role="tabpanel"
-              aria-label="Nhập nhanh"
+              aria-label={t("Nhập nhanh", "Quick Capture")}
               className="flex-1 overflow-y-auto p-4 space-y-4"
             >
               <form onSubmit={handleCaptureSubmit} className="space-y-3" noValidate>
                 <label htmlFor="bookmark-capture-textarea" className="sr-only">
-                  Nhập nhanh công việc, ghi chú hoặc đường dẫn
+                  {t(
+                    "Nhập nhanh công việc, ghi chú hoặc đường dẫn",
+                    "Quick capture task, note, or URL"
+                  )}
                 </label>
                 <textarea
                   id="bookmark-capture-textarea"
@@ -890,11 +1133,17 @@ export function LiodHubPopup({
                     if (captureValidationError) setCaptureValidationError(null);
                   }}
                   onKeyDown={handleCaptureKeyDown}
-                  placeholder="Nhập nhanh công việc, ghi chú hoặc đường dẫn cần lưu..."
+                  placeholder={t(
+                    "Nhập nhanh công việc, ghi chú hoặc đường dẫn cần lưu...",
+                    "Capture a task, note, or link to sort..."
+                  )}
                   className="w-full rounded-xl border-[1.5px] border-aged-stone bg-white/90 px-4 py-3 text-sm text-iron-ink placeholder:text-muted-stone/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss resize-y"
                 />
                 <p className="text-[12px] text-muted-stone">
-                  Nhấn Enter để AI tự xếp vào cột · Shift+Enter xuống dòng
+                  {t(
+                    "Nhấn Enter để AI tự xếp vào cột · Shift+Enter xuống dòng",
+                    "Press Enter to organize with AI · Shift+Enter for new line"
+                  )}
                 </p>
 
                 <VoiceListeningBanner
@@ -936,7 +1185,11 @@ export function LiodHubPopup({
                     className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-plum hover:bg-plum-ink disabled:opacity-60 text-white px-4 py-2.5 text-sm font-medium shadow-codex transition-colors cursor-pointer"
                   >
                     <Sparkles className="w-4 h-4" aria-hidden="true" />
-                    <span>{isCapturingAi ? "Đang tách việc..." : "Tự sắp vào bảng (AI)"}</span>
+                    <span>
+                      {isCapturingAi
+                        ? t("Đang tách việc...", "Organizing...")
+                        : t("Tự sắp vào bảng (AI)", "Auto-sort to board (AI)")}
+                    </span>
                   </button>
                 </div>
               </form>
@@ -953,7 +1206,7 @@ export function LiodHubPopup({
                     className="inline-flex items-center gap-1.5 font-semibold underline cursor-pointer"
                   >
                     <FileText className="w-4 h-4" aria-hidden="true" />
-                    <span>Xem tin nhắn gốc</span>
+                    <span>{t("Xem tin nhắn gốc", "View raw capture")}</span>
                   </button>
                 </div>
               )}
@@ -964,7 +1217,7 @@ export function LiodHubPopup({
           {activeTab === "approvals" && (
             <div
               role="tabpanel"
-              aria-label="Chờ duyệt"
+              aria-label={t("Chờ duyệt", "Approvals")}
               className="flex-1 overflow-y-auto p-4 space-y-3"
             >
               {approvalError && (
@@ -979,7 +1232,7 @@ export function LiodHubPopup({
 
               {activeApprovals.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-aged-stone bg-vellum/50 p-6 text-center text-sm text-muted-stone">
-                  Không có đề xuất nào đang chờ duyệt.
+                  {t("Không có đề xuất nào đang chờ duyệt.", "No pending approvals.")}
                 </p>
               ) : (
                 <ul className="space-y-3">
@@ -993,10 +1246,10 @@ export function LiodHubPopup({
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
                           <span className="inline-flex rounded-md border border-ochre/45 bg-ivory px-2 py-0.5 font-medium text-ochre-ink">
-                            {formatApprovalActionType(approval.action_type)}
+                            {formatApprovalActionType(approval.action_type, locale)}
                           </span>
                           <span className="text-muted-stone tabular-nums">
-                            Hết hạn: {formatVnDateTime(approval.expires_at)}
+                            {t("Hết hạn:", "Expires:")} {formatVnDateTime(approval.expires_at, locale)}
                           </span>
                         </div>
 
@@ -1012,7 +1265,11 @@ export function LiodHubPopup({
                             className="inline-flex items-center gap-1.5 rounded-lg bg-olive-ink hover:opacity-90 disabled:opacity-50 px-3.5 py-1.5 text-sm font-medium text-white cursor-pointer"
                           >
                             <Check className="w-4 h-4" aria-hidden="true" />
-                            <span>{isResolving ? "Đang xử lý..." : "Duyệt"}</span>
+                            <span>
+                              {isResolving
+                                ? t("Đang xử lý...", "Processing...")
+                                : t("Duyệt", "Approve")}
+                            </span>
                           </button>
                           <button
                             type="button"
@@ -1021,7 +1278,7 @@ export function LiodHubPopup({
                             className="inline-flex items-center gap-1.5 rounded-lg border border-wax-crimson/50 bg-ivory hover:bg-crimson-tint disabled:opacity-50 px-3.5 py-1.5 text-sm font-medium text-crimson-ink cursor-pointer"
                           >
                             <X className="w-4 h-4" aria-hidden="true" />
-                            <span>Từ chối</span>
+                            <span>{t("Từ chối", "Reject")}</span>
                           </button>
                         </div>
                       </li>

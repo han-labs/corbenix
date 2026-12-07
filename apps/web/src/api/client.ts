@@ -10,6 +10,8 @@ import type {
   AgentTraceItem,
   AiSurfacesResponse,
   ApprovalResolveInput,
+  ChatThreadDeleteResponse,
+  ChatThreadSummary,
   ContextAskInput,
   ContextAskResponse,
   ContextItemCreateInput,
@@ -437,6 +439,20 @@ export const corbenixApi = {
     apiRequest<McpServerPingResponse>(
       `/api/v1/mcp/servers/${encodeURIComponent(serverId)}/ping`,
       { method: "POST" }
+    ),
+
+  listAgentChatThreads: () => apiRequest<ChatThreadSummary[]>("/api/v1/agent-chat/threads"),
+
+  createAgentChatThread: (title?: string | null) =>
+    apiRequest<ChatThreadSummary>("/api/v1/agent-chat/threads", {
+      method: "POST",
+      body: title !== undefined ? { title } : {},
+    }),
+
+  deleteAgentChatThread: (threadId: string) =>
+    apiRequest<ChatThreadDeleteResponse>(
+      `/api/v1/agent-chat/threads/${encodeURIComponent(threadId)}`,
+      { method: "DELETE" }
     ),
 
   getAgentChatHistory: (threadId = "default", limit = 30) =>

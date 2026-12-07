@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { AlertCircle, Moon, Sun, X } from "lucide-react";
 import { useRhythmPreviewQuery } from "../api/hooks";
+import { useLocale } from "../i18n/LocaleContext";
 import { formatVnDateTime } from "../utils/format";
 
 interface RhythmPreviewModalProps {
@@ -9,6 +10,7 @@ interface RhythmPreviewModalProps {
 }
 
 export function RhythmPreviewModal({ isOpen, onClose }: RhythmPreviewModalProps) {
+  const { locale, t } = useLocale();
   const [kind, setKind] = useState<"morning" | "evening">("morning");
   const { data, isLoading, isError, error } = useRhythmPreviewQuery(kind, isOpen);
 
@@ -33,12 +35,12 @@ export function RhythmPreviewModal({ isOpen, onClose }: RhythmPreviewModalProps)
       <div className="codex-card w-full max-w-lg shadow-xl overflow-hidden">
         <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-aged-stone bg-parchment/60">
           <h2 id="rhythm-modal-heading" className="font-serif text-[20px] font-semibold text-iron-ink">
-            Tóm tắt ngày
+            {t("Tóm tắt ngày", "Daily Brief")}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Đóng tóm tắt ngày"
+            aria-label={t("Đóng tóm tắt ngày", "Close daily brief")}
             className="p-1.5 rounded-lg text-muted-stone hover:text-iron-ink hover:bg-aged-stone/40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
           >
             <X className="w-4 h-4" aria-hidden="true" />
@@ -57,7 +59,7 @@ export function RhythmPreviewModal({ isOpen, onClose }: RhythmPreviewModalProps)
               }`}
             >
               <Sun className="w-4 h-4" aria-hidden="true" />
-              <span>Buổi sáng (08:00)</span>
+              <span>{t("Buổi sáng (08:00)", "Morning (08:00)")}</span>
             </button>
             <button
               type="button"
@@ -69,7 +71,7 @@ export function RhythmPreviewModal({ isOpen, onClose }: RhythmPreviewModalProps)
               }`}
             >
               <Moon className="w-4 h-4" aria-hidden="true" />
-              <span>Buổi tối (21:30)</span>
+              <span>{t("Buổi tối (21:30)", "Evening (21:30)")}</span>
             </button>
           </div>
 
@@ -84,7 +86,9 @@ export function RhythmPreviewModal({ isOpen, onClose }: RhythmPreviewModalProps)
             >
               <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
               <span>
-                {error instanceof Error ? error.message : "Không tải được bản tóm tắt ngày."}
+                {error instanceof Error
+                  ? error.message
+                  : t("Không tải được bản tóm tắt ngày.", "Could not load daily brief.")}
               </span>
             </div>
           )}
@@ -92,7 +96,7 @@ export function RhythmPreviewModal({ isOpen, onClose }: RhythmPreviewModalProps)
           {data && (
             <div className="space-y-2">
               <p className="text-[13px] text-muted-stone tabular-nums">
-                Tổng hợp lúc: {formatVnDateTime(data.generated_at)}
+                {t("Tổng hợp lúc:", "Generated at:")} {formatVnDateTime(data.generated_at, locale)}
               </p>
               <pre className="whitespace-pre-wrap break-words rounded-xl border border-aged-stone bg-white/80 p-4 text-sm text-iron-ink leading-relaxed font-sans max-h-80 overflow-y-auto">
                 {data.message_text}

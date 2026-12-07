@@ -9,6 +9,7 @@ import {
   Radio,
   X,
 } from "lucide-react";
+import { LocaleToggle, useLocale } from "../i18n/LocaleContext";
 import type { AppView } from "../types/corbenix";
 
 interface SidebarProps {
@@ -20,16 +21,17 @@ interface SidebarProps {
 
 interface NavItemConfig {
   id: AppView;
-  label: string;
+  viLabel: string;
+  enLabel: string;
   icon: typeof Kanban;
 }
 
 const NAV_ITEMS: readonly NavItemConfig[] = [
-  { id: "board", label: "Bảng việc", icon: Kanban },
-  { id: "agent_config", label: "AI Agent", icon: Bot },
-  { id: "digest", label: "Bảng tin", icon: Newspaper },
-  { id: "agent_station", label: "Trạm Agent", icon: Radio },
-  { id: "monitor", label: "Giám sát", icon: BarChart3 },
+  { id: "board", viLabel: "Bảng việc", enLabel: "Board", icon: Kanban },
+  { id: "agent_config", viLabel: "AI Agent", enLabel: "AI Agent", icon: Bot },
+  { id: "digest", viLabel: "Bảng tin", enLabel: "Digest", icon: Newspaper },
+  { id: "agent_station", viLabel: "Trạm Agent", enLabel: "Agent Station", icon: Radio },
+  { id: "monitor", viLabel: "Giám sát", enLabel: "Monitor", icon: BarChart3 },
 ] as const;
 
 export function Sidebar({
@@ -38,6 +40,7 @@ export function Sidebar({
   onSelectView,
   onLockSession,
 }: SidebarProps) {
+  const { locale, t } = useLocale();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const handleNavigate = (view: AppView) => {
@@ -52,7 +55,7 @@ export function Sidebar({
         <div className="rounded-[14px] border-[1.5px] border-aged-stone bg-ivory px-2.5 py-2.5 flex items-center gap-2.5 shadow-codex">
           <img
             src="/corbenix-castle-mark.png"
-            alt="Huy hiệu lâu đài Corbenix"
+            alt={t("Huy hiệu lâu đài Corbenix", "Corbenix Castle emblem")}
             className="w-9 h-9 rounded-lg overflow-hidden shrink-0 object-cover"
           />
           <div className="min-w-0 flex-1 flex flex-col justify-center">
@@ -67,10 +70,14 @@ export function Sidebar({
       </div>
 
       {/* Exact 5 Navigation Tabs in PO Order */}
-      <nav aria-label="Điều hướng chính" className="flex-1 px-3 py-2 space-y-1.5 overflow-y-auto">
+      <nav
+        aria-label={t("Điều hướng chính", "Main navigation")}
+        className="flex-1 px-3 py-2 space-y-1.5 overflow-y-auto"
+      >
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const isActive = activeView === item.id;
+          const label = locale === "en" ? item.enLabel : item.viLabel;
           return (
             <button
               key={item.id}
@@ -90,12 +97,15 @@ export function Sidebar({
                   }`}
                   aria-hidden="true"
                 />
-                <span>{item.label}</span>
+                <span>{label}</span>
               </span>
 
               {item.id === "board" && pendingApprovalsCount > 0 && (
                 <span
-                  aria-label={`${pendingApprovalsCount} đề xuất đang chờ duyệt`}
+                  aria-label={t(
+                    `${pendingApprovalsCount} đề xuất đang chờ duyệt`,
+                    `${pendingApprovalsCount} pending approvals`
+                  )}
                   className="inline-flex items-center justify-center rounded-full border border-ochre/65 bg-ochre-tint px-2 py-0.5 text-[13px] font-semibold text-ochre-ink tabular-nums"
                 >
                   {pendingApprovalsCount}
@@ -106,15 +116,17 @@ export function Sidebar({
         })}
       </nav>
 
-      {/* Crisp Minimal Footer (no decorative vignette image) */}
-      <div className="p-4 space-y-3 border-t border-white/15 bg-forest-deep/35">
+      {/* Crisp Minimal Footer (segmented VI/EN toggle + Sign out + minimal copyright) */}
+      <div className="p-4 space-y-2.5 border-t border-white/15 bg-forest-deep/35">
+        <LocaleToggle variant="sidebar" />
+
         <button
           type="button"
           onClick={onLockSession}
           className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-white/20 bg-forest-deep/80 hover:bg-forest-deep px-3 py-2 text-sm font-medium text-sidebar-ink transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ivory"
         >
           <LogOut className="w-4 h-4 text-sidebar-muted" aria-hidden="true" />
-          <span>Đăng xuất</span>
+          <span>{t("Đăng xuất", "Sign out")}</span>
         </button>
 
         <p className="text-center text-[12px] text-sidebar-muted">
@@ -130,7 +142,7 @@ export function Sidebar({
         <div className="flex items-center gap-2.5 min-w-0">
           <img
             src="/corbenix-castle-mark.png"
-            alt="Huy hiệu lâu đài Corbenix"
+            alt={t("Huy hiệu lâu đài Corbenix", "Corbenix Castle emblem")}
             className="w-8 h-8 rounded-lg overflow-hidden shrink-0 object-cover"
           />
           <span className="font-serif text-lg font-semibold truncate">Corbenix</span>
@@ -139,7 +151,11 @@ export function Sidebar({
           type="button"
           onClick={() => setMobileOpen((prev) => !prev)}
           aria-expanded={mobileOpen}
-          aria-label={mobileOpen ? "Đóng danh mục" : "Mở danh mục"}
+          aria-label={
+            mobileOpen
+              ? t("Đóng danh mục", "Close menu")
+              : t("Mở danh mục", "Open menu")
+          }
           className="inline-flex items-center gap-1.5 rounded-lg border border-white/25 px-3 py-1.5 text-sm font-medium text-sidebar-ink hover:bg-forest-deep cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ivory"
         >
           {mobileOpen ? (

@@ -23,6 +23,7 @@ import {
   useToggleDigestSaveMutation,
   useUpdateDigestSourceMutation,
 } from "../api/hooks";
+import { useLocale } from "../i18n/LocaleContext";
 import type {
   DigestItem,
   DigestRefreshResponse,
@@ -30,10 +31,10 @@ import type {
 } from "../types/corbenix";
 import { formatVnDateTime, formatVnShortDate, isSafeHttpUrl } from "../utils/format";
 
-const SOURCE_TYPE_LABELS: Record<DigestSourceType, string> = {
-  rss: "RSS / Atom",
-  blog: "Blog kỹ thuật",
-  changelog: "Nhật ký phát hành",
+const SOURCE_TYPE_LABELS: Record<DigestSourceType, { vi: string; en: string }> = {
+  rss: { vi: "RSS / Atom", en: "RSS / Atom" },
+  blog: { vi: "Blog kỹ thuật", en: "Tech Blog" },
+  changelog: { vi: "Nhật ký phát hành", en: "Changelog" },
 };
 
 export interface DigestViewProps {
@@ -41,6 +42,7 @@ export interface DigestViewProps {
 }
 
 export function DigestView({ onOpenDigestReader }: DigestViewProps) {
+  const { locale, t } = useLocale();
   const [configOpen, setConfigOpen] = useState(false);
   const [newSourceName, setNewSourceName] = useState("");
   const [newFeedUrl, setNewFeedUrl] = useState("");
@@ -72,11 +74,16 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
     const trimmedName = newSourceName.trim();
     const trimmedUrl = newFeedUrl.trim();
     if (!trimmedName) {
-      setSourceError("Vui lòng nhập tên nguồn tin.");
+      setSourceError(t("Vui lòng nhập tên nguồn tin.", "Please enter a source name."));
       return;
     }
     if (!isSafeHttpUrl(trimmedUrl)) {
-      setSourceError("Đường dẫn RSS/Blog cần bắt đầu bằng http:// hoặc https://.");
+      setSourceError(
+        t(
+          "Đường dẫn RSS/Blog cần bắt đầu bằng http:// hoặc https://.",
+          "RSS/Blog URL must start with http:// or https://."
+        )
+      );
       return;
     }
     setSourceError(null);
@@ -91,10 +98,15 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
       setNewSourceName("");
       setNewFeedUrl("");
       setNewSourceType("rss");
-      setSourceNotice(`Đã thêm nguồn "${trimmedName}" vào danh sách theo dõi.`);
+      setSourceNotice(
+        t(
+          `Đã thêm nguồn "${trimmedName}" vào danh sách theo dõi.`,
+          `Added "${trimmedName}" to your digest sources.`
+        )
+      );
     } catch (err) {
       setSourceError(
-        err instanceof Error ? err.message : "Không thể thêm nguồn tin mới."
+        err instanceof Error ? err.message : t("Không thể thêm nguồn tin mới.", "Could not add feed source.")
       );
     }
   };
@@ -109,7 +121,9 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
       });
     } catch (err) {
       setSourceError(
-        err instanceof Error ? err.message : "Không thể cập nhật trạng thái nguồn."
+        err instanceof Error
+          ? err.message
+          : t("Không thể cập nhật trạng thái nguồn.", "Could not update source status.")
       );
     } finally {
       setBusySourceId((curr) => (curr === sourceId ? null : curr));
@@ -122,10 +136,10 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
     setSourceNotice(null);
     try {
       await deleteSourceMutation.mutateAsync(sourceId);
-      setSourceNotice(`Đã xóa nguồn "${sourceName}".`);
+      setSourceNotice(t(`Đã xóa nguồn "${sourceName}".`, `Removed source "${sourceName}".`));
     } catch (err) {
       setSourceError(
-        err instanceof Error ? err.message : "Không thể xóa nguồn tin này."
+        err instanceof Error ? err.message : t("Không thể xóa nguồn tin này.", "Could not delete source.")
       );
     } finally {
       setBusySourceId((curr) => (curr === sourceId ? null : curr));
@@ -144,7 +158,10 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
       setRefreshError(
         err instanceof Error
           ? err.message
-          : "Không thể cập nhật bản tin từ các nguồn AI lúc này."
+          : t(
+              "Không thể cập nhật bản tin từ các nguồn AI lúc này.",
+              "Could not refresh articles from AI digest sources right now."
+            )
       );
     }
   };
@@ -172,16 +189,19 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
       <header className="codex-card px-6 py-5 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="font-serif text-[24px] leading-tight font-semibold text-iron-ink">
-            Bảng tin
+            {t("Bảng tin", "AI Digest")}
           </h1>
           <p className="mt-1 text-sm text-muted-stone">
-            Tổng hợp tin công nghệ theo ngày.
+            {t("Tổng hợp tin công nghệ theo ngày.", "Curated daily engineering & AI news.")}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
           <span className="text-[13px] text-muted-stone tabular-nums mr-1">
-            Tin chưa lưu tự xóa sau {retentionDays} ngày
+            {t(
+              `Tin chưa lưu tự xóa sau ${retentionDays} ngày`,
+              `Unsaved items auto-expire after ${retentionDays} days`
+            )}
           </span>
 
           <button
@@ -194,7 +214,11 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
               className={`w-4 h-4 ${refreshMutation.isPending ? "animate-spin" : ""}`}
               aria-hidden="true"
             />
-            <span>{refreshMutation.isPending ? "Đang cập nhật..." : "Cập nhật tin AI"}</span>
+            <span>
+              {refreshMutation.isPending
+                ? t("Đang cập nhật...", "Refreshing...")
+                : t("Cập nhật tin AI", "Refresh AI News")}
+            </span>
           </button>
 
           <button
@@ -208,7 +232,7 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
             }`}
           >
             <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
-            <span>Cấu hình nguồn tin</span>
+            <span>{t("Cấu hình nguồn tin", "Manage Sources")}</span>
             {configOpen ? (
               <ChevronUp className="w-4 h-4" aria-hidden="true" />
             ) : (
@@ -227,13 +251,10 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
           <div className="flex flex-wrap items-center gap-2 tabular-nums">
             <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>
-              Đã kiểm tra {refreshSummary.sources_checked} nguồn · Đăng{" "}
-              {refreshSummary.published} bài mới · Lọc{" "}
-              {refreshSummary.drama_filtered} tin giật tít
-              {refreshSummary.deduped > 0 ? ` · Bỏ qua ${refreshSummary.deduped} tin trùng` : ""}
-              {refreshSummary.errors.length > 0
-                ? ` (${refreshSummary.errors.length} nguồn chưa phản hồi)`
-                : ""}
+              {t(
+                `Đã kiểm tra ${refreshSummary.sources_checked} nguồn · Đăng ${refreshSummary.published} bài mới · Lọc ${refreshSummary.drama_filtered} tin giật tít${refreshSummary.deduped > 0 ? ` · Bỏ qua ${refreshSummary.deduped} tin trùng` : ""}${refreshSummary.errors.length > 0 ? ` (${refreshSummary.errors.length} nguồn chưa phản hồi)` : ""}`,
+                `Checked ${refreshSummary.sources_checked} sources · Published ${refreshSummary.published} new · Filtered ${refreshSummary.drama_filtered} clickbait${refreshSummary.deduped > 0 ? ` · Skipped ${refreshSummary.deduped} duplicates` : ""}${refreshSummary.errors.length > 0 ? ` (${refreshSummary.errors.length} unreachable)` : ""}`
+              )}
             </span>
           </div>
           <button
@@ -241,7 +262,7 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
             onClick={() => setRefreshSummary(null)}
             className="text-[13px] font-medium underline cursor-pointer"
           >
-            Ẩn
+            {t("Ẩn", "Dismiss")}
           </button>
         </div>
       )}
@@ -260,7 +281,7 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
             onClick={() => setRefreshError(null)}
             className="text-[13px] font-medium underline cursor-pointer"
           >
-            Đóng
+            {t("Đóng", "Close")}
           </button>
         </div>
       )}
@@ -268,19 +289,20 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
       {/* Collapsible Live AI Sources Whitelist Card */}
       {configOpen && (
         <section
-          aria-label="Cấu hình nguồn tin AI"
+          aria-label={t("Cấu hình nguồn tin AI", "AI Digest Sources Configuration")}
           className="codex-card p-5 sm:p-6 space-y-5"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Rss className="w-4 h-4 text-ochre-ink" aria-hidden="true" />
               <h2 className="font-serif text-[18px] font-semibold text-iron-ink">
-                Danh sách nguồn tin AI đang theo dõi
+                {t("Danh sách nguồn tin AI đang theo dõi", "Subscribed AI Feed Sources")}
               </h2>
             </div>
             {sourcesQuery.data && (
               <span className="rounded-full border border-aged-stone bg-vellum px-2.5 py-0.5 text-[12px] font-medium text-muted-stone tabular-nums">
-                {sources.filter((s) => s.enabled).length}/{sources.length} nguồn đang bật
+                {sources.filter((s) => s.enabled).length}/{sources.length}{" "}
+                {t("nguồn đang bật", "enabled")}
               </span>
             )}
           </div>
@@ -299,7 +321,7 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
                 onClick={() => setSourceNotice(null)}
                 className="text-[13px] font-medium underline cursor-pointer"
               >
-                Ẩn
+                {t("Ẩn", "Dismiss")}
               </button>
             </div>
           )}
@@ -314,7 +336,7 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
           <form onSubmit={(e) => void handleAddSource(e)} className="grid grid-cols-1 md:grid-cols-12 gap-2.5" noValidate>
             <div className="md:col-span-3">
               <label htmlFor="digest-source-name" className="sr-only">
-                Tên nguồn tin
+                {t("Tên nguồn tin", "Source name")}
               </label>
               <input
                 id="digest-source-name"
@@ -324,14 +346,14 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
                   setNewSourceName(e.target.value);
                   if (sourceError) setSourceError(null);
                 }}
-                placeholder="Tên nguồn (VD: Simon Willison)"
+                placeholder={t("Tên nguồn (VD: Simon Willison)", "Source name (e.g. Simon Willison)")}
                 className="w-full rounded-xl border border-aged-stone bg-white/85 px-3.5 py-2 text-sm text-iron-ink"
               />
             </div>
 
             <div className="md:col-span-5">
               <label htmlFor="digest-source-url" className="sr-only">
-                Đường dẫn RSS hoặc Blog
+                {t("Đường dẫn RSS hoặc Blog", "RSS or Blog URL")}
               </label>
               <input
                 id="digest-source-url"
@@ -348,7 +370,7 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
 
             <div className="md:col-span-2">
               <label htmlFor="digest-source-type" className="sr-only">
-                Loại nguồn
+                {t("Loại nguồn", "Source type")}
               </label>
               <select
                 id="digest-source-type"
@@ -357,8 +379,8 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
                 className="w-full rounded-xl border border-aged-stone bg-white/85 px-3 py-2 text-sm text-iron-ink cursor-pointer"
               >
                 <option value="rss">RSS / Atom</option>
-                <option value="blog">Blog kỹ thuật</option>
-                <option value="changelog">Nhật ký phát hành</option>
+                <option value="blog">{t("Blog kỹ thuật", "Tech Blog")}</option>
+                <option value="changelog">{t("Nhật ký phát hành", "Changelog")}</option>
               </select>
             </div>
 
@@ -369,25 +391,37 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
                 className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-forest-moss hover:bg-forest-deep disabled:opacity-60 px-3.5 py-2 text-sm font-medium text-sidebar-ink cursor-pointer"
               >
                 <Plus className="w-4 h-4" aria-hidden="true" />
-                <span>{createSourceMutation.isPending ? "Đang thêm..." : "Thêm nguồn"}</span>
+                <span>
+                  {createSourceMutation.isPending
+                    ? t("Đang thêm...", "Adding...")
+                    : t("Thêm nguồn", "Add Source")}
+                </span>
               </button>
             </div>
           </form>
 
           {/* Persisted DB Sources List */}
           {sourcesQuery.isLoading && (
-            <p className="text-sm text-muted-stone">Đang tải danh sách nguồn tin AI...</p>
+            <p className="text-sm text-muted-stone">
+              {t("Đang tải danh sách nguồn tin AI...", "Loading AI feed sources...")}
+            </p>
           )}
 
           {sourcesQuery.isError && (
             <p role="alert" className="text-sm text-crimson-ink">
-              Không thể tải danh sách nguồn tin AI từ máy chủ.
+              {t(
+                "Không thể tải danh sách nguồn tin AI từ máy chủ.",
+                "Failed to load AI feed sources from server."
+              )}
             </p>
           )}
 
           {!sourcesQuery.isLoading && !sourcesQuery.isError && sources.length === 0 && (
             <p className="text-sm text-muted-stone">
-              Chưa có nguồn tin AI nào được khai báo. Thêm RSS hoặc blog kỹ thuật ở khung trên để bắt đầu.
+              {t(
+                "Chưa có nguồn tin AI nào được khai báo. Thêm RSS hoặc blog kỹ thuật ở khung trên để bắt đầu.",
+                "No AI feed sources added yet. Add an RSS feed or tech blog above to get started."
+              )}
             </p>
           )}
 
@@ -406,18 +440,19 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
                           {src.name}
                         </span>
                         <span className="rounded-md border border-aged-stone bg-parchment/75 px-2 py-0.5 text-[12px] text-muted-stone">
-                          {SOURCE_TYPE_LABELS[src.source_type] ?? src.source_type}
+                          {SOURCE_TYPE_LABELS[src.source_type]?.[locale] ?? src.source_type}
                         </span>
                         {src.last_fetched_at && (
                           <span className="text-[12px] text-muted-stone tabular-nums">
-                            · Lấy gần nhất: {formatVnDateTime(src.last_fetched_at)}
+                            · {t("Lấy gần nhất", "Last fetched")}:{" "}
+                            {formatVnDateTime(src.last_fetched_at, locale)}
                           </span>
                         )}
                       </div>
                       <p className="text-[12px] text-slate-ink truncate">
                         {isSafeHttpUrl(src.feed_url)
                           ? src.feed_url
-                          : "URL không hợp lệ"}
+                          : t("URL không hợp lệ", "Invalid URL")}
                       </p>
                     </div>
 
@@ -426,21 +461,24 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
                         <input
                           type="checkbox"
                           disabled={isBusy}
-                          aria-label={`Bật hoặc tắt nguồn ${src.name}`}
+                          aria-label={t(
+                            `Bật hoặc tắt nguồn ${src.name}`,
+                            `Toggle source ${src.name}`
+                          )}
                           checked={src.enabled}
                           onChange={(e) =>
                             void handleToggleSourceEnabled(src.id, e.target.checked)
                           }
                           className="w-4 h-4 accent-forest-moss rounded cursor-pointer"
                         />
-                        <span>{src.enabled ? "Đang bật" : "Đang tắt"}</span>
+                        <span>{src.enabled ? t("Đang bật", "Enabled") : t("Đang tắt", "Disabled")}</span>
                       </label>
 
                       <button
                         type="button"
                         disabled={isBusy}
                         onClick={() => void handleDeleteSource(src.id, src.name)}
-                        aria-label={`Xóa nguồn ${src.name}`}
+                        aria-label={t(`Xóa nguồn ${src.name}`, `Delete source ${src.name}`)}
                         className="p-1.5 rounded-lg border border-wax-crimson/40 text-crimson-ink hover:bg-crimson-tint cursor-pointer disabled:opacity-50"
                       >
                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -456,17 +494,17 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
 
       {/* 3-Day Rolling Date Pills + Saved Filter */}
       <nav
-        aria-label="Chọn ngày bản tin"
+        aria-label={t("Chọn ngày bản tin", "Select digest date")}
         className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-aged-stone bg-parchment/80 px-4 py-3"
       >
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-muted-stone mr-1">
             <Calendar className="w-4 h-4 text-ochre-ink" aria-hidden="true" />
-            <span>Theo ngày:</span>
+            <span>{t("Theo ngày:", "By date:")}</span>
           </span>
 
           {availableDates.length === 0 ? (
-            <span className="text-[13px] text-muted-stone">Hôm nay</span>
+            <span className="text-[13px] text-muted-stone">{t("Hôm nay", "Today")}</span>
           ) : (
             availableDates.map((dateStr, index) => {
               const isSelected = !savedOnly && activeDate === dateStr;
@@ -485,7 +523,12 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
                       : "bg-vellum text-iron-ink border-aged-stone hover:bg-white/80"
                   }`}
                 >
-                  {index === 0 ? `Mới nhất (${formatVnShortDate(dateStr)})` : formatVnShortDate(dateStr)}
+                  {index === 0
+                    ? t(
+                        `Mới nhất (${formatVnShortDate(dateStr)})`,
+                        `Latest (${formatVnShortDate(dateStr)})`
+                      )
+                    : formatVnShortDate(dateStr)}
                 </button>
               );
             })
@@ -503,7 +546,7 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
           }`}
         >
           <Bookmark className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Đã lưu ({savedCount})</span>
+          <span>{t(`Đã lưu (${savedCount})`, `Saved (${savedCount})`)}</span>
         </button>
       </nav>
 
@@ -518,7 +561,7 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
             <span>
               {digestQuery.error instanceof Error
                 ? digestQuery.error.message
-                : "Không tải được dữ liệu bảng tin."}
+                : t("Không tải được dữ liệu bảng tin.", "Failed to load digest feed.")}
             </span>
           </div>
           <button
@@ -527,7 +570,7 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
             className="inline-flex items-center gap-1.5 rounded-xl border border-aged-stone bg-vellum px-3 py-1.5 text-sm font-medium text-iron-ink hover:bg-parchment cursor-pointer"
           >
             <RefreshCw className="w-4 h-4" aria-hidden="true" />
-            <span>Thử lại</span>
+            <span>{t("Thử lại", "Retry")}</span>
           </button>
         </div>
       )}
@@ -545,12 +588,20 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
       {!digestQuery.isLoading && !digestQuery.isError && items.length === 0 && (
         <div className="codex-card p-8 text-center space-y-2">
           <p className="font-serif text-[18px] font-semibold text-iron-ink">
-            {savedOnly ? "Chưa có bài viết nào được lưu" : "Chưa có bản tin cho ngày đã chọn"}
+            {savedOnly
+              ? t("Chưa có bài viết nào được lưu", "No saved articles yet")
+              : t("Chưa có bản tin cho ngày đã chọn", "No digest items for the selected date")}
           </p>
           <p className="text-sm text-muted-stone">
             {savedOnly
-              ? `Nhấn nút Lưu ở góc bài viết để giữ lại đọc bất cứ lúc nào (bài đã lưu không tự xóa sau ${retentionDays} ngày).`
-              : "Chọn một ngày khác ở thanh phía trên hoặc nhấn Cập nhật tin AI để lấy bài mới từ các nguồn theo dõi."}
+              ? t(
+                  `Nhấn nút Lưu ở góc bài viết để giữ lại đọc bất cứ lúc nào (bài đã lưu không tự xóa sau ${retentionDays} ngày).`,
+                  `Click Save on any article to keep it for later (saved articles do not expire after ${retentionDays} days).`
+                )
+              : t(
+                  "Chọn một ngày khác ở thanh phía trên hoặc nhấn Cập nhật tin AI để lấy bài mới từ các nguồn theo dõi.",
+                  "Pick another date above or click Refresh AI News to fetch the latest posts."
+                )}
           </p>
         </div>
       )}
@@ -582,7 +633,11 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
                         void handleToggleSave(item.id);
                       }}
                       aria-pressed={item.is_saved}
-                      aria-label={item.is_saved ? `Bỏ lưu ${item.title}` : `Lưu bài ${item.title}`}
+                      aria-label={
+                        item.is_saved
+                          ? t(`Bỏ lưu ${item.title}`, `Unsave ${item.title}`)
+                          : t(`Lưu bài ${item.title}`, `Save ${item.title}`)
+                      }
                       className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[12px] font-medium transition cursor-pointer shrink-0 ${
                         item.is_saved
                           ? "border-ochre/65 bg-ochre-tint text-ochre-ink"
@@ -593,7 +648,7 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
                         className={`w-3.5 h-3.5 ${item.is_saved ? "fill-current" : ""}`}
                         aria-hidden="true"
                       />
-                      <span>{item.is_saved ? "Đã lưu" : "Lưu"}</span>
+                      <span>{item.is_saved ? t("Đã lưu", "Saved") : t("Lưu", "Save")}</span>
                     </button>
                   </div>
 
@@ -618,7 +673,7 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
                     className="inline-flex items-center gap-1.5 text-[13px] font-medium text-forest-moss hover:text-forest-deep cursor-pointer"
                   >
                     <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Đọc nhanh</span>
+                    <span>{t("Đọc nhanh", "Quick Read")}</span>
                   </button>
 
                   {safeExternal && (
@@ -627,8 +682,8 @@ export function DigestView({ onOpenDigestReader }: DigestViewProps) {
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={(e) => e.stopPropagation()}
-                      aria-label={`Đọc bài gốc: ${item.title}`}
-                      title="Đọc bài gốc"
+                      aria-label={t(`Đọc bài gốc: ${item.title}`, `Read original: ${item.title}`)}
+                      title={t("Đọc bài gốc", "Read original")}
                       className="inline-flex items-center gap-1 rounded-lg p-1.5 text-slate-ink hover:bg-slate-tint transition-colors"
                     >
                       <ExternalLink className="w-4 h-4" aria-hidden="true" />

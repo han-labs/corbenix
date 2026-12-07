@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { AlertCircle, Eye, EyeOff, KeyRound, ShieldCheck, WifiOff } from "lucide-react";
+import { LocaleToggle, useLocale } from "../i18n/LocaleContext";
 import type { HealthResponse } from "../types/corbenix";
 
 interface AuthGateProps {
@@ -19,6 +20,7 @@ export function AuthGate({
   errorMessage,
   onSubmitToken,
 }: AuthGateProps) {
+  const { t } = useLocale();
   const [token, setToken] = useState(initialToken);
   const [showToken, setShowToken] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -30,7 +32,12 @@ export function AuthGate({
     event.preventDefault();
     const trimmed = token.trim();
     if (!trimmed) {
-      setLocalError("Vui lòng nhập mã truy cập cục bộ để mở bàn làm việc.");
+      setLocalError(
+        t(
+          "Vui lòng nhập mã truy cập cục bộ để mở bàn làm việc.",
+          "Please enter your local access token to unlock the workspace."
+        )
+      );
       return;
     }
     setLocalError(null);
@@ -50,21 +57,23 @@ export function AuthGate({
         className="fixed inset-0 pointer-events-none bg-[#EFE6D2]/[0.24]"
       />
 
-      <div className="hidden sm:block h-4" aria-hidden="true" />
+      <div className="relative z-10 w-full flex justify-end">
+        <LocaleToggle variant="light" />
+      </div>
 
       <main className="relative z-10 w-full max-w-[430px] mx-auto my-auto codex-card bg-ivory/[0.94] backdrop-blur-[6px] border-[1.5px] border-aged-stone shadow-xl overflow-hidden">
         <div className="px-6 pt-5 pb-4 border-b border-aged-stone/75 bg-vellum/45 flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <img
               src="/corbenix-castle-mark.png"
-              alt="Biểu tượng lâu đài Corbenix"
+              alt={t("Biểu tượng lâu đài Corbenix", "Corbenix Castle emblem")}
               className="w-11 h-11 rounded-xl overflow-hidden shrink-0 border border-forest-deep/25 shadow-sm object-cover"
             />
             <div className="min-w-0">
-              <h1 className="font-serif text-[25px] leading-tight font-semibold text-iron-ink tracking-tight">
+              <h1 className="font-serif text-[22px] leading-tight font-semibold tracking-tight text-iron-ink">
                 Corbenix
               </h1>
-              <p className="text-[12.5px] font-medium text-muted-stone whitespace-nowrap">
+              <p className="font-sans text-[12.5px] font-normal text-muted-stone whitespace-nowrap">
                 Personal Work Sanctuary
               </p>
             </div>
@@ -72,33 +81,33 @@ export function AuthGate({
 
           {healthLoading ? (
             <span className="inline-flex items-center rounded-full border border-aged-stone bg-vellum px-2.5 py-1 text-[12px] font-medium text-muted-stone shrink-0">
-              Đang kiểm tra...
+              {t("Đang kiểm tra...", "Checking...")}
             </span>
           ) : apiHealthy ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-olive/40 bg-olive-tint px-2.5 py-1 text-[12px] font-medium text-olive-ink shrink-0">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-olive/35 bg-olive-tint/85 px-2.5 py-1 text-[12px] font-medium text-olive-ink shrink-0">
               <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Sẵn sàng</span>
+              <span>{t("Sẵn sàng", "Ready")}</span>
             </span>
           ) : (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-wax-crimson/45 bg-crimson-tint px-2.5 py-1 text-[12px] font-medium text-crimson-ink shrink-0">
               <WifiOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Chưa kết nối</span>
+              <span>{t("Chưa kết nối", "Offline")}</span>
             </span>
           )}
         </div>
 
         <div className="p-6 sm:p-7 space-y-5">
-          <p className="font-sans text-[18px] leading-snug font-semibold text-iron-ink">
-            Chào mừng bạn trở lại.
+          <p className="font-sans text-[16px] leading-snug font-medium text-iron-ink">
+            {t("Chào mừng bạn trở lại.", "Welcome back.")}
           </p>
 
           <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4" noValidate>
             <div>
               <label
                 htmlFor="corbenix-token-input"
-                className="block text-sm font-medium text-iron-ink mb-2"
+                className="block font-sans text-[12.5px] font-medium text-muted-stone mb-2"
               >
-                Mã truy cập
+                {t("Mã truy cập", "Access token")}
               </label>
               <div className="relative flex items-center">
                 <KeyRound
@@ -113,14 +122,18 @@ export function AuthGate({
                     setToken(e.target.value);
                     if (localError) setLocalError(null);
                   }}
-                  placeholder="Nhập mã truy cập..."
+                  placeholder={t("Nhập mã truy cập...", "Enter access token...")}
                   autoComplete="current-password"
-                  className="w-full rounded-xl border-[1.5px] border-aged-stone bg-white/85 pl-10 pr-11 py-2.5 text-sm text-iron-ink placeholder:text-muted-stone/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
+                  className="w-full rounded-xl border-[1.5px] border-aged-stone bg-white/95 pl-10 pr-11 py-2.5 text-sm text-iron-ink placeholder:text-muted-stone/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
                 />
                 <button
                   type="button"
                   onClick={() => setShowToken((prev) => !prev)}
-                  aria-label={showToken ? "Ẩn mã truy cập" : "Hiện mã truy cập"}
+                  aria-label={
+                    showToken
+                      ? t("Ẩn mã truy cập", "Hide access token")
+                      : t("Hiện mã truy cập", "Show access token")
+                  }
                   className="absolute right-2.5 p-1.5 rounded-lg text-muted-stone hover:text-iron-ink cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
                 >
                   {showToken ? (
@@ -147,7 +160,9 @@ export function AuthGate({
               disabled={isSubmitting}
               className="w-full rounded-xl bg-forest-moss hover:bg-forest-deep disabled:opacity-60 text-sidebar-ink font-medium text-sm py-2.5 px-4 transition-colors cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-forest-moss"
             >
-              {isSubmitting ? "Đang xác thực..." : "Đăng nhập"}
+              {isSubmitting
+                ? t("Đang xác thực...", "Signing in...")
+                : t("Đăng nhập", "Sign in")}
             </button>
           </form>
         </div>

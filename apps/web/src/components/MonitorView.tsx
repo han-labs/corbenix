@@ -18,32 +18,144 @@ import {
   useTelemetrySummaryQuery,
   useTelemetryTracesPagedQuery,
 } from "../api/hooks";
-import type { AiSurfaceStatus } from "../types/corbenix";
+import { useLocale, type Locale } from "../i18n/LocaleContext";
+import type { AiSurfaceItem, AiSurfaceStatus } from "../types/corbenix";
 import { currentVnYearMonth, formatUsd, formatVnDateTime } from "../utils/format";
 
 const PAGE_SIZE = 15;
 
+const SURFACE_EN_LABELS: Record<string, { name: string; areaLabel: string }> = {
+  quick_capture: { name: "Quick Capture & Extraction", areaLabel: "Board" },
+  voice_stt: { name: "Voice Dictation (STT)", areaLabel: "Board" },
+  semantic_search: { name: "Semantic Search & RAG", areaLabel: "Knowledge" },
+  digest_curator: { name: "Digest Curation & Grounding", areaLabel: "Digest" },
+  daily_rhythm: { name: "Daily Brief & Telegram", areaLabel: "Schedule" },
+  sandbox_agent: { name: "Quick Sandbox Test", areaLabel: "AI Agent" },
+  liod_chat: { name: "Liod Agent Chat", areaLabel: "Board" },
+  agent_chat: { name: "Liod Agent Chat", areaLabel: "AI Agent" },
+};
+
+const STATIC_NOTES_EN: Record<string, string> = {
+  "Đã tắt phân tách tự động bằng AI.": "AI automatic task extraction is disabled.",
+  "Đang chạy chế độ ngoại tuyến (Stub).": "Running in offline mode (Stub).",
+  "Chuyển giọng nói đang tắt.": "Speech-to-text is disabled.",
+  "Chế độ ngoại tuyến (Stub); nối Groq Whisper để đọc âm thanh thật.":
+    "Offline mode (Stub); connect Groq Whisper to transcribe live audio.",
+  "Sẵn sàng nhận diện giọng nói Groq Whisper.": "Groq Whisper speech recognition is ready.",
+  "Thiếu Groq API Key cho nhận diện giọng nói.": "Missing Groq API key for speech recognition.",
+  "Vector 768d ngoại tuyến (Stub) + Full-Text tiếng Việt.":
+    "Offline 768d vectors (Stub) + full-text search.",
+  "Embedding Gemini kết hợp pgvector & FTS tiếng Việt.":
+    "Gemini embeddings combined with pgvector & full-text search.",
+  "Tóm tắt Bảng tin đang tắt trong phần Tích hợp.":
+    "Digest summarization is disabled in Connections & Tools.",
+  "Cửa sổ lưu giữ 3 ngày (bài Đã lưu giữ vĩnh viễn).":
+    "3-day rolling retention window (Saved items kept permanently).",
+  "Điểm tin sáng / tối đang được tắt trong phần Tích hợp.":
+    "Morning & evening briefings are disabled in Connections & Tools.",
+  "Telegram đang bật nhưng chưa lưu Bot Token.":
+    "Telegram is enabled, but no Bot Token is saved yet.",
+};
+
+function formatSurfaceName(surface: AiSurfaceItem, locale: Locale): string {
+  if (locale === "en") {
+    return SURFACE_EN_LABELS[surface.id]?.name ?? surface.name;
+  }
+  return surface.name;
+}
+
+function formatSurfaceArea(surface: AiSurfaceItem, locale: Locale): string {
+  if (locale === "en") {
+    return SURFACE_EN_LABELS[surface.id]?.areaLabel ?? surface.area_label;
+  }
+  return surface.area_label;
+}
+
+function formatSurfaceModel(surface: AiSurfaceItem, locale: Locale): string {
+  if (surface.provider === "telegram" && /^-?\d+$/.test(surface.model.trim())) {
+    return locale === "en" ? "connected" : "đã kết nối";
+  }
+  return surface.model;
+}
+
+function formatSurfaceNotes(notes: string | null | undefined, locale: Locale): string {
+  const raw = (notes ?? "").trim();
+  if (!raw) {
+    return locale === "en"
+      ? "AI surface operating normally with default configuration."
+      : "Vùng AI đang hoạt động ổn định theo cấu hình mặc định.";
+  }
+
+  // Always redact raw numeric Telegram chat IDs across both locales
+  const sanitizedVi = raw.replace(/Kênh Telegram bật \(-?\d+\)/g, "Kênh Telegram đã kết nối");
+  if (locale !== "en") return sanitizedVi;
+
+  if (STATIC_NOTES_EN[sanitizedVi]) {
+    return STATIC_NOTES_EN[sanitizedVi];
+  }
+
+  const backupMatch = sanitizedVi.match(/^Dùng model chính \((\d+) dự phòng sẵn sàng\)\.?$/);
+  if (backupMatch) {
+    const n = Number(backupMatch[1]);
+    return `Using primary model (${n} backup${n === 1 ? "" : "s"} ready).`;
+  }
+
+  const telegramOnMatch = sanitizedVi.match(
+    /^Kênh Telegram (?:đã kết nối|bật(?:\s*\([^)]+\))?);\s*lịch ([^.]+)\.?$/
+  );
+  if (telegramOnMatch) {
+    return `Telegram channel connected; schedule ${telegramOnMatch[1]}.`;
+  }
+
+  const webOnlyMatch = sanitizedVi.match(
+    /^Điểm tin chạy trên Web \(([^)]+)\);\s*kênh Telegram chưa bật\.?$/
+  );
+  if (webOnlyMatch) {
+    return `Briefings run on Web (${webOnlyMatch[1]}); Telegram channel is off.`;
+  }
+
+  const sandboxMatch = sanitizedVi.match(
+    /^Thử nhanh 1 lượt với phong cách ([^,]+),\s*ngôn ngữ ([^.]+)\.?$/
+  );
+  if (sandboxMatch) {
+    return `Single-turn sandbox test (${sandboxMatch[1]} style, ${sandboxMatch[2]} language).`;
+  }
+
+  const liodMatch = sanitizedVi.match(
+    /^LangGraph ReAct \+ (\d+) công cụ thực thi \(HITL cho thao tác sửa\/xóa\);\s*ngôn ngữ ([^.]+)\.?$/
+  );
+  if (liodMatch) {
+    return `LangGraph ReAct + ${liodMatch[1]} tools (approval gate for edits/deletes); language ${liodMatch[2]}.`;
+  }
+
+  return sanitizedVi;
+}
+
 const SURFACE_STATUS_META: Record<
   AiSurfaceStatus,
-  { label: string; pillClass: string; dotClass: string }
+  { label: string; labelEn: string; pillClass: string; dotClass: string }
 > = {
   active: {
     label: "Đang dùng",
+    labelEn: "Active",
     pillClass: "border-olive/45 bg-olive-tint text-olive-ink",
     dotClass: "bg-olive-ink",
   },
   standby: {
     label: "Chờ sẵn",
+    labelEn: "Standby",
     pillClass: "border-ochre/45 bg-ochre-tint text-ochre-ink",
     dotClass: "bg-ochre-ink",
   },
   disabled: {
     label: "Đang tắt",
+    labelEn: "Disabled",
     pillClass: "border-aged-stone bg-parchment text-muted-stone",
     dotClass: "bg-muted-stone",
   },
   error: {
     label: "Có lỗi",
+    labelEn: "Error",
     pillClass: "border-wax-crimson/45 bg-crimson-tint text-crimson-ink",
     dotClass: "bg-wax-crimson",
   },
@@ -54,6 +166,7 @@ interface MonitorViewProps {
 }
 
 export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
+  const { locale, t } = useLocale();
   const month = currentVnYearMonth();
   const [summaryExpanded, setSummaryExpanded] = useState(false);
   const [surfacesExpanded, setSurfacesExpanded] = useState(true);
@@ -114,10 +227,13 @@ export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
             <h1 className="font-serif text-[24px] leading-tight font-semibold text-iron-ink">
-              Giám sát
+              {t("Giám sát", "Monitor")}
             </h1>
             <p className="text-sm text-muted-stone tabular-nums">
-              Tổng quan chi phí tháng {month} so với ngân sách và cảnh báo vận hành.
+              {t(
+                `Tổng quan chi phí tháng ${month} so với ngân sách và cảnh báo vận hành.`,
+                `Monthly cost overview for ${month} against target budget and operational alerts.`
+              )}
             </p>
           </div>
 
@@ -127,7 +243,11 @@ export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
             aria-expanded={summaryExpanded}
             className="inline-flex items-center gap-1.5 rounded-xl border border-aged-stone bg-vellum hover:bg-parchment px-3.5 py-2 text-sm font-medium text-iron-ink transition cursor-pointer"
           >
-            <span>{summaryExpanded ? "Thu gọn chỉ số" : "Chi tiết chỉ số"}</span>
+            <span>
+              {summaryExpanded
+                ? t("Thu gọn chỉ số", "Hide metrics")
+                : t("Chi tiết chỉ số", "View metrics")}
+            </span>
             {summaryExpanded ? (
               <ChevronUp className="w-4 h-4" aria-hidden="true" />
             ) : (
@@ -145,13 +265,13 @@ export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
               <div className="flex-1 min-w-0 space-y-1.5">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <span className="text-sm font-medium text-iron-ink">
-                    Chi phí tháng này vs Ngân sách
+                    {t("Chi phí tháng này vs Ngân sách", "Monthly Cost vs Budget")}
                   </span>
                   <span className="text-base font-semibold text-iron-ink tabular-nums">
                     {formatUsd(actualCost)}
                     <span className="text-sm font-normal text-muted-stone">
                       {" "}
-                      / ${budget.toFixed(2)} ({budgetPct}% dự kiến)
+                      / ${budget.toFixed(2)} ({budgetPct}% {t("dự kiến", "projected")})
                     </span>
                   </span>
                 </div>
@@ -159,7 +279,10 @@ export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
                   <div
                     className={`h-full ${budgetBarColor}`}
                     style={{ width: `${budgetPct}%` }}
-                    aria-label={`Ước tính đạt ${budgetPct}% ngân sách $${budget.toFixed(2)}`}
+                    aria-label={t(
+                      `Ước tính đạt ${budgetPct}% ngân sách $${budget.toFixed(2)}`,
+                      `Estimated at ${budgetPct}% of $${budget.toFixed(2)} budget`
+                    )}
                   />
                 </div>
               </div>
@@ -169,7 +292,7 @@ export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
               <span className="inline-flex items-center gap-1.5 rounded-full border border-olive/45 bg-olive-tint px-3 py-1 text-[13px] font-medium text-olive-ink tabular-nums">
                 <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                 <span>
-                  Thành công: {successCount} lượt ({successRatePct}%)
+                  {t("Thành công", "Success")}: {successCount} {t("lượt", "runs")} ({successRatePct}%)
                 </span>
               </span>
 
@@ -181,13 +304,15 @@ export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
                 }`}
               >
                 <AlertTriangle className="w-4 h-4" aria-hidden="true" />
-                <span>Lỗi: {errorCount} lượt</span>
+                <span>
+                  {t("Lỗi", "Errors")}: {errorCount} {t("lượt", "runs")}
+                </span>
               </span>
 
               {projected > budget && (
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-wax-crimson/45 bg-crimson-tint px-3 py-1 text-[13px] font-medium text-crimson-ink">
                   <AlertCircle className="w-4 h-4" aria-hidden="true" />
-                  <span>Vượt ngưỡng ngân sách dự kiến</span>
+                  <span>{t("Vượt ngưỡng ngân sách dự kiến", "Projected over budget")}</span>
                 </span>
               )}
             </div>
@@ -198,14 +323,14 @@ export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 pt-1">
             <div className="rounded-xl border border-olive/40 bg-olive-tint/55 p-4 space-y-1">
               <div className="flex items-center justify-between text-sm text-olive-ink">
-                <span className="font-medium">Thành công (Pass)</span>
+                <span className="font-medium">{t("Thành công (Pass)", "Success (Pass)")}</span>
                 <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
               </div>
               <p className="text-[20px] font-semibold text-olive-ink tabular-nums">
-                {successCount} lượt
+                {successCount} {t("lượt", "runs")}
               </p>
               <p className="text-[13px] text-olive-ink/90 tabular-nums">
-                Tỷ lệ đạt: {successRatePct}%
+                {t("Tỷ lệ đạt", "Pass rate")}: {successRatePct}%
               </p>
             </div>
 
@@ -218,40 +343,44 @@ export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
             >
               <div className="flex items-center justify-between text-sm">
                 <span className={errorCount > 0 ? "font-medium" : "text-muted-stone"}>
-                  Lỗi (Fail)
+                  {t("Lỗi (Fail)", "Failed")}
                 </span>
                 <AlertTriangle
                   className={`w-4 h-4 ${errorCount > 0 ? "text-crimson-ink" : "text-muted-stone"}`}
                   aria-hidden="true"
                 />
               </div>
-              <p className="text-[20px] font-semibold tabular-nums">{errorCount} lượt</p>
+              <p className="text-[20px] font-semibold tabular-nums">
+                {errorCount} {t("lượt", "runs")}
+              </p>
               <p
                 className={`text-[13px] ${
                   errorCount > 0 ? "text-crimson-ink/90" : "text-muted-stone"
                 }`}
               >
-                {errorCount === 0 ? "Không có lỗi bất thường" : "Kiểm tra nhật ký bên dưới"}
+                {errorCount === 0
+                  ? t("Không có lỗi bất thường", "No unexpected errors")
+                  : t("Kiểm tra nhật ký bên dưới", "Check execution log below")}
               </p>
             </div>
 
             <div className="rounded-xl border border-aged-stone bg-white/75 p-4 space-y-1">
               <div className="flex items-center justify-between text-sm text-muted-stone">
-                <span>Độ trễ trung bình / P95</span>
+                <span>{t("Độ trễ trung bình / P95", "Avg / P95 Latency")}</span>
                 <Activity className="w-4 h-4 text-slate-ink" aria-hidden="true" />
               </div>
               <p className="text-[20px] font-semibold text-iron-ink tabular-nums">
                 {Math.round(summary?.avg_latency_ms ?? 0)} ms
               </p>
               <p className="text-[13px] text-muted-stone tabular-nums">
-                P95: {Math.round(summary?.p95_latency_ms ?? summary?.avg_latency_ms ?? 0)} ms · Tổng{" "}
-                {totalTraces} lượt
+                P95: {Math.round(summary?.p95_latency_ms ?? summary?.avg_latency_ms ?? 0)} ms ·{" "}
+                {t("Tổng", "Total")} {totalTraces} {t("lượt", "runs")}
               </p>
             </div>
 
             <div className="rounded-xl border border-aged-stone bg-white/75 p-4 space-y-1">
               <div className="flex items-center justify-between text-sm text-muted-stone">
-                <span>Chi phí dự kiến</span>
+                <span>{t("Chi phí dự kiến", "Projected Cost")}</span>
                 <TrendingUp className="w-4 h-4 text-ochre-ink" aria-hidden="true" />
               </div>
               <p className="text-[20px] font-semibold text-iron-ink tabular-nums">
@@ -259,8 +388,8 @@ export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
               </p>
               <p className="text-[13px] text-muted-stone">
                 {projected <= budget
-                  ? "Trong ngưỡng ngân sách mục tiêu"
-                  : "Đang vượt mức ngân sách mục tiêu"}
+                  ? t("Trong ngưỡng ngân sách mục tiêu", "Within target monthly budget")
+                  : t("Đang vượt mức ngân sách mục tiêu", "Exceeding target monthly budget")}
               </p>
             </div>
           </div>
@@ -280,22 +409,28 @@ export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
                 ? surfacesQuery.error.message
                 : tracesQuery.error instanceof Error
                   ? tracesQuery.error.message
-                  : "Không tải được dữ liệu giám sát."}
+                  : t("Không tải được dữ liệu giám sát.", "Could not load monitoring telemetry.")}
           </span>
         </div>
       )}
 
       {/* Middle Section: Toggleable Master-Detail AI Surfaces Overview */}
-      <section aria-label="Các vùng dùng AI trong hệ thống" className="codex-card p-5 sm:p-6 space-y-4">
+      <section
+        aria-label={t("Các vùng dùng AI trong hệ thống", "System AI Surfaces")}
+        className="codex-card p-5 sm:p-6 space-y-4"
+      >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <Cpu className="w-5 h-5 text-slate-ink shrink-0" aria-hidden="true" />
             <div>
               <h2 className="font-serif text-[19px] font-semibold text-iron-ink">
-                Các vùng dùng AI trong hệ thống
+                {t("Các vùng dùng AI trong hệ thống", "System AI Surfaces")}
               </h2>
               <p className="text-[13px] text-muted-stone">
-                Chọn một vùng ở cột trái để xem chi tiết hiệu suất và nguồn mô hình.
+                {t(
+                  "Chọn một vùng ở cột trái để xem chi tiết hiệu suất và nguồn mô hình.",
+                  "Select a surface on the left to inspect performance metrics and model routing."
+                )}
               </p>
             </div>
           </div>
@@ -306,7 +441,9 @@ export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
             aria-expanded={surfacesExpanded}
             className="inline-flex items-center gap-1.5 rounded-xl border border-aged-stone bg-vellum hover:bg-parchment px-3.5 py-2 text-sm font-medium text-iron-ink transition cursor-pointer shrink-0"
           >
-            <span>{surfacesExpanded ? "Thu gọn" : "Mở chi tiết"}</span>
+            <span>
+              {surfacesExpanded ? t("Thu gọn", "Collapse") : t("Mở chi tiết", "Expand details")}
+            </span>
             {surfacesExpanded ? (
               <ChevronUp className="w-4 h-4" aria-hidden="true" />
             ) : (
@@ -320,14 +457,17 @@ export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
             <div className="h-64 rounded-xl bg-parchment/60 animate-pulse border border-aged-stone" />
           ) : surfaces.length === 0 ? (
             <p className="text-sm text-muted-stone">
-              Chưa có dữ liệu trạng thái các vùng AI trong tháng này.
+              {t(
+                "Chưa có dữ liệu trạng thái các vùng AI trong tháng này.",
+                "No AI surface telemetry recorded for this month yet."
+              )}
             </p>
           ) : (
             <div className="rounded-xl border border-aged-stone bg-vellum/45 overflow-hidden grid grid-cols-1 md:grid-cols-[270px_1fr] divide-y md:divide-y-0 md:divide-x divide-aged-stone">
               {/* Left Column: Slim Master Surface List */}
               <div
                 role="listbox"
-                aria-label="Danh sách các vùng dùng AI"
+                aria-label={t("Danh sách các vùng dùng AI", "AI surface list")}
                 className="min-w-0 divide-y divide-aged-stone/70 bg-ivory/80"
               >
                 {surfaces.map((surface) => {
@@ -354,10 +494,10 @@ export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
                       />
                       <div className="min-w-0 flex-1">
                         <p className="text-sm text-iron-ink leading-snug truncate">
-                          {surface.name}
+                          {formatSurfaceName(surface, locale)}
                         </p>
                         <p className="text-[12px] font-normal text-muted-stone truncate">
-                          {surface.provider} · {surface.model}
+                          {surface.provider} · {formatSurfaceModel(surface, locale)}
                         </p>
                       </div>
                     </button>
@@ -372,16 +512,16 @@ export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2.5">
                         <h3 className="font-serif text-[20px] font-semibold text-iron-ink">
-                          {activeSurface.name}
+                          {formatSurfaceName(activeSurface, locale)}
                         </h3>
                         <span
                           className={`inline-block rounded-full border px-2.5 py-0.5 text-[12px] font-medium ${activeSurfaceMeta.pillClass}`}
                         >
-                          {activeSurfaceMeta.label}
+                          {locale === "en" ? activeSurfaceMeta.labelEn : activeSurfaceMeta.label}
                         </span>
                       </div>
                       <p className="text-[13px] text-muted-stone">
-                        {activeSurface.area_label}
+                        {formatSurfaceArea(activeSurface, locale)}
                       </p>
                     </div>
 
@@ -392,7 +532,7 @@ export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
                         className="inline-flex items-center gap-1.5 rounded-xl border border-aged-stone bg-vellum hover:bg-parchment px-3.5 py-1.5 text-[13px] font-medium text-iron-ink transition cursor-pointer shrink-0"
                       >
                         <Settings2 className="w-3.5 h-3.5 text-forest-ink" aria-hidden="true" />
-                        <span>Mở cấu hình</span>
+                        <span>{t("Mở cấu hình", "Open config")}</span>
                       </button>
                     )}
                   </div>
@@ -400,9 +540,11 @@ export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
                   {/* 4 Key Metrics */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 tabular-nums">
                     <div className="rounded-xl border border-olive/40 bg-olive-tint/55 px-3.5 py-3 space-y-0.5">
-                      <p className="text-[12px] text-olive-ink font-medium">Thành công</p>
+                      <p className="text-[12px] text-olive-ink font-medium">
+                        {t("Thành công", "Success")}
+                      </p>
                       <p className="text-base font-semibold text-olive-ink">
-                        {activeSurfaceSuccessCount} lượt ({activeSurfaceSuccessRatePct}%)
+                        {activeSurfaceSuccessCount} {t("lượt", "runs")} ({activeSurfaceSuccessRatePct}%)
                       </p>
                     </div>
 
@@ -418,16 +560,16 @@ export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
                           activeSurface.error_count > 0 ? "text-crimson-ink" : "text-muted-stone"
                         }`}
                       >
-                        Lỗi
+                        {t("Lỗi", "Errors")}
                       </p>
                       <p className="text-base font-semibold">
-                        {activeSurface.error_count} lượt
+                        {activeSurface.error_count} {t("lượt", "runs")}
                       </p>
                     </div>
 
                     <div className="rounded-xl border border-aged-stone bg-vellum/75 px-3.5 py-3 space-y-0.5">
                       <p className="text-[12px] text-muted-stone font-medium">
-                        Độ trễ trung bình
+                        {t("Độ trễ trung bình", "Avg Latency")}
                       </p>
                       <p className="text-base font-semibold text-iron-ink">
                         {Math.round(activeSurface.avg_latency_ms)} ms
@@ -435,7 +577,9 @@ export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
                     </div>
 
                     <div className="rounded-xl border border-aged-stone bg-vellum/75 px-3.5 py-3 space-y-0.5">
-                      <p className="text-[12px] text-muted-stone font-medium">Chi phí tháng</p>
+                      <p className="text-[12px] text-muted-stone font-medium">
+                        {t("Chi phí tháng", "Monthly Cost")}
+                      </p>
                       <p className="text-base font-semibold text-iron-ink">
                         {formatUsd(activeSurface.cost_usd)}
                       </p>
@@ -445,30 +589,35 @@ export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
                   {/* Model & Failover Summary */}
                   <dl className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl border border-aged-stone/80 bg-vellum/60 px-4 py-3 text-[13px]">
                     <div className="min-w-0">
-                      <dt className="text-muted-stone">Nhà cung cấp</dt>
+                      <dt className="text-muted-stone">{t("Nhà cung cấp", "Provider")}</dt>
                       <dd className="font-semibold text-iron-ink mt-0.5 break-words">
                         {activeSurface.provider}
                       </dd>
                     </div>
                     <div className="min-w-0">
-                      <dt className="text-muted-stone">Mô hình</dt>
+                      <dt className="text-muted-stone">{t("Mô hình", "Model")}</dt>
                       <dd className="font-semibold text-iron-ink mt-0.5 break-words">
-                        {activeSurface.model}
+                        {formatSurfaceModel(activeSurface, locale)}
                       </dd>
                     </div>
                     <div className="min-w-0">
-                      <dt className="text-muted-stone">Số nguồn dự phòng</dt>
+                      <dt className="text-muted-stone">
+                        {t("Số nguồn dự phòng", "Backup Sources")}
+                      </dt>
                       <dd className="font-semibold text-iron-ink mt-0.5 tabular-nums">
-                        {activeSurface.backup_count} nguồn
+                        {activeSurface.backup_count}{" "}
+                        {t("nguồn", activeSurface.backup_count === 1 ? "source" : "sources")}
                       </dd>
                     </div>
                   </dl>
 
                   {/* Operation Notes */}
                   <div className="space-y-1 text-[13px]">
-                    <p className="font-medium text-iron-ink">Ghi chú vận hành</p>
+                    <p className="font-medium text-iron-ink">
+                      {t("Ghi chú vận hành", "Operational Notes")}
+                    </p>
                     <p className="text-muted-stone leading-relaxed">
-                      {activeSurface.notes || "Vùng AI đang hoạt động ổn định theo cấu hình mặc định."}
+                      {formatSurfaceNotes(activeSurface.notes, locale)}
                     </p>
                   </div>
                 </div>
@@ -488,21 +637,27 @@ export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
           <div className="space-y-0.5">
             <div className="flex flex-wrap items-center gap-2.5">
               <h2 className="font-serif text-[19px] font-semibold text-iron-ink">
-                Lịch sử hoạt động
+                {t("Lịch sử hoạt động", "Execution History")}
               </h2>
               <span className="rounded-full border border-aged-stone bg-vellum px-2.5 py-0.5 text-[12px] font-medium text-muted-stone tabular-nums">
-                {totalRecords} lượt · 15 dòng/trang
+                {totalRecords} {t("lượt · 15 dòng/trang", "runs · 15/page")}
               </span>
             </div>
             <p className="text-[13px] text-muted-stone">
               {historyExpanded
-                ? "Hiển thị các lượt gọi AI mới nhất cùng Token vào / ra và chi phí ước tính."
-                : "Nhấn để mở bảng chi tiết 15 lượt gọi mới nhất theo từng trang."}
+                ? t(
+                    "Hiển thị các lượt gọi AI mới nhất cùng Token vào / ra và chi phí ước tính.",
+                    "Showing latest AI calls with input/output tokens and estimated cost."
+                  )
+                : t(
+                    "Nhấn để mở bảng chi tiết 15 lượt gọi mới nhất theo từng trang.",
+                    "Click to expand paginated table showing 15 latest runs per page."
+                  )}
             </p>
           </div>
 
           <span className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-ink shrink-0">
-            <span>{historyExpanded ? "Thu gọn" : "Mở rộng"}</span>
+            <span>{historyExpanded ? t("Thu gọn", "Collapse") : t("Mở rộng", "Expand")}</span>
             {historyExpanded ? (
               <ChevronUp className="w-4 h-4" aria-hidden="true" />
             ) : (
@@ -517,7 +672,7 @@ export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
               <div className="h-44 rounded-xl bg-parchment/50 animate-pulse border border-aged-stone" />
             ) : traces.length === 0 ? (
               <p className="text-sm text-muted-stone">
-                Chưa có lượt gọi AI nào được ghi nhận.
+                {t("Chưa có lượt gọi AI nào được ghi nhận.", "No AI executions recorded yet.")}
               </p>
             ) : (
               <>
@@ -525,42 +680,48 @@ export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
                   <table className="w-full text-left text-sm border-collapse">
                     <thead>
                       <tr className="border-b border-aged-stone text-[13px] text-muted-stone">
-                        <th className="py-2.5 pr-4 font-medium">Thời gian</th>
-                        <th className="py-2.5 pr-4 font-medium">Tác vụ</th>
-                        <th className="py-2.5 pr-4 font-medium">Mô hình</th>
-                        <th className="py-2.5 pr-4 font-medium text-right">Token vào / ra</th>
-                        <th className="py-2.5 pr-4 font-medium text-right">Độ trễ</th>
-                        <th className="py-2.5 pr-4 font-medium text-right">Chi phí</th>
-                        <th className="py-2.5 font-medium">Trạng thái</th>
+                        <th className="py-2.5 pr-4 font-medium">{t("Thời gian", "Time")}</th>
+                        <th className="py-2.5 pr-4 font-medium">{t("Tác vụ", "Task")}</th>
+                        <th className="py-2.5 pr-4 font-medium">{t("Mô hình", "Model")}</th>
+                        <th className="py-2.5 pr-4 font-medium text-right">
+                          {t("Token vào / ra", "Tokens In / Out")}
+                        </th>
+                        <th className="py-2.5 pr-4 font-medium text-right">
+                          {t("Độ trễ", "Latency")}
+                        </th>
+                        <th className="py-2.5 pr-4 font-medium text-right">
+                          {t("Chi phí", "Cost")}
+                        </th>
+                        <th className="py-2.5 font-medium">{t("Trạng thái", "Status")}</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {traces.map((t) => {
-                        const isErr = t.status !== "ok";
+                      {traces.map((trace) => {
+                        const isErr = trace.status !== "ok";
                         const tokenCell =
-                          t.tokens_in != null && t.tokens_out != null
-                            ? `${t.tokens_in.toLocaleString()} / ${t.tokens_out.toLocaleString()}`
+                          trace.tokens_in != null && trace.tokens_out != null
+                            ? `${trace.tokens_in.toLocaleString()} / ${trace.tokens_out.toLocaleString()}`
                             : "—";
 
                         return (
-                          <tr key={t.id} className="border-b border-aged-stone/55">
+                          <tr key={trace.id} className="border-b border-aged-stone/55">
                             <td className="py-2.5 pr-4 text-muted-stone whitespace-nowrap tabular-nums">
-                              {formatVnDateTime(t.created_at)}
+                              {formatVnDateTime(trace.created_at, locale)}
                             </td>
                             <td className="py-2.5 pr-4 text-iron-ink whitespace-nowrap">
-                              {t.graph_name} / {t.node_name}
+                              {trace.graph_name} / {trace.node_name}
                             </td>
                             <td className="py-2.5 pr-4 text-muted-stone whitespace-nowrap">
-                              {t.model || t.provider || "—"}
+                              {trace.model || trace.provider || "—"}
                             </td>
                             <td className="py-2.5 pr-4 text-right whitespace-nowrap tabular-nums text-iron-ink">
                               {tokenCell}
                             </td>
                             <td className="py-2.5 pr-4 text-right whitespace-nowrap tabular-nums text-iron-ink">
-                              {t.latency_ms} ms
+                              {trace.latency_ms} ms
                             </td>
                             <td className="py-2.5 pr-4 text-right whitespace-nowrap tabular-nums text-iron-ink">
-                              {formatUsd(t.estimated_cost_usd ?? 0)}
+                              {formatUsd(trace.estimated_cost_usd ?? 0)}
                             </td>
                             <td className="py-2.5 whitespace-nowrap">
                               <span
@@ -570,7 +731,7 @@ export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
                                     : "bg-olive-tint text-olive-ink border-olive/45"
                                 }`}
                               >
-                                {isErr ? "Lỗi" : "Thành công"}
+                                {isErr ? t("Lỗi", "Error") : t("Thành công", "Success")}
                               </span>
                             </td>
                           </tr>
@@ -583,7 +744,10 @@ export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
                 {/* Pagination Bar */}
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-aged-stone/60">
                   <span className="text-[13px] text-muted-stone tabular-nums">
-                    Trang {currentPage} / {totalPages} · Tổng {totalRecords} lượt
+                    {t(
+                      `Trang ${currentPage} / ${totalPages} · Tổng ${totalRecords} lượt`,
+                      `Page ${currentPage} / ${totalPages} · ${totalRecords} total`
+                    )}
                   </span>
 
                   <div className="flex items-center gap-2">
@@ -594,7 +758,7 @@ export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
                       className="inline-flex items-center gap-1 rounded-xl border border-aged-stone bg-vellum hover:bg-parchment px-3 py-1.5 text-sm font-medium text-iron-ink cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                     >
                       <ChevronLeft className="w-4 h-4" aria-hidden="true" />
-                      <span>Trang trước</span>
+                      <span>{t("Trang trước", "Previous")}</span>
                     </button>
 
                     <button
@@ -603,7 +767,7 @@ export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
                       onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                       className="inline-flex items-center gap-1 rounded-xl border border-aged-stone bg-vellum hover:bg-parchment px-3 py-1.5 text-sm font-medium text-iron-ink cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                     >
-                      <span>Trang sau</span>
+                      <span>{t("Trang sau", "Next")}</span>
                       <ChevronRight className="w-4 h-4" aria-hidden="true" />
                     </button>
                   </div>

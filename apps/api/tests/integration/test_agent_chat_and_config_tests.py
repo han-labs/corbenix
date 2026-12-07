@@ -19,7 +19,12 @@ from app.config import Settings, get_settings
 from app.core.llm_router import LLMRouter, ProviderSpec, RuntimeLLMConfig
 from app.main import app as fastapi_app
 from app.modules.agent_chat.graph import LiodAgentGraph
-from app.modules.agent_chat.models import AgentChatMessage, AgentChatSummary, UserMemory
+from app.modules.agent_chat.models import (
+    AgentChatMessage,
+    AgentChatSummary,
+    AgentChatThread,
+    UserMemory,
+)
 from app.modules.agent_config import schemas as cfg_schemas
 from app.modules.agent_config import service as cfg_service_mod
 from app.modules.agent_config.models import AgentConfig
@@ -71,6 +76,7 @@ async def isolated_client(
         for model in (
             UserMemory,
             AgentChatSummary,
+            AgentChatThread,
             AgentChatMessage,
             PendingApproval,
             Task,
@@ -748,3 +754,157 @@ async def test_liod_bulk_capture_instant_status_three_tier_memory_and_telegram_s
         await client.get("/api/v1/agent-chat/history?thread_id=telegram", headers=headers)
     ).json()
     assert len(tg_hist["messages"]) >= 2
+
+
+async def test_multi_thread_liod_chat_lifecycle_and_shared_memory_preservation(
+    isolated_client: tuple[AsyncClient, uuid.UUID, dict[str, str], Settings],
+    db_session: AsyncSession,
+) -> None:
+    """Verify Multi-Thread Liod CRUD, legacy backfill, auto-title, Telegram guard & LTM sharing."""
+    from datetime import timedelta
+
+    from app.modules.agent_chat import repository as chat_repo
+
+    client, user_id, headers, _settings = isolated_client
+
+    # 1. Auth enforcement
+    assert (await client.get("/api/v1/agent-chat/threads")).status_code == 401
+    assert (await client.post("/api/v1/agent-chat/threads", json={})).status_code == 401
+    assert (await client.delete("/api/v1/agent-chat/threads/chat-abc")).status_code == 401
+
+    # 2. Seed pre-migration legacy web threads + a Telegram thread directly in agent_chat_messages
+    base = datetime.now(UTC) - timedelta(minutes=10)
+    await chat_repo.append_message(
+        db_session,
+        user_id=user_id,
+        thread_id="default",
+        role="assistant",
+        content="Xin chào! Tôi là Liod.",
+        created_at=base,
+    )
+    await chat_repo.append_message(
+        db_session,
+        user_id=user_id,
+        thread_id="legacy-notes",
+        role="user",
+        content="Ghi chú nghiên cứu pgvector HNSW\ncho dự án Corbenix",
+        created_at=base + timedelta(minutes=1),
+    )
+    await chat_repo.append_message(
+        db_session,
+        user_id=user_id,
+        thread_id="telegram",
+        role="user",
+        content="Tin nhắn riêng trên Telegram",
+        created_at=base + timedelta(minutes=2),
+    )
+    await db_session.commit()
+
+    listed_initial = await client.get("/api/v1/agent-chat/threads", headers=headers)
+    assert listed_initial.status_code == 200
+    threads = listed_initial.json()
+    thread_ids = [t["thread_id"] for t in threads]
+    assert "telegram" not in thread_ids
+    assert thread_ids == ["legacy-notes", "default"]
+    by_id = {t["thread_id"]: t for t in threads}
+    assert by_id["default"]["title"] == "Cuộc trò chuyện chính"
+    assert by_id["default"]["message_count"] == 1
+    assert by_id["legacy-notes"]["title"] == "Ghi chú nghiên cứu pgvector HNSW cho dự án Corbenix"
+    assert by_id["legacy-notes"]["message_count"] == 1
+
+    # 3. Create new empty thread (both default & explicit custom title)
+    create_default = await client.post("/api/v1/agent-chat/threads", json={}, headers=headers)
+    assert create_default.status_code == 201
+    t_auto = create_default.json()
+    assert t_auto["thread_id"].startswith("chat-")
+    assert t_auto["title"] == "Cuộc trò chuyện mới"
+    assert t_auto["message_count"] == 0
+    assert t_auto["last_message_preview"] == ""
+
+    create_custom = await client.post(
+        "/api/v1/agent-chat/threads",
+        json={"title": "Kế hoạch NCKH tháng 12"},
+        headers=headers,
+    )
+    assert create_custom.status_code == 201
+    t_custom = create_custom.json()
+    assert t_custom["title"] == "Kế hoạch NCKH tháng 12"
+
+    # 4. Send long multi-line first message to t_auto -> auto-titles <= 60 chars, bumps to top
+    long_first_msg = (
+        "Hãy giúp tôi lập kế hoạch ôn thi hệ phân tán\n"
+        "và tôi thích trả lời ngắn gọn về lịch buổi sáng"
+    )
+    turn1 = await client.post(
+        "/api/v1/agent-chat/messages",
+        json={"message": long_first_msg, "thread_id": t_auto["thread_id"]},
+        headers=headers,
+    )
+    assert turn1.status_code == 200
+
+    # Send second message -> title must stay locked to first user message!
+    turn2 = await client.post(
+        "/api/v1/agent-chat/messages",
+        json={"message": "Cảm ơn Liod nhé!", "thread_id": t_auto["thread_id"]},
+        headers=headers,
+    )
+    assert turn2.status_code == 200
+
+    # Custom-titled thread keeps custom title on first message
+    turn_custom = await client.post(
+        "/api/v1/agent-chat/messages",
+        json={"message": "Liệt kê việc hôm nay", "thread_id": t_custom["thread_id"]},
+        headers=headers,
+    )
+    assert turn_custom.status_code == 200
+
+    listed_after = (await client.get("/api/v1/agent-chat/threads", headers=headers)).json()
+    after_ids = [t["thread_id"] for t in listed_after]
+    assert "telegram" not in after_ids
+    assert after_ids[0] == t_custom["thread_id"]  # most recently updated first!
+    after_by_id = {t["thread_id"]: t for t in listed_after}
+    auto_meta = after_by_id[t_auto["thread_id"]]
+    assert len(auto_meta["title"]) <= 60
+    assert "\n" not in auto_meta["title"]
+    assert auto_meta["title"].startswith("Hãy giúp tôi lập kế hoạch")
+    assert auto_meta["message_count"] == 4
+    assert auto_meta["last_message_preview"] != ""
+    assert after_by_id[t_custom["thread_id"]]["title"] == "Kế hoạch NCKH tháng 12"
+
+    # Confirm rule memory was saved from turn1
+    mems_before = (await client.get("/api/v1/agent-chat/memories", headers=headers)).json()
+    assert len(mems_before) >= 1
+
+    # 5. Guard deleting telegram thread -> HTTP 400 and keeps telegram history intact
+    del_tg = await client.delete("/api/v1/agent-chat/threads/telegram", headers=headers)
+    assert del_tg.status_code == 400
+    tg_still = (
+        await client.get("/api/v1/agent-chat/history?thread_id=telegram", headers=headers)
+    ).json()
+    assert len(tg_still["messages"]) == 1
+
+    # 6. Delete t_auto -> removes messages/thread, strictly preserves shared user_memories!
+    del_auto = await client.delete(
+        f"/api/v1/agent-chat/threads/{t_auto['thread_id']}", headers=headers
+    )
+    assert del_auto.status_code == 200
+    del_body = del_auto.json()
+    assert del_body == {
+        "deleted": True,
+        "thread_id": t_auto["thread_id"],
+        "deleted_messages": 4,
+    }
+    remaining_ids = [t["thread_id"] for t in (await client.get("/api/v1/agent-chat/threads", headers=headers)).json()]
+    assert t_auto["thread_id"] not in remaining_ids
+
+    mems_after = (await client.get("/api/v1/agent-chat/memories", headers=headers)).json()
+    assert len(mems_after) == len(mems_before)
+
+    # Idempotent delete on missing thread -> deleted=False
+    del_missing = await client.delete("/api/v1/agent-chat/threads/chat-does-not-exist", headers=headers)
+    assert del_missing.status_code == 200
+    assert del_missing.json() == {
+        "deleted": False,
+        "thread_id": "chat-does-not-exist",
+        "deleted_messages": 0,
+    }
