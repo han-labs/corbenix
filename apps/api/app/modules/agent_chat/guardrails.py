@@ -6,6 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ValidationError
 
 from app.modules.agent_chat.schemas import (
+    BulkCaptureInboxArgs,
     CreateTaskArgs,
     GetAgentSessionsArgs,
     GetDailyDigestArgs,
@@ -14,6 +15,7 @@ from app.modules.agent_chat.schemas import (
     ProposeTaskMutationArgs,
     SaveNoteArgs,
     SearchKnowledgeArgs,
+    UpdateTaskStatusOrPriorityArgs,
 )
 
 MAX_TOOL_ITERATIONS = 4
@@ -27,6 +29,8 @@ TOOL_POLICIES: dict[str, ToolPolicyLiteral] = {
     "get_daily_digest": "auto",
     "get_agent_sessions": "auto",
     "create_task": "auto",
+    "bulk_capture_inbox": "auto",
+    "update_task_status_or_priority": "auto",
     "save_note": "auto",
     "propose_task_mutation": "ask",
 }
@@ -38,6 +42,8 @@ TOOL_ARG_SCHEMAS: dict[str, type[BaseModel]] = {
     "get_daily_digest": GetDailyDigestArgs,
     "get_agent_sessions": GetAgentSessionsArgs,
     "create_task": CreateTaskArgs,
+    "bulk_capture_inbox": BulkCaptureInboxArgs,
+    "update_task_status_or_priority": UpdateTaskStatusOrPriorityArgs,
     "save_note": SaveNoteArgs,
     "propose_task_mutation": ProposeTaskMutationArgs,
 }

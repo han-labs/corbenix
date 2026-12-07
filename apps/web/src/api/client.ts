@@ -41,6 +41,8 @@ import type {
   TelemetrySummary,
   TelegramTestInput,
   TelegramTestResponse,
+  UserMemoryCreateInput,
+  UserMemoryItem,
   WatchdogDeleteResponse,
 } from "../types/corbenix";
 
@@ -419,6 +421,34 @@ export const corbenixApi = {
   clearAgentChatHistory: (threadId = "default") =>
     apiRequest<{ cleared: boolean; thread_id: string }>(
       `/api/v1/agent-chat/history?thread_id=${encodeURIComponent(threadId)}`,
+      { method: "DELETE" }
+    ),
+
+  getAgentMemories: () => apiRequest<UserMemoryItem[]>("/api/v1/agent-chat/memories"),
+
+  createAgentMemory: (payload: UserMemoryCreateInput) => {
+    const asciiSlug = payload.content
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[đĐ]/g, "d")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 64);
+    const suffix = Date.now().toString(36);
+    const derivedKey = `${payload.category}:${asciiSlug || "note"}_${suffix}`.slice(0, 128);
+    return apiRequest<UserMemoryItem>("/api/v1/agent-chat/memories", {
+      method: "POST",
+      body: {
+        ...payload,
+        memory_key: payload.memory_key?.trim() || derivedKey,
+      },
+    });
+  },
+
+  deleteAgentMemory: (memoryId: string) =>
+    apiRequest<{ deleted: boolean; id: string }>(
+      `/api/v1/agent-chat/memories/${encodeURIComponent(memoryId)}`,
       { method: "DELETE" }
     ),
 };

@@ -8,9 +8,11 @@ import type {
   AgentChatMessage,
   AgentChatTurnResponse,
   AgentConfigResponse,
+  ChatInlineApproval,
   DashboardResponse,
   PendingApproval,
   TaskWithContext,
+  UserMemoryItem,
 } from "../types/corbenix";
 
 function jsonResponse(data: unknown, status = 200): Response {
@@ -89,7 +91,7 @@ function createMinimalTask(id: string, title: string): TaskWithContext {
   };
 }
 
-describe("Contract v3.1 — Circular Liod Popup, Personal Command Hub & STT/Embedding Tests (T-023)", () => {
+describe("Contract v3.2 — Smooth Liod Popup, Inline HITL, Long-Term Memory & Embedding Chip (T-023 + T-025)", () => {
   beforeEach(() => {
     window.localStorage.clear();
   });
@@ -100,14 +102,17 @@ describe("Contract v3.1 — Circular Liod Popup, Personal Command Hub & STT/Embe
     delete (window as unknown as Record<string, unknown>).SpeechRecognition;
   });
 
-  it("supports multi-turn Chat Liod with tool traces, approval switching, board auto-refresh, voice & clear chat", async () => {
+  it("supports optimistic user + thinking pulse, progressive Markdown reveal, Small/Medium resize, smart ↓ jump, inline HITL approve, voice & clear chat", async () => {
     window.localStorage.setItem("corbenix_api_token", "valid-token");
     let tasks: TaskWithContext[] = [createMinimalTask("t-1", "Chuẩn bị slide bảo vệ Phase 3")];
     let pendingApprovals: PendingApproval[] = [];
     let chatMessages: AgentChatMessage[] = [];
     let dashboardCalls = 0;
     const sentMessages: string[] = [];
+    const resolveCalls: Array<{ id: string; decision: string }> = [];
     let clearCount = 0;
+    let firstTurnInFlight = false;
+    let releaseFirstTurn = () => {};
 
     vi.stubGlobal(
       "fetch",
@@ -142,10 +147,38 @@ describe("Contract v3.1 — Circular Liod Popup, Personal Command Hub & STT/Embe
         if (url.includes("/api/v1/tasks")) {
           return jsonResponse(tasks);
         }
+        if (url.includes("/api/v1/approvals/") && url.endsWith("/resolve") && method === "POST") {
+          const id = url.split("/api/v1/approvals/")[1].split("/resolve")[0];
+          const payload = JSON.parse(String(init?.body)) as { decision: "approved" | "rejected" };
+          resolveCalls.push({ id, decision: payload.decision });
+          const resolvedItem = pendingApprovals.find((a) => a.id === id);
+          pendingApprovals = pendingApprovals.filter((a) => a.id !== id);
+          return jsonResponse({
+            ...(resolvedItem ?? {
+              id,
+              thread_id: "default",
+              action_type: "reschedule_task",
+              target_task_id: "t-1",
+              proposed_payload: {},
+              summary_text: "Đề xuất dời hạn slide bảo vệ Phase 3 sang 09/12.",
+              expires_at: "2026-12-07T09:00:00Z",
+              created_at: "2026-12-06T18:30:00Z",
+            }),
+            status: payload.decision,
+            resolved_via: "web",
+            resolved_at: "2026-12-07T05:30:00Z",
+          });
+        }
         if (url.includes("/api/v1/agent-chat/history") && method === "GET") {
+          const activeIds = new Set(pendingApprovals.map((a) => a.id));
           const hist: AgentChatHistoryResponse = {
             thread_id: "default",
-            messages: chatMessages,
+            messages: chatMessages.map((m) => ({
+              ...m,
+              pending_approvals: (m.pending_approvals ?? []).filter((ap) =>
+                activeIds.has(ap.id)
+              ),
+            })),
           };
           return jsonResponse(hist);
         }
@@ -153,6 +186,13 @@ describe("Contract v3.1 — Circular Liod Popup, Personal Command Hub & STT/Embe
           const body = JSON.parse(String(init?.body)) as { message: string; thread_id: string };
           sentMessages.push(body.message);
           const turnIdx = sentMessages.length;
+
+          if (turnIdx === 1) {
+            firstTurnInFlight = true;
+            await new Promise<void>((resolve) => {
+              releaseFirstTurn = resolve;
+            });
+          }
 
           const userMsg: AgentChatMessage = {
             id: `u-${turnIdx}`,
@@ -167,24 +207,33 @@ describe("Contract v3.1 — Circular Liod Popup, Personal Command Hub & STT/Embe
             created_at: "2026-12-06T18:30:00Z",
           };
 
+          let inlineApprovals: ChatInlineApproval[] = [];
           if (turnIdx === 1) {
             tasks = [
               ...tasks,
               createMinimalTask("t-2", "Kiểm thử tích hợp Liod agent"),
             ];
-            pendingApprovals = [
+            const app: PendingApproval = {
+              id: "app-liod-1",
+              thread_id: "default",
+              action_type: "reschedule_task",
+              target_task_id: "t-1",
+              proposed_payload: { due_at: "2026-12-09T10:00:00Z" },
+              summary_text: "Đề xuất dời hạn slide bảo vệ Phase 3 sang 09/12.",
+              status: "pending",
+              expires_at: "2026-12-07T09:00:00Z",
+              resolved_at: null,
+              resolved_via: null,
+              created_at: "2026-12-06T18:30:00Z",
+            };
+            pendingApprovals = [app];
+            inlineApprovals = [
               {
-                id: "app-liod-1",
-                thread_id: "default",
-                action_type: "reschedule_task",
-                target_task_id: "t-1",
-                proposed_payload: { due_at: "2026-12-09T10:00:00Z" },
-                summary_text: "Đề xuất dời hạn slide bảo vệ Phase 3 sang 09/12.",
+                id: app.id,
+                action_type: app.action_type,
+                summary_text: app.summary_text,
                 status: "pending",
-                expires_at: "2026-12-07T09:00:00Z",
-                resolved_at: null,
-                resolved_via: null,
-                created_at: "2026-12-06T18:30:00Z",
+                expires_at: app.expires_at,
               },
             ];
           }
@@ -195,7 +244,7 @@ describe("Contract v3.1 — Circular Liod Popup, Personal Command Hub & STT/Embe
             role: "assistant",
             content:
               turnIdx === 1
-                ? "Liod đã kiểm tra tổng quan bảng việc và tạo đề xuất dời hạn chờ bạn duyệt."
+                ? "Liod đã kiểm tra tổng quan **bảng việc hôm nay**:\n- Chuẩn bị slide bảo vệ Phase 3\n- Kiểm thử tích hợp Liod agent"
                 : "Liod đã ghi nhận yêu cầu tiếp theo của bạn.",
             tool_calls: [
               {
@@ -212,6 +261,7 @@ describe("Contract v3.1 — Circular Liod Popup, Personal Command Hub & STT/Embe
               },
             ],
             approval_ids: turnIdx === 1 ? ["app-liod-1"] : [],
+            pending_approvals: inlineApprovals,
             provider: "gemini",
             model: "gemini-4-hydrogen",
             latency_ms: 320,
@@ -225,6 +275,7 @@ describe("Contract v3.1 — Circular Liod Popup, Personal Command Hub & STT/Embe
             assistant_message: assistantMsg,
             board_mutated: turnIdx === 1,
             approval_created: turnIdx === 1,
+            pending_approvals: inlineApprovals,
           };
           return jsonResponse(resp);
         }
@@ -244,37 +295,86 @@ describe("Contract v3.1 — Circular Liod Popup, Personal Command Hub & STT/Embe
     // Personal Command Hub subtitle under Corbenix
     expect(screen.getAllByText(/^Personal Command Hub$/i).length).toBeGreaterThan(0);
 
-    // Circular bottom-right Liod button opens 3-tab popup defaulted to Chat Liod
+    // Circular bottom-right Liod button opens 3-tab popup defaulted to Chat Liod & Small size
     fireEvent.click(screen.getByRole("button", { name: /^Mở trợ lý Liod$/i }));
     const popup = await screen.findByRole("dialog", { name: /^Trợ lý Liod$/i });
+    expect(popup).toHaveAttribute("data-popup-size", "small");
+
+    // Toggle Small <-> Medium size cleanly
+    fireEvent.click(within(popup).getByRole("button", { name: /^Mở rộng \(Vừa\)$/i }));
+    expect(popup).toHaveAttribute("data-popup-size", "medium");
+    fireEvent.click(within(popup).getByRole("button", { name: /^Thu gọn \(Nhỏ\)$/i }));
+    expect(popup).toHaveAttribute("data-popup-size", "small");
+
     expect(
       await within(popup).findByText(/Chào bạn, Liod sẵn sàng hỗ trợ tra cứu việc/i)
     ).toBeInTheDocument();
 
-    // Starter chip sends message, renders tool call trace collapse & approval shortcut, and refreshes board
-    fireEvent.click(within(popup).getByRole("button", { name: /Tổng quan việc hôm nay/i }));
+    // Starter chip immediately shows optimistic user bubble + animated Liod thinking pulse while pending
+    fireEvent.click(
+      within(popup).getByRole("button", { name: /Tổng quan & xếp ưu tiên hôm nay/i })
+    );
     expect(
-      await within(popup).findByText(/Liod đã kiểm tra tổng quan bảng việc/i)
+      within(popup).getByText("Tổng quan & xếp ưu tiên hôm nay")
     ).toBeInTheDocument();
+    expect(
+      within(popup).getByText(/Liod đang suy nghĩ và kiểm tra Corbenix/i)
+    ).toBeInTheDocument();
+
+    // Release delayed response -> progressive Markdown reveal finishes without raw '**'
+    await waitFor(() => {
+      expect(firstTurnInFlight).toBe(true);
+    });
+    releaseFirstTurn();
+    expect(
+      await within(popup).findByText(/Liod đã kiểm tra tổng quan/i, {}, { timeout: 2000 })
+    ).toBeInTheDocument();
+    const boldEl = await within(popup).findByText("bảng việc hôm nay", {}, { timeout: 2000 });
+    expect(boldEl.tagName.toLowerCase()).toBe("strong");
+    expect(popup.textContent).not.toContain("**bảng việc hôm nay**");
+
     await waitFor(() => {
       expect(dashboardCalls).toBeGreaterThan(initialDashCalls);
       expect(screen.getByText(/Kiểm thử tích hợp Liod agent/i)).toBeInTheDocument();
     });
 
-    // Expand tool calls pill ("Đã dùng 2 công cụ")
-    fireEvent.click(within(popup).getByRole("button", { name: /Đã dùng 2 công cụ/i }));
+    // Floating ↓ jump button appears ONLY when scrolled up above bottom threshold
+    const chatTabPanel = within(popup).getByRole("tabpanel", { name: /^Chat Liod$/i });
+    const scrollBox = chatTabPanel.querySelector(".overflow-y-auto") as HTMLElement;
+    expect(within(popup).queryByRole("button", { name: /Cuộn xuống tin nhắn mới nhất/i })).toBeNull();
+    const scrollToSpy = vi.fn();
+    scrollBox.scrollTo = scrollToSpy;
+    Object.defineProperty(scrollBox, "scrollHeight", { configurable: true, value: 920 });
+    Object.defineProperty(scrollBox, "clientHeight", { configurable: true, value: 300 });
+    Object.defineProperty(scrollBox, "scrollTop", { configurable: true, value: 80 });
+    fireEvent.scroll(scrollBox);
+    const jumpBtn = await within(popup).findByRole("button", {
+      name: /Cuộn xuống tin nhắn mới nhất/i,
+    });
+    fireEvent.click(jumpBtn);
+    expect(scrollToSpy).toHaveBeenCalledWith({ top: 920, behavior: "smooth" });
+
+    // Expand tool calls pill ("Đã dùng 2 công cụ") after progressive reveal finishes
+    const toolToggleBtn = await within(popup).findByRole(
+      "button",
+      { name: /Đã dùng 2 công cụ/i },
+      { timeout: 2000 }
+    );
+    fireEvent.click(toolToggleBtn);
     expect(within(popup).getByText("get_workspace_overview")).toBeInTheDocument();
     expect(within(popup).getByText("propose_task_mutation")).toBeInTheDocument();
 
-    // Clicking "Xem mục Chờ duyệt" switches cleanly to Chờ duyệt tab
-    fireEvent.click(within(popup).getByRole("button", { name: /Xem mục Chờ duyệt/i }));
-    const approvalsPanel = await within(popup).findByRole("tabpanel", { name: /^Chờ duyệt$/i });
+    // Inline HITL Duyệt / Từ chối directly inside chat bubble
     expect(
-      within(approvalsPanel).getByText(/Đề xuất dời hạn slide bảo vệ Phase 3/i)
+      within(popup).getByText(/Đề xuất dời hạn slide bảo vệ Phase 3 sang 09\/12/i)
     ).toBeInTheDocument();
+    fireEvent.click(within(popup).getByRole("button", { name: /^Duyệt$/i }));
+    await waitFor(() => {
+      expect(resolveCalls).toEqual([{ id: "app-liod-1", decision: "approved" }]);
+    });
+    expect(await within(popup).findByText(/^Đã duyệt$/i)).toBeInTheDocument();
 
-    // Switch back to Chat Liod, test Voice dictation + Enter submit
-    fireEvent.click(within(popup).getByRole("tab", { name: /^Chat Liod$/i }));
+    // Test Voice dictation + Enter submit
     class MockSpeechRecognition {
       lang = "";
       continuous = false;
@@ -303,8 +403,15 @@ describe("Contract v3.1 — Circular Liod Popup, Personal Command Hub & STT/Embe
     expect(chatBox.value).toBe("Tạo việc mới");
     fireEvent.keyDown(chatBox, { key: "Enter", shiftKey: false });
     await waitFor(() => {
-      expect(sentMessages).toEqual(["Tổng quan việc hôm nay", "Tạo việc mới"]);
+      expect(sentMessages).toEqual(["Tổng quan & xếp ưu tiên hôm nay", "Tạo việc mới"]);
     });
+
+    // Switch tab to Chờ duyệt & verify empty after inline approve
+    fireEvent.click(within(popup).getByRole("tab", { name: /^Chờ duyệt$/i }));
+    expect(
+      await within(popup).findByText(/Không có đề xuất nào đang chờ duyệt/i)
+    ).toBeInTheDocument();
+    fireEvent.click(within(popup).getByRole("tab", { name: /^Chat Liod$/i }));
 
     // Clear chat ("Cuộc trò chuyện mới")
     fireEvent.click(within(popup).getByRole("button", { name: /Cuộc trò chuyện mới/i }));
@@ -318,15 +425,27 @@ describe("Contract v3.1 — Circular Liod Popup, Personal Command Hub & STT/Embe
     expect(container.querySelector(".font-mono")).toBeNull();
   });
 
-  it("shows modern AgentConfig presets, runs STT & Embedding test buttons, and avoids duplicate ms latency", async () => {
+  it("shows Embedding preset chip, manages Trí nhớ dài hạn của Liod, and tests STT & Embedding without duplicate ms", async () => {
     window.localStorage.setItem("corbenix_api_token", "valid-token");
-    const sampleConfig = createSampleConfig();
+    const sampleConfig = { ...createSampleConfig(), embedding_provider: "stub" as const, embedding_model: "stub-hash-768" };
     const testPayloads: Array<Record<string, unknown>> = [];
+    let memories: UserMemoryItem[] = [
+      {
+        id: "mem-1",
+        category: "project",
+        memory_key: "project:pose",
+        content: "Đang làm đồ án tiểu luận POSE",
+        source: "web_chat",
+        confidence: 0.92,
+        updated_at: "2026-12-07T05:00:00Z",
+      },
+    ];
 
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
+        const method = init?.method ?? "GET";
         if (url.endsWith("/api/v1/health")) {
           return jsonResponse({ status: "ok", db: "ok", pgvector: true, version: "1.0" });
         }
@@ -351,7 +470,7 @@ describe("Contract v3.1 — Circular Liod Popup, Personal Command Hub & STT/Embe
         if (url.endsWith("/api/v1/agent-config")) {
           return jsonResponse(sampleConfig);
         }
-        if (url.endsWith("/api/v1/agent-config/test-connection") && init?.method === "POST") {
+        if (url.endsWith("/api/v1/agent-config/test-connection") && method === "POST") {
           const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
           testPayloads.push(body);
           if (body.slot === "stt") {
@@ -373,6 +492,28 @@ describe("Contract v3.1 — Circular Liod Popup, Personal Command Hub & STT/Embe
             });
           }
         }
+        if (url.endsWith("/api/v1/agent-chat/memories") && method === "GET") {
+          return jsonResponse(memories);
+        }
+        if (url.endsWith("/api/v1/agent-chat/memories") && method === "POST") {
+          const body = JSON.parse(String(init?.body)) as { category: UserMemoryItem["category"]; content: string };
+          const created: UserMemoryItem = {
+            id: `mem-${memories.length + 1}`,
+            category: body.category,
+            memory_key: `manual:${memories.length + 1}`,
+            content: body.content,
+            source: "manual",
+            confidence: 1.0,
+            updated_at: "2026-12-07T05:10:00Z",
+          };
+          memories = [created, ...memories];
+          return jsonResponse(created, 201);
+        }
+        if (url.includes("/api/v1/agent-chat/memories/") && method === "DELETE") {
+          const memId = url.split("/api/v1/agent-chat/memories/")[1];
+          memories = memories.filter((m) => m.id !== memId);
+          return jsonResponse({ deleted: true, id: memId });
+        }
         return jsonResponse({}, 404);
       })
     );
@@ -381,29 +522,32 @@ describe("Contract v3.1 — Circular Liod Popup, Personal Command Hub & STT/Embe
     const nav = await screen.findByRole("navigation", { name: /Điều hướng chính/i });
     fireEvent.click(within(nav).getByRole("button", { name: /^Trợ lý AI/i }));
 
-    // Modern Gemini presets
+    // Modern Gemini + OpenRouter presets
     expect(await screen.findByRole("button", { name: "gemini-4-hydrogen" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "gemini-3.5-flash-lite" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "gemini-2.5-flash" })).toBeInTheDocument();
 
-    // OpenRouter preset check
     fireEvent.change(screen.getByLabelText(/^Nhà cung cấp$/i), {
       target: { value: "openrouter" },
     });
     expect(screen.getByRole("button", { name: "openrouter/free" })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/^Nhà cung cấp$/i), {
+      target: { value: "gemini" },
+    });
 
-    // Expand STT & Embedding section
+    // Expand STT & Embedding section, click gemini-embedding-001 preset chip
     fireEvent.click(screen.getByRole("button", { name: /Giọng nói \(STT\) & Tìm kiếm ngữ nghĩa/i }));
-    expect(
-      screen.getByRole("option", { name: /Gemini Embedding \(gemini-embedding-001\)/i })
-    ).toBeInTheDocument();
+    const embedInput = screen.getByLabelText(/Mô hình Embedding/i) as HTMLInputElement;
+    expect(embedInput.value).toBe("stub-hash-768");
+    fireEvent.click(screen.getByRole("button", { name: "gemini-embedding-001" }));
+    expect(embedInput.value).toBe("gemini-embedding-001");
+    expect((screen.getByLabelText(/Tìm kiếm ngữ nghĩa \(Embedding\)/i) as HTMLSelectElement).value).toBe("gemini");
 
-    // Click Kiểm tra STT -> renders without duplicating (420 ms)
+    // Click Kiểm tra STT & Kiểm tra Embedding -> zero duplicate (X ms)
     fireEvent.click(screen.getByRole("button", { name: /Kiểm tra STT/i }));
     const sttBadge = await screen.findByText(/Kết nối STT groq thành công trong 420 ms\./i);
     expect(sttBadge.textContent).not.toMatch(/420 ms.*420 ms/);
 
-    // Click Kiểm tra Embedding -> sends slot="embedding" & appends (315 ms) cleanly
     fireEvent.click(screen.getByRole("button", { name: /Kiểm tra Embedding/i }));
     expect(
       await screen.findByText(/Kết nối Embedding gemini \(gemini-embedding-001\) thành công \(768 chiều\)\. \(315 ms\)/i)
@@ -423,6 +567,31 @@ describe("Contract v3.1 — Circular Liod Popup, Personal Command Hub & STT/Embe
         slot: "embedding",
       },
     ]);
+
+    // Switch to Hành vi & Lịch -> expand Trí nhớ dài hạn của Liod -> add & delete memory
+    fireEvent.click(screen.getByRole("tab", { name: /^Hành vi & Lịch$/i }));
+    const memToggle = await screen.findByRole("button", { name: /Trí nhớ dài hạn của Liod/i });
+    fireEvent.click(memToggle);
+
+    expect(await screen.findByText(/Đang làm đồ án tiểu luận POSE/i)).toBeInTheDocument();
+
+    const memInput = screen.getByLabelText(/Thêm ghi nhớ cho Liod/i);
+    fireEvent.change(memInput, { target: { value: "Ưu tiên báo cáo ngắn gọn" } });
+    fireEvent.change(screen.getByLabelText(/Phân loại ghi nhớ/i), {
+      target: { value: "priority_rule" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^Thêm$/i }));
+
+    expect(await screen.findByText("Ưu tiên báo cáo ngắn gọn")).toBeInTheDocument();
+    expect(screen.getAllByText(/^Quy tắc ưu tiên$/i).length).toBeGreaterThanOrEqual(2);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Xóa ghi nhớ Ưu tiên báo cáo ngắn gọn" })
+    );
+    await waitFor(() => {
+      expect(screen.queryByText("Ưu tiên báo cáo ngắn gọn")).not.toBeInTheDocument();
+    });
+
     expect(container.querySelector(".font-mono")).toBeNull();
   });
 });

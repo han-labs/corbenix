@@ -670,11 +670,12 @@ class LLMRouter:
             if len(result.vectors) != len(texts):
                 raise ProviderError("Embedding count does not match input count.")
         except (ProviderError, EmbeddingDimensionError) as exc:
+            emb_model = getattr(self.embedder, "embedding_model", self.embedder.model)
             await self._record(recorder, LLMCallRecord(
                 trace.trace_id, new_span_id(), trace.parent_span_id, trace.graph_name,
-                trace.node_name, self.embedder.name, self.embedder.model,
+                trace.node_name, self.embedder.name, emb_model,
                 int((self._clock() - started) * 1000), 0, 0,
-                self.pricing.estimate(self.embedder.name, self.embedder.model, 0, 0), "error",
+                self.pricing.estimate(self.embedder.name, emb_model, 0, 0), "error",
                 metadata={**trace.metadata, "error": type(exc).__name__},
             ))
             raise

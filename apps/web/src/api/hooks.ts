@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { corbenixApi } from "./client";
 import type {
+  AgentChatHistoryResponse,
+  AgentChatMessage,
   AgentConfigUpdateInput,
   AgentSandboxTestInput,
   AgentTestConnectionInput,
@@ -15,6 +17,7 @@ import type {
   TaskStatus,
   TaskUpdateInput,
   TelegramTestInput,
+  UserMemoryCreateInput,
 } from "../types/corbenix";
 
 export const queryKeys = {
@@ -39,6 +42,7 @@ export const queryKeys = {
   digestSources: ["digest-sources"] as const,
   agentChatHistory: (threadId = "default") =>
     ["agent-chat-history", threadId] as const,
+  agentMemories: ["agent-memories"] as const,
   mcpTools: ["mcp-tools"] as const,
   mcpServers: ["mcp-servers"] as const,
 };
@@ -176,6 +180,7 @@ export function useResolveApprovalMutation() {
       void qc.invalidateQueries({ queryKey: queryKeys.dashboard });
       void qc.invalidateQueries({ queryKey: queryKeys.approvals });
       void qc.invalidateQueries({ queryKey: queryKeys.tasks });
+      void qc.invalidateQueries({ queryKey: ["agent-chat-history"] });
     },
   });
 }
@@ -458,7 +463,34 @@ export function useSendAgentChatMutation() {
     }) => corbenixApi.sendAgentChatMessage(message, threadId),
     onSuccess: (data, vars) => {
       const tid = vars.threadId ?? "default";
+      const enrichedAssistant: AgentChatMessage =
+        data.pending_approvals && data.pending_approvals.length > 0
+          ? {
+              ...data.assistant_message,
+              pending_approvals: data.pending_approvals,
+            }
+          : data.assistant_message;
+
+      qc.setQueryData<AgentChatHistoryResponse>(
+        queryKeys.agentChatHistory(tid),
+        (prev) => {
+          const existing = prev?.messages ?? [];
+          const existingIds = new Set(existing.map((m) => m.id));
+          const additions: AgentChatMessage[] = [];
+          if (!existingIds.has(data.user_message.id)) {
+            additions.push(data.user_message);
+          }
+          if (!existingIds.has(enrichedAssistant.id)) {
+            additions.push(enrichedAssistant);
+          }
+          return {
+            thread_id: tid,
+            messages: additions.length > 0 ? [...existing, ...additions] : existing,
+          };
+        }
+      );
       void qc.invalidateQueries({ queryKey: queryKeys.agentChatHistory(tid) });
+      void qc.invalidateQueries({ queryKey: queryKeys.agentMemories });
       void qc.invalidateQueries({ queryKey: ["telemetry-summary"] });
       void qc.invalidateQueries({ queryKey: ["telemetry-ai-surfaces"] });
       void qc.invalidateQueries({ queryKey: ["telemetry-traces"] });
@@ -478,6 +510,35 @@ export function useClearAgentChatMutation() {
     mutationFn: (threadId: string) => corbenixApi.clearAgentChatHistory(threadId),
     onSuccess: (_data, threadId) => {
       void qc.invalidateQueries({ queryKey: queryKeys.agentChatHistory(threadId) });
+    },
+  });
+}
+
+export function useAgentMemoriesQuery(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.agentMemories,
+    queryFn: () => corbenixApi.getAgentMemories(),
+    enabled,
+    staleTime: 15_000,
+  });
+}
+
+export function useCreateAgentMemoryMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: UserMemoryCreateInput) => corbenixApi.createAgentMemory(payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.agentMemories });
+    },
+  });
+}
+
+export function useDeleteAgentMemoryMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (memoryId: string) => corbenixApi.deleteAgentMemory(memoryId),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.agentMemories });
     },
   });
 }

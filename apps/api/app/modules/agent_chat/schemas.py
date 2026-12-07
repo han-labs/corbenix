@@ -1,17 +1,27 @@
-"""Pydantic v2 schemas for Liod multi-turn chat REST endpoints and validated tools."""
+"""Pydantic v2 schemas for Liod chat, 3-tier user memories, inline HITL approvals & tools."""
 
 from datetime import datetime
+import re
 from typing import Any, Literal
 import uuid
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.modules.planning.schemas import LifeAreaLiteral, TaskStatusLiteral
+
+MemoryCategoryLiteral = Literal["project", "preference", "habit", "fact", "priority_rule"]
+MemorySourceLiteral = Literal["web_chat", "telegram", "manual"]
 
 
 def _clean_thread_id(value: str | None) -> str:
     cleaned = (value or "default").strip()
     return cleaned or "default"
+
+
+def normalize_memory_key(raw: str) -> str:
+    cleaned = re.sub(r"[^a-z0-9:_-]+", "_", (raw or "").strip().lower())
+    cleaned = cleaned.strip("_:-")
+    return cleaned[:128] or f"fact:{uuid.uuid4().hex[:8]}"
 
 
 class ToolCallRecordSchema(BaseModel):
@@ -21,6 +31,16 @@ class ToolCallRecordSchema(BaseModel):
     arguments: dict[str, Any] = Field(default_factory=dict)
     summary: str
     status: str = "ok"
+
+
+class ChatInlineApprovalSchema(BaseModel):
+    """Compact serialized `PendingApproval` attached to Liod bubbles for inline UI buttons."""
+
+    id: uuid.UUID
+    action_type: str
+    summary_text: str
+    status: str
+    expires_at: datetime
 
 
 class ChatMessageSchema(BaseModel):
@@ -34,6 +54,7 @@ class ChatMessageSchema(BaseModel):
     content: str
     tool_calls: list[ToolCallRecordSchema] = Field(default_factory=list)
     approval_ids: list[str] = Field(default_factory=list)
+    pending_approvals: list[ChatInlineApprovalSchema] = Field(default_factory=list)
     provider: str | None = None
     model: str | None = None
     latency_ms: int = 0
@@ -75,6 +96,9 @@ class ChatTurnResponse(BaseModel):
     assistant_message: ChatMessageSchema
     board_mutated: bool = False
     approval_created: bool = False
+    pending_approvals: list[ChatInlineApprovalSchema] = Field(default_factory=list)
+    tasks_created: int = 0
+    context_items_created: int = 0
 
 
 class ChatClearResponse(BaseModel):
@@ -82,6 +106,67 @@ class ChatClearResponse(BaseModel):
 
     cleared: bool
     thread_id: str
+
+
+# ------------------------------------------------------------------ Long-Term User Memory Schemas
+
+
+class UserMemorySchema(BaseModel):
+    """Serialized durable long-term user memory returned to UI and telemetry."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    category: MemoryCategoryLiteral
+    memory_key: str
+    content: str
+    source: MemorySourceLiteral
+    confidence: float
+    created_at: datetime
+    updated_at: datetime
+
+
+class UserMemoryUpsertRequest(BaseModel):
+    """Manual upsert body for `POST /api/v1/agent-chat/memories`."""
+
+    category: MemoryCategoryLiteral = "fact"
+    memory_key: str = Field(min_length=1, max_length=128)
+    content: str = Field(min_length=1, max_length=1000)
+    confidence: float = Field(default=0.95, ge=0.1, le=1.0)
+
+    @field_validator("memory_key")
+    @classmethod
+    def _clean_key(cls, value: str) -> str:
+        cleaned = normalize_memory_key(value)
+        if not cleaned:
+            raise ValueError("memory_key không được để trống.")
+        return cleaned
+
+    @field_validator("content")
+    @classmethod
+    def _clean_content(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Nội dung ghi nhớ không được để trống.")
+        return cleaned
+
+
+class UserMemoryDeleteResponse(BaseModel):
+    """Response body for `DELETE /api/v1/agent-chat/memories/{memory_id}`."""
+
+    deleted: bool
+    id: uuid.UUID
+
+
+class ExtractedMemoryCandidate(BaseModel):
+    category: MemoryCategoryLiteral = "fact"
+    memory_key: str = Field(min_length=1, max_length=128)
+    content: str = Field(min_length=1, max_length=500)
+    confidence: float = Field(default=0.9, ge=0.1, le=1.0)
+
+
+class LiodMemoryExtractOutput(BaseModel):
+    memories: list[ExtractedMemoryCandidate] = Field(default_factory=list, max_length=5)
 
 
 # ------------------------------------------------------------------ Tool Argument Schemas
@@ -123,6 +208,7 @@ class CreateTaskArgs(BaseModel):
     life_area: LifeAreaLiteral = "work"
     due_at: str | None = Field(default=None, max_length=64)
     is_important: bool = False
+    tier1_pinned: bool = False
     description: str | None = Field(default=None, max_length=1000)
 
     @field_validator("title")
@@ -132,6 +218,37 @@ class CreateTaskArgs(BaseModel):
         if not cleaned:
             raise ValueError("Tiêu đề đầu việc không được để trống.")
         return cleaned
+
+
+class BulkCaptureInboxArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    raw_text: str = Field(min_length=1, max_length=4000)
+
+    @field_validator("raw_text")
+    @classmethod
+    def _non_blank_raw(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Nội dung ghi nhận không được để trống.")
+        return cleaned
+
+
+class UpdateTaskStatusOrPriorityArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    target_task_id_or_title: str = Field(min_length=1, max_length=300)
+    status: TaskStatusLiteral | None = None
+    tier1_pinned: bool | None = None
+    is_important: bool | None = None
+
+    @model_validator(mode="after")
+    def _require_at_least_one_field(self) -> "UpdateTaskStatusOrPriorityArgs":
+        if self.status is None and self.tier1_pinned is None and self.is_important is None:
+            raise ValueError(
+                "Cần chỉ định ít nhất một thay đổi: status, tier1_pinned hoặc is_important."
+            )
+        return self
 
 
 class SaveNoteArgs(BaseModel):

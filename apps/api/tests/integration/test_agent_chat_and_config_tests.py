@@ -19,7 +19,7 @@ from app.config import Settings, get_settings
 from app.core.llm_router import LLMRouter, ProviderSpec, RuntimeLLMConfig
 from app.main import app as fastapi_app
 from app.modules.agent_chat.graph import LiodAgentGraph
-from app.modules.agent_chat.models import AgentChatMessage
+from app.modules.agent_chat.models import AgentChatMessage, AgentChatSummary, UserMemory
 from app.modules.agent_config import schemas as cfg_schemas
 from app.modules.agent_config import service as cfg_service_mod
 from app.modules.agent_config.models import AgentConfig
@@ -28,6 +28,7 @@ from app.modules.approvals.models import PendingApproval
 from app.modules.digest.models import DigestItem
 from app.modules.digest.schemas import DigestCreateRequest
 from app.modules.digest.service import DigestService
+from app.modules.inbox.models import InboxRaw
 from app.modules.memory.models import ContextItem
 from app.modules.memory.service import MemoryService
 from app.modules.planning.models import Task
@@ -68,9 +69,12 @@ async def isolated_client(
         fastapi_app.dependency_overrides.clear()
         await db_session.rollback()
         for model in (
+            UserMemory,
+            AgentChatSummary,
             AgentChatMessage,
             PendingApproval,
             Task,
+            InboxRaw,
             ContextItem,
             DigestItem,
             WatcherSession,
@@ -194,6 +198,9 @@ async def test_agent_chat_e2e_tools_hitl_memory_guardrails_and_telemetry(
     assert b6["assistant_message"]["tool_calls"][0]["tool_name"] == "propose_task_mutation"
     assert len(b6["assistant_message"]["approval_ids"]) == 1
     approval_id = b6["assistant_message"]["approval_ids"][0]
+    assert len(b6["pending_approvals"]) == 1
+    assert b6["pending_approvals"][0]["id"] == approval_id
+    assert b6["pending_approvals"][0]["status"] == "pending"
 
     # Task due_at MUST still be None before human approves
     pre_approve = (await client.get(f"/api/v1/tasks/{created_task_id}", headers=headers)).json()
@@ -208,6 +215,13 @@ async def test_agent_chat_e2e_tools_hitl_memory_guardrails_and_telemetry(
     assert app_res.status_code == 200
     post_approve = (await client.get(f"/api/v1/tasks/{created_task_id}", headers=headers)).json()
     assert post_approve["due_at"] is not None
+
+    # Once approved, GET history stops rendering stale pending_approvals action button
+    hist_resolved = (
+        await client.get(f"/api/v1/agent-chat/history?thread_id={thread_id}", headers=headers)
+    ).json()
+    mut_msgs = [m for m in hist_resolved["messages"] if approval_id in (m.get("approval_ids") or [])]
+    assert len(mut_msgs) == 1 and mut_msgs[0]["pending_approvals"] == []
 
     # Turn 7: Prompt-injection blocked cleanly with 0 tools & redaction
     r7 = await client.post(
@@ -555,3 +569,182 @@ async def test_telegram_db_credentials_autostart_hot_reload_and_greeting(
 
 async def _collect(bucket: list[str], value: str) -> None:
     bucket.append(value)
+
+
+async def test_liod_bulk_capture_instant_status_three_tier_memory_and_telegram_sync(
+    isolated_client: tuple[AsyncClient, uuid.UUID, dict[str, str], Settings],
+    db_session: AsyncSession,
+    tmp_path,
+) -> None:
+    """Contract v3.2 E2E: bulk_capture_inbox + header dates, instant done/pin, 3-tier memory + Telegram sync."""
+    client, user_id, headers, settings = isolated_client
+
+    # 1. PO multi-task capture via Liod `bulk_capture_inbox` -> 3 real tasks, ALL inheriting today's VN date
+    po_dump = (
+        "hôm nay tôi có 3 task:\n"
+        "1. NCKH: hoàn thiện số liệu, thảo luận với R1\n"
+        "2. POSE: tiếp tục tối ưu đồ án tiểu luận chuyên ngành\n"
+        "3. Tiếp tục tối ưu đồ án cá nhân Corbenix"
+    )
+    bulk_res = await client.post(
+        "/api/v1/agent-chat/messages",
+        json={"message": po_dump, "thread_id": "v32-main"},
+        headers=headers,
+    )
+    assert bulk_res.status_code == 200
+    bulk_body = bulk_res.json()
+    assert bulk_body["board_mutated"] is True
+    assert bulk_body["tasks_created"] == 3
+    assert bulk_body["assistant_message"]["tool_calls"][0]["tool_name"] == "bulk_capture_inbox"
+
+    board_tasks = (await client.get("/api/v1/tasks", headers=headers)).json()
+    assert len(board_tasks) == 3
+    assert all(t["due_at"] is not None for t in board_tasks)
+
+    # 2. Instant mark done & Tier-1 pin via `update_task_status_or_priority` (`auto`, zero HITL friction)
+    done_res = await client.post(
+        "/api/v1/agent-chat/messages",
+        json={"message": "Tôi vừa xong việc POSE rồi nhé", "thread_id": "v32-main"},
+        headers=headers,
+    )
+    assert done_res.status_code == 200
+    assert done_res.json()["board_mutated"] is True
+    assert done_res.json()["approval_created"] is False
+    assert done_res.json()["assistant_message"]["tool_calls"][0]["tool_name"] == "update_task_status_or_priority"
+
+    pose_task = next(
+        t for t in (await client.get("/api/v1/tasks", headers=headers)).json() if "POSE" in t["title"]
+    )
+    assert pose_task["status"] == "done"
+
+    pin_res = await client.post(
+        "/api/v1/agent-chat/messages",
+        json={"message": "Ghim việc Corbenix lên ưu tiên hôm nay", "thread_id": "v32-main"},
+        headers=headers,
+    )
+    assert pin_res.status_code == 200
+    assert pin_res.json()["board_mutated"] is True
+    corbenix_task = next(
+        t for t in (await client.get("/api/v1/tasks", headers=headers)).json() if "Corbenix" in t["title"]
+    )
+    assert corbenix_task["tier1_pinned_at"] is not None
+
+    # 3. Long-Term User Memory CRUD + cross-channel Telegram <-> Web auto-extraction
+    class _FakeTgMsg:
+        def __init__(self, chat_id: int, message_id: int, text: str = "", *, voice=None) -> None:
+            self.chat_id = chat_id
+            self.message_id = message_id
+            self.text = text
+            self.caption = None
+            self.voice = voice
+            self.audio = None
+            self.photo = None
+            self.forward_origin = None
+            self.replies: list[str] = []
+
+        async def reply_text(self, txt: str) -> None:
+            self.replies.append(txt)
+
+    tg_settings = settings.model_copy(
+        update={
+            "telegram_allowed_user_id": "99887766",
+            "media_root": str(tmp_path / "tg_media"),
+        }
+    )
+    tg_bot = CorbenixTelegramBot(
+        tg_settings,
+        session_factory=__import__("app.core.db", fromlist=["AsyncSessionLocal"]).AsyncSessionLocal,
+    )
+
+    tg_mem_msg = _FakeTgMsg(99887766, 501, "Tôi đang làm dự án NCKH và thích trả lời ngắn gọn")
+    tg_update = SimpleNamespace(
+        effective_user=SimpleNamespace(id=99887766),
+        effective_chat=SimpleNamespace(id=99887766),
+        effective_message=tg_mem_msg,
+    )
+    tg_out = await tg_bot.process_message_update(tg_update)  # type: ignore[arg-type]
+    assert tg_out is not None and len(tg_mem_msg.replies) == 1
+
+    # Also test Telegram voice -> Zero-Drop InboxRaw + transcription -> Liod marks NCKH done!
+    class _FakeVoiceFile:
+        async def download_as_bytearray(self) -> bytearray:
+            return bytearray(b"STUB_TEXT:T\xc3\xb4i v\xe1\xbb\xaba xong vi\xe1\xbb\x87c NCKH")
+
+    class _FakeVoice:
+        mime_type = "audio/ogg"
+        file_name = "note.ogg"
+
+        async def get_file(self) -> _FakeVoiceFile:
+            return _FakeVoiceFile()
+
+    tg_voice_msg = _FakeTgMsg(99887766, 502, "", voice=_FakeVoice())
+    tg_voice_out = await tg_bot.process_message_update(
+        SimpleNamespace(
+            effective_user=SimpleNamespace(id=99887766),
+            effective_chat=SimpleNamespace(id=99887766),
+            effective_message=tg_voice_msg,
+        )  # type: ignore[arg-type]
+    )
+    assert tg_voice_out is not None and len(tg_voice_msg.replies) == 1
+    nckh_task = next(
+        t for t in (await client.get("/api/v1/tasks", headers=headers)).json() if "NCKH" in t["title"]
+    )
+    assert nckh_task["status"] == "done"
+
+    # Verify Telegram-sourced memories are immediately visible via Web UI REST API & retrieved in Web chat!
+    mem_list = (await client.get("/api/v1/agent-chat/memories", headers=headers)).json()
+    mem_keys = {m["memory_key"]: m for m in mem_list}
+    assert "preference:concise_replies" in mem_keys
+    assert mem_keys["preference:concise_replies"]["source"] == "telegram"
+    assert "project:nckh" in mem_keys
+
+    # Web chat draws on Telegram-saved long-term memory naturally
+    web_ask = await client.post(
+        "/api/v1/agent-chat/messages",
+        json={"message": "Chào Liod, bạn nhớ dự án nghiên cứu của tôi không?", "thread_id": "v32-web"},
+        headers=headers,
+    )
+    assert web_ask.status_code == 200
+    assert "NCKH" in web_ask.json()["assistant_message"]["content"]
+
+    # Manual upsert & delete on /api/v1/agent-chat/memories
+    assert (await client.get("/api/v1/agent-chat/memories")).status_code == 401
+    manual_post = await client.post(
+        "/api/v1/agent-chat/memories",
+        json={
+            "category": "habit",
+            "memory_key": "habit:deep_work",
+            "content": "Làm deep work 08:30 sáng mỗi ngày",
+        },
+        headers=headers,
+    )
+    assert manual_post.status_code == 201
+    manual_id = manual_post.json()["id"]
+    del_mem = await client.delete(f"/api/v1/agent-chat/memories/{manual_id}", headers=headers)
+    assert del_mem.status_code == 200 and del_mem.json()["deleted"] is True
+    assert (await client.delete(f"/api/v1/agent-chat/memories/{manual_id}", headers=headers)).status_code == 404
+
+    # 4. Rolling Summary trigger once thread crosses 12+ messages
+    for idx in range(1, 9):
+        await client.post(
+            "/api/v1/agent-chat/messages",
+            json={"message": f"Ghi nhớ câu thứ {idx}: chào Liod", "thread_id": "v32-rolling"},
+            headers=headers,
+        )
+
+    summary_row = (
+        await db_session.execute(
+            select(AgentChatSummary).where(
+                AgentChatSummary.user_id == user_id,
+                AgentChatSummary.thread_id == "v32-rolling",
+            )
+        )
+    ).scalar_one_or_none()
+    assert summary_row is not None
+    assert summary_row.summarized_message_count >= 6
+    assert summary_row.summary_text.strip() != ""
+    # Telegram history shares thread_id="telegram" in agent_chat_messages
+    tg_hist = (
+        await client.get("/api/v1/agent-chat/history?thread_id=telegram", headers=headers)
+    ).json()
+    assert len(tg_hist["messages"]) >= 2

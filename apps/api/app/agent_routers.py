@@ -205,7 +205,8 @@ def _bind_telegram_notifiers(bot: CorbenixTelegramBot | None) -> None:
 async def register_agent_lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Manage LangGraph AsyncPostgresSaver pool, maintenance sweeps, and Telegram polling."""
     global _runtime_checkpointer
-    settings = get_settings()
+    settings_override = app.dependency_overrides.get(get_settings)
+    settings = settings_override() if settings_override is not None else get_settings()
 
     pool = build_checkpointer_pool(settings.database_url)
     await pool.open()

@@ -1,4 +1,4 @@
-"""Stateful multi-turn ReAct LangGraph agent for Liod with layered memory & guardrails."""
+"""Stateful multi-turn ReAct LangGraph agent for Liod with 3-tier memory & guardrails."""
 
 from __future__ import annotations
 
@@ -30,6 +30,12 @@ from app.modules.agent_chat.guardrails import (
     detect_prompt_injection,
     redact_sensitive_output,
 )
+from app.modules.agent_chat.memory_engine import (
+    WORKING_WINDOW_SIZE,
+    format_long_term_memories_for_prompt,
+    refresh_rolling_summary_if_needed,
+    retrieve_long_term_memories,
+)
 from app.modules.agent_chat.schemas import LiodPlanOutput
 from app.modules.agent_chat.tools import (
     LiodToolset,
@@ -42,6 +48,27 @@ logger = logging.getLogger(__name__)
 
 _HISTORY_TOKEN_BUDGET = 800
 _MEMORY_TOKEN_BUDGET = 900
+
+_DIRECT_IMPERATIVE_PREFIXES = (
+    "doc ",
+    "nop ",
+    "mua ",
+    "lam ",
+    "gui ",
+    "kiem tra ",
+    "on tap ",
+    "on thi ",
+    "on bai ",
+    "deploy ",
+    "fix ",
+    "chuan bi ",
+    "review ",
+    "hoc ",
+    "nghien cuu ",
+    "hoan thien ",
+    "cap nhat ",
+    "toi uu ",
+)
 
 
 class _CapturingRecorder:
@@ -70,7 +97,9 @@ class LiodGraphState(TypedDict, total=False):
     trace_id: str
     blocked: bool
     block_reason: str | None
+    long_term_user_memory: str
     memory_context: str
+    conversation_summary: str
     conversation_history: str
     iteration: int
     pending_tool_name: str | None
@@ -80,6 +109,8 @@ class LiodGraphState(TypedDict, total=False):
     approval_ids: list[str]
     board_mutated: bool
     approval_created: bool
+    tasks_created: int
+    context_items_created: int
     final_answer: str
     provider: str | None
     model: str | None
@@ -98,19 +129,98 @@ def _infer_stub_plan(variables: dict[str, Any]) -> str:
 
     if obs and obs != "(chưa gọi công cụ nào)":
         lines = [ln.strip() for ln in obs.splitlines() if ln.strip()]
-        summary_parts: list[str] = []
-        for ln in lines[-3:]:
-            summary_parts.append(ln)
-        joined = "\n".join(summary_parts)
+        joined = "\n".join(lines[-3:])
         return json.dumps(
             {
                 "action": "final_answer",
-                "answer": f"Mình đã kiểm tra trực tiếp trong Corbenix:\n{joined}",
+                "answer": f"Mình đã kiểm tra và xử lý trực tiếp trong Corbenix:\n{joined}",
             },
             ensure_ascii=False,
         )
 
-    if any(k in norm for k in ("xoa viec", "delete task", "doi han", "reschedule", "chuyen han", "cap nhat viec", "update task", "doi ten viec", "hoan thanh viec")):
+    # 1. Instant direct done / in_progress / pin status update (`auto`)
+    is_done_cue = any(
+        k in norm
+        for k in (
+            "toi vua xong",
+            "minh vua xong",
+            "da xong viec",
+            "danh dau xong",
+            "hoan thanh viec",
+            "mark done",
+            "xong roi",
+        )
+    )
+    is_in_progress_cue = any(
+        k in norm
+        for k in (
+            "bat dau lam",
+            "dang lam viec",
+            "chuyen sang dang lam",
+            "mark in_progress",
+            "in progress",
+        )
+    )
+    is_pin_cue = any(
+        k in norm
+        for k in (
+            "ghim viec",
+            "ghim cong viec",
+            "uu tien hom nay",
+            "bo ghim",
+            "unpin ",
+        )
+    )
+    if is_done_cue or is_in_progress_cue or is_pin_cue:
+        quoted = _extract_quoted_text(msg)
+        cleaned_target = quoted or re.sub(
+            r"^(?:hãy|vui lòng|giúp mình|liod|tôi vừa|mình vừa)?\s*"
+            r"(?:đã xong|xong|hoàn thành|đánh dấu xong|đánh dấu|bắt đầu làm|đang làm|chuyển sang đang làm|ghim|bỏ ghim|đưa)\s*"
+            r"(?:việc|công việc|task)?\s*",
+            "",
+            msg,
+            flags=re.IGNORECASE,
+        )
+        cleaned_target = re.sub(
+            r"\s*(?:rồi nhé|rồi|xong rồi|lên ưu tiên hôm nay|vào ưu tiên hôm nay|sang đang làm|là done|làm xong).*$",
+            "",
+            cleaned_target,
+            flags=re.IGNORECASE,
+        ).strip(" '\".,:")
+        payload: dict[str, Any] = {
+            "target_task_id_or_title": cleaned_target or msg[:120],
+        }
+        if is_done_cue:
+            payload["status"] = "done"
+        elif is_in_progress_cue:
+            payload["status"] = "in_progress"
+        if "bo ghim" in norm or "unpin" in norm:
+            payload["tier1_pinned"] = False
+        elif is_pin_cue:
+            payload["tier1_pinned"] = True
+        return json.dumps(
+            {
+                "action": "call_tool",
+                "tool_name": "update_task_status_or_priority",
+                "arguments": payload,
+            },
+            ensure_ascii=False,
+        )
+
+    # 2. HITL destructive/reschedule/rename mutations (`ask` ONLY!)
+    if any(
+        k in norm
+        for k in (
+            "xoa viec",
+            "delete task",
+            "doi han",
+            "reschedule",
+            "chuyen han",
+            "cap nhat viec",
+            "update task",
+            "doi ten viec",
+        )
+    ):
         target = _extract_quoted_text(msg) or re.sub(
             r"^(?:hãy|vui lòng|giúp mình|liod)?\s*(?:xóa việc|xóa công việc|delete task|dời hạn|chuyển hạn|reschedule|cập nhật việc|đổi tên việc|update task)\s*",
             "",
@@ -131,9 +241,14 @@ def _infer_stub_plan(variables: dict[str, Any]) -> str:
                 ensure_ascii=False,
             )
         if "doi han" in norm or "reschedule" in norm or "chuyen han" in norm:
-            iso_match = re.search(r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})?)?", msg)
+            iso_match = re.search(
+                r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})?)?",
+                msg,
+            )
             due_val = iso_match.group(0) if iso_match else "2026-12-10T17:00:00+07:00"
-            clean_target = re.split(r"\s+(?:sang|to|vào)\s+", target, maxsplit=1, flags=re.IGNORECASE)[0].strip()
+            clean_target = re.split(
+                r"\s+(?:sang|to|vào)\s+", target, maxsplit=1, flags=re.IGNORECASE
+            )[0].strip()
             return json.dumps(
                 {
                     "action": "call_tool",
@@ -154,13 +269,31 @@ def _infer_stub_plan(variables: dict[str, Any]) -> str:
                 "arguments": {
                     "action_type": "update_task",
                     "target_task_id_or_title": target or msg[:80],
-                    "status": "done" if ("hoan thanh" in norm or "done" in norm) else "in_progress",
+                    "status": "in_progress",
                     "reason": "Yêu cầu cập nhật từ người dùng qua Liod",
                 },
             },
             ensure_ascii=False,
         )
 
+    # 3. Bulk multi-task / structured list capture (`bulk_capture_inbox`)
+    is_multiline_list = len(msg.splitlines()) >= 2 and any(
+        k in norm for k in ("1.", "1)", "task", "viec", "- ", "\n2")
+    )
+    if is_multiline_list or (
+        re.search(r"\bco\s+\d+\s+(?:task|viec|cong viec)\b", norm) is not None
+        and not msg.endswith("?")
+    ):
+        return json.dumps(
+            {
+                "action": "call_tool",
+                "tool_name": "bulk_capture_inbox",
+                "arguments": {"raw_text": msg},
+            },
+            ensure_ascii=False,
+        )
+
+    # 4. Single task creation (`create_task`)
     if any(k in norm for k in ("tao viec", "them viec", "create task", "add task")):
         quoted = _extract_quoted_text(msg)
         title = quoted or re.sub(
@@ -178,7 +311,8 @@ def _infer_stub_plan(variables: dict[str, Any]) -> str:
             ensure_ascii=False,
         )
 
-    if any(k in norm for k in ("luu ghi chu", "ghi nho", "save note")):
+    # 5. Save context note (`save_note`)
+    if any(k in norm for k in ("luu ghi chu", "save note")):
         quoted = _extract_quoted_text(msg)
         return json.dumps(
             {
@@ -193,6 +327,7 @@ def _infer_stub_plan(variables: dict[str, Any]) -> str:
             ensure_ascii=False,
         )
 
+    # 6. Digest, Watchdog, Knowledge Search, Workspace Overview
     if any(k in norm for k in ("digest", "ban tin", "tin ai", "tin cong nghe", "ai news")):
         return json.dumps(
             {"action": "call_tool", "tool_name": "get_daily_digest", "arguments": {"limit": 5}},
@@ -205,7 +340,7 @@ def _infer_stub_plan(variables: dict[str, Any]) -> str:
             ensure_ascii=False,
         )
 
-    if any(k in norm for k in ("tim", "tra cuu", "search", "tai lieu", "kien thuc", "ghi chu", "pdf", "hybrid")):
+    if any(k in norm for k in ("tim ", "tra cuu", "search", "tai lieu", "kien thuc", "ghi chu", "pdf", "hybrid")):
         return json.dumps(
             {
                 "action": "call_tool",
@@ -215,19 +350,74 @@ def _infer_stub_plan(variables: dict[str, Any]) -> str:
             ensure_ascii=False,
         )
 
-    if any(k in norm for k in ("viec", "task", "hom nay", "tong quan", "overview", "tier 1", "backlog", "cho duyet", "approval")):
+    if any(
+        k in norm
+        for k in (
+            "viec gi",
+            "nhung viec",
+            "the nao",
+            "tong quan",
+            "overview",
+            "tier 1",
+            "backlog",
+            "cho duyet",
+            "approval",
+            "bang viec",
+            "sap xep",
+            "qua tai",
+            "don han",
+        )
+    ):
         return json.dumps(
             {"action": "call_tool", "tool_name": "get_workspace_overview", "arguments": {}},
             ensure_ascii=False,
         )
 
+    # 7. Imperative action sentence (e.g. from Telegram capture "Đọc chương 3 hệ thống phân tán")
+    is_question_or_meta = (
+        msg.endswith("?")
+        or any(
+            k in norm
+            for k in (
+                "xin chao",
+                "chao ",
+                "hello",
+                "hi ",
+                "toi thich",
+                "minh thich",
+                "toi dang lam",
+                "nho giup toi",
+                "ghi nho",
+                "cam on",
+                "ban nho",
+            )
+        )
+    )
+    if not is_question_or_meta and norm.startswith(_DIRECT_IMPERATIVE_PREFIXES):
+        return json.dumps(
+            {
+                "action": "call_tool",
+                "tool_name": "bulk_capture_inbox",
+                "arguments": {"raw_text": msg},
+            },
+            ensure_ascii=False,
+        )
+
+    # Conversational / memory-grounded direct response
+    ltm = str(variables.get("long_term_user_memory", "")).strip()
+    summary = str(variables.get("conversation_summary", "")).strip()
+    extra = ""
+    if ltm and not ltm.startswith("(chưa có"):
+        extra = f"\nMình vẫn ghi nhớ ngữ cảnh của bạn:\n{ltm}"
+    elif summary and not summary.startswith("(chưa có"):
+        extra = f"\nTóm tắt trao đổi trước:\n{summary[:300]}"
     return json.dumps(
         {
             "action": "final_answer",
             "answer": (
-                "Chào bạn, mình là Liod trong Corbenix. Mình có thể xem tổng quan bảng việc, "
-                "tra cứu Kho ngữ cảnh, đọc Bảng tin AI, kiểm tra phiên Watchdog, tạo việc mới "
-                "hoặc đề xuất chỉnh sửa công việc qua phê duyệt HITL."
+                "Chào bạn, mình là Liod trong Corbenix. Mình có thể thu thập nhiều việc một lúc, "
+                "cập nhật trạng thái xong/ưu tiên, tra cứu Kho ngữ cảnh, đọc Bảng tin AI hoặc "
+                f"tạo đề xuất chỉnh sửa qua HITL.{extra}"
             ),
         },
         ensure_ascii=False,
@@ -241,7 +431,7 @@ def register_liod_stub_rules(stub: StubProvider, *, overwrite: bool = False) -> 
 
 
 class LiodAgentGraph:
-    """Real multi-turn ReAct LangGraph agent scoped to a user & SQLAlchemy session."""
+    """Real multi-turn ReAct LangGraph agent with 3-tier memory scoped to user & DB session."""
 
     def __init__(
         self,
@@ -318,19 +508,36 @@ class LiodAgentGraph:
     async def _node_assemble_memory(self, state: LiodGraphState) -> dict[str, Any]:
         thread_id = state.get("thread_id", "default")
         exclude_id = state.get("exclude_message_id")
+        user_msg = state.get("user_message", "")
+
+        # Tier 1: Rolling summary compression of older turns + bounded working window
+        summary_text = ""
+        try:
+            summary_text = await refresh_rolling_summary_if_needed(
+                self._session,
+                user_id=self._user_id,
+                thread_id=thread_id,
+            )
+        except Exception:
+            logger.debug("Rolling summary refresh skipped gracefully.", exc_info=True)
+        conversation_summary = (
+            summary_text.strip() if summary_text.strip() else "(chưa có tóm tắt hội thoại cũ)"
+        )
+
         rows = await repository.list_messages(
             self._session,
             user_id=self._user_id,
             thread_id=thread_id,
-            limit=16,
+            limit=WORKING_WINDOW_SIZE + 2,
         )
-
-        # Pack most recent turns backward within token budget
         history_lines: list[str] = []
         used_hist_tokens = 0
+        kept_turns = 0
         for row in reversed(rows):
             if exclude_id and str(row.id) == exclude_id:
                 continue
+            if kept_turns >= WORKING_WINDOW_SIZE:
+                break
             speaker = "Người dùng" if row.role == "user" else "Liod"
             line = f"{speaker}: {row.content.strip()}"
             t_cost = estimate_tokens(line)
@@ -338,15 +545,31 @@ class LiodAgentGraph:
                 break
             history_lines.append(line)
             used_hist_tokens += t_cost
+            kept_turns += 1
         history_lines.reverse()
         conversation_history = (
             "\n".join(history_lines) if history_lines else "(chưa có lịch sử trước đó)"
         )
 
+        # Tier 2: Long-term cross-channel UserMemory retrieval
+        long_term_user_memory = "(chưa có trí nhớ dài hạn nào được lưu)"
+        try:
+            ltm_rows = await retrieve_long_term_memories(
+                self._session,
+                self._router,
+                user_id=self._user_id,
+                query=user_msg,
+                top_k=6,
+            )
+            long_term_user_memory = format_long_term_memories_for_prompt(ltm_rows)
+        except Exception:
+            logger.debug("Long-term user memory retrieval skipped gracefully.", exc_info=True)
+
+        # Tier 3: Workspace Hybrid RAG across saved notes & uploaded documents
         memory_context = "(không tìm thấy tài liệu/ghi chú liên quan)"
         try:
             mem_service = MemoryService(self._session, self._router, user_id=self._user_id)
-            hits = await mem_service.hybrid_search(state.get("user_message", ""), top_k=6)
+            hits = await mem_service.hybrid_search(user_msg, top_k=6)
             if hits:
                 chunks = [
                     BudgetChunk(
@@ -366,7 +589,9 @@ class LiodAgentGraph:
             logger.debug("Semantic memory assembly skipped gracefully.", exc_info=True)
 
         return {
+            "conversation_summary": conversation_summary,
             "conversation_history": conversation_history,
+            "long_term_user_memory": long_term_user_memory,
             "memory_context": memory_context,
         }
 
@@ -391,7 +616,9 @@ class LiodAgentGraph:
             "response_style": state.get("response_style", "concise"),
             "custom_instructions": state.get("custom_instructions") or "(không có)",
             "tool_descriptions": describe_tools_for_prompt(),
+            "long_term_user_memory": state.get("long_term_user_memory", "(trống)"),
             "memory_context": state.get("memory_context", "(trống)"),
+            "conversation_summary": state.get("conversation_summary", "(trống)"),
             "conversation_history": state.get("conversation_history", "(trống)"),
             "user_message": state.get("user_message", ""),
             "tool_observations": obs_text,
@@ -465,11 +692,10 @@ class LiodAgentGraph:
             observations.append(f"[{tool_name}] ERROR: {result.get('error')}")
 
         approvals = list(state.get("approval_ids") or [])
-        created_approval = bool(state.get("approval_created"))
-        aid = result.get("approval_id")
-        if aid:
-            approvals.append(str(aid))
-            created_approval = True
+        new_approvals = [str(a) for a in (result.get("approval_ids") or []) if a]
+        for aid in new_approvals:
+            if aid not in approvals:
+                approvals.append(aid)
 
         mutated = bool(state.get("board_mutated")) or bool(result.get("board_mutated"))
         return {
@@ -479,7 +705,11 @@ class LiodAgentGraph:
             "tool_observations": observations,
             "approval_ids": approvals,
             "board_mutated": mutated,
-            "approval_created": created_approval,
+            "approval_created": bool(approvals),
+            "tasks_created": int(state.get("tasks_created") or 0)
+            + int(result.get("tasks_created") or 0),
+            "context_items_created": int(state.get("context_items_created") or 0)
+            + int(result.get("context_items_created") or 0),
             "iteration": int(state.get("iteration", 0)) + 1,
         }
 
@@ -521,15 +751,20 @@ class LiodAgentGraph:
             "approval_ids": [],
             "board_mutated": False,
             "approval_created": False,
+            "tasks_created": 0,
+            "context_items_created": 0,
         }
         out = await self._compiled.ainvoke(initial, config={"recursion_limit": 24})
         latency_ms = int((time.perf_counter() - started) * 1000)
         return {
+            "blocked": bool(out.get("blocked", False)),
             "answer": out.get("final_answer", ""),
             "tool_calls": out.get("tool_calls", []),
             "approval_ids": out.get("approval_ids", []),
             "board_mutated": bool(out.get("board_mutated", False)),
             "approval_created": bool(out.get("approval_created", False)),
+            "tasks_created": int(out.get("tasks_created") or 0),
+            "context_items_created": int(out.get("context_items_created") or 0),
             "provider": out.get("provider"),
             "model": out.get("model"),
             "latency_ms": latency_ms,

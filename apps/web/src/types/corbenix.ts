@@ -601,6 +601,14 @@ export interface AgentChatToolCall {
   status: string;
 }
 
+export interface ChatInlineApproval {
+  id: string;
+  action_type: "update_task" | "delete_task" | "reschedule_task";
+  summary_text: string;
+  status: "pending" | "resolving" | "approved" | "rejected" | "expired";
+  expires_at: string;
+}
+
 export interface AgentChatMessage {
   id: string;
   thread_id: string;
@@ -608,6 +616,7 @@ export interface AgentChatMessage {
   content: string;
   tool_calls: AgentChatToolCall[];
   approval_ids: string[];
+  pending_approvals?: ChatInlineApproval[];
   provider: string | null;
   model: string | null;
   latency_ms: number;
@@ -625,4 +634,28 @@ export interface AgentChatTurnResponse {
   assistant_message: AgentChatMessage;
   board_mutated: boolean;
   approval_created: boolean;
+  pending_approvals?: ChatInlineApproval[];
+}
+
+export type UserMemoryCategory =
+  | "project"
+  | "preference"
+  | "habit"
+  | "fact"
+  | "priority_rule";
+
+export interface UserMemoryItem {
+  id: string;
+  category: UserMemoryCategory;
+  memory_key: string;
+  content: string;
+  source: "web_chat" | "telegram" | "manual";
+  confidence: number;
+  updated_at: string;
+}
+
+export interface UserMemoryCreateInput {
+  category: UserMemoryCategory;
+  content: string;
+  memory_key?: string | null;
 }

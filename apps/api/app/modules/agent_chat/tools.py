@@ -1,4 +1,4 @@
-"""INV-5-clean workspace toolset exposed to Liod LangGraph agent (7 auto + 1 HITL-only)."""
+"""INV-5-clean workspace toolset exposed to Liod LangGraph agent (9 auto + 1 HITL-only)."""
 
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -15,23 +15,28 @@ from app.config import Settings, get_settings
 from app.core.llm_router import LLMRouter, LLMRouterError, normalize_text
 from app.modules.agent_chat.guardrails import TOOL_POLICIES, validate_tool_call
 from app.modules.agent_chat.schemas import (
+    BulkCaptureInboxArgs,
     CreateTaskArgs,
     GetDailyDigestArgs,
     ListTasksArgs,
     ProposeTaskMutationArgs,
     SaveNoteArgs,
     SearchKnowledgeArgs,
+    UpdateTaskStatusOrPriorityArgs,
 )
 from app.modules.approvals.schemas import PendingApprovalSchema
 from app.modules.approvals.service import ApprovalService
 from app.modules.digest.service import DigestService
+from app.modules.inbox.guardrail import resolve_vietnamese_due_date
+from app.modules.inbox.service import InboxService
 from app.modules.memory.schemas import validate_http_url
 from app.modules.memory.service import MemoryService
 from app.modules.planning.router import (
     create_task as create_planning_task,
     list_tasks as list_planning_tasks,
+    update_task as update_planning_task,
 )
-from app.modules.planning.schemas import TaskCreateRequest, TaskSummarySchema
+from app.modules.planning.schemas import TaskCreateRequest, TaskSummarySchema, TaskUpdateRequest
 from app.modules.planning.service import PlanningService
 from app.modules.watchdog.service import WatchdogService
 
@@ -48,33 +53,43 @@ def set_approval_notifier(notifier: AgentChatApprovalNotifier | None) -> None:
 
 
 def describe_tools_for_prompt() -> str:
-    """Concise structured catalog of Liod's 8 workspace tools for `liod_agent.yaml`."""
+    """Concise structured catalog of Liod's 10 workspace tools for `liod_agent.yaml`."""
     lines = [
         "- get_workspace_overview() [auto]: Xem Tier 1 (tối đa 3 việc), số việc mở, hoàn thành hôm nay, dồn hạn, việc bỏ quên và số đề xuất HITL đang chờ.",
         "- list_tasks(life_area?, status?, search?) [auto]: Liệt kê công việc có lọc theo mảng ('work'|'study'|'personal_project'|'life'), trạng thái ('open'|'in_progress'|'done'|'archived') hoặc từ khóa.",
         "- search_knowledge(query, top_k=5) [auto]: Tìm kiếm Hybrid RAG trên ghi chú và tài liệu PDF/MD/TXT đã lưu trong Kho ngữ cảnh.",
         "- get_daily_digest(limit=5) [auto]: Đọc các bản tin công nghệ AI đã kiểm chứng mới nhất từ Bảng tin.",
         "- get_agent_sessions() [auto]: Xem trạng thái các phiên agent lập trình (Antigravity, Codex, Claude) qua Watchdog.",
-        "- create_task(title, life_area='work', due_at?, is_important=false, description?) [auto]: Tạo nhanh công việc mới vào bảng việc.",
+        "- create_task(title, life_area='work', due_at?, is_important=false, tier1_pinned=false, description?) [auto]: Tạo nhanh 1 công việc mới vào bảng việc (hỗ trợ cả ISO hoặc cụm ngày tiếng Việt).",
+        "- bulk_capture_inbox(raw_text) [auto]: Chạy ống thu thập Zero-Drop Inbox để tách đồng thời danh sách nhiều đầu việc (tự kế thừa ngày từ dòng tiêu đề), liên kết tham khảo và ngữ cảnh.",
+        "- update_task_status_or_priority(target_task_id_or_title, status?, tier1_pinned?, is_important?) [auto]: Cập nhật nhanh trạng thái ('open'|'in_progress'|'done') hoặc ghim/gắn cờ quan trọng cho MỘT đầu việc khớp rõ ràng.",
         "- save_note(title, content, source_url?, life_area='personal_project') [auto]: Lưu ghi chú/ngữ cảnh mới kèm embedding vào Kho ngữ cảnh.",
-        "- propose_task_mutation(action_type, target_task_id_or_title, title?, due_at?, status?, reason?) [ask HITL]: Tạo đề xuất sửa/dời hạn/xóa công việc hiện có để người dùng duyệt HITL (action_type in 'update_task'|'reschedule_task'|'delete_task').",
+        "- propose_task_mutation(action_type, target_task_id_or_title, title?, due_at?, status?, reason?) [ask HITL]: Tạo đề xuất sửa tiêu đề, đổi hạn hoặc xóa công việc hiện có để người dùng duyệt HITL ('update_task'|'reschedule_task'|'delete_task').",
     ]
     return "\n".join(lines)
 
 
-def _parse_optional_datetime(raw: str | None, tz_name: str) -> datetime | None:
+def _parse_due_at(raw: str | None, tz_name: str) -> datetime | None:
     cleaned = (raw or "").strip()
     if not cleaned:
         return None
     normalized = cleaned.replace("Z", "+00:00")
-    dt = datetime.fromisoformat(normalized)
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=ZoneInfo(tz_name))
-    return dt.astimezone(UTC)
+    try:
+        dt = datetime.fromisoformat(normalized)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=ZoneInfo(tz_name))
+        return dt.astimezone(UTC)
+    except ValueError:
+        resolved, _amb = resolve_vietnamese_due_date(
+            cleaned, None, cleaned, datetime.now(UTC), tz_name
+        )
+        if resolved is not None:
+            return resolved
+        raise ValueError(f"Không hiểu định dạng thời gian '{raw}'.") from None
 
 
 def _resolve_target_task(
-    tasks: list[TaskSummarySchema], query: str
+    tasks: list[TaskSummarySchema], query: str, *, prefer_open: bool = False
 ) -> TaskSummarySchema:
     target = query.strip()
     try:
@@ -89,18 +104,32 @@ def _resolve_target_task(
     exact = [t for t in tasks if t.title.strip().lower() == lowered]
     if len(exact) == 1:
         return exact[0]
+    if len(exact) > 1 and prefer_open:
+        open_exact = [t for t in exact if t.status != "done"]
+        if len(open_exact) == 1:
+            return open_exact[0]
 
     folded = normalize_text(target)
     norm_exact = [t for t in tasks if normalize_text(t.title.strip()) == folded]
     if len(norm_exact) == 1:
         return norm_exact[0]
+    if len(norm_exact) > 1 and prefer_open:
+        open_norm = [t for t in norm_exact if t.status != "done"]
+        if len(open_norm) == 1:
+            return open_norm[0]
 
     partial = [t for t in tasks if folded and folded in normalize_text(t.title)]
+    if prefer_open and len(partial) > 1:
+        open_partial = [t for t in partial if t.status != "done"]
+        if len(open_partial) == 1:
+            return open_partial[0]
     if len(partial) == 1:
         return partial[0]
     if len(partial) > 1:
         candidates = ", ".join(f"'{t.title}' ({t.id})" for t in partial[:3])
-        raise ValueError(f"Có nhiều công việc khớp '{target}': {candidates}. Hãy nêu rõ tiêu đề hoặc ID.")
+        raise ValueError(
+            f"Có nhiều công việc khớp '{target}': {candidates}. Hãy nêu rõ tiêu đề hoặc ID."
+        )
     raise ValueError(f"Không tìm thấy công việc nào khớp '{target}'.")
 
 
@@ -148,6 +177,11 @@ class LiodToolset:
         """Validate arguments & execute one Liod tool, never raising raw SQL/secret internals."""
         try:
             args, policy = validate_tool_call(tool_name, raw_arguments or {})
+            board_mutated = False
+            approval_ids: list[str] = []
+            tasks_created = 0
+            context_items_created = 0
+
             if tool_name == "get_workspace_overview":
                 payload = await self._get_workspace_overview()
             elif tool_name == "list_tasks":
@@ -164,12 +198,28 @@ class LiodToolset:
             elif tool_name == "create_task":
                 assert isinstance(args, CreateTaskArgs)
                 payload = await self._create_task(args)
+                board_mutated = True
+                tasks_created = 1
+            elif tool_name == "bulk_capture_inbox":
+                assert isinstance(args, BulkCaptureInboxArgs)
+                payload = await self._bulk_capture_inbox(args)
+                tasks_created = int(payload.get("tasks_created") or 0)
+                context_items_created = int(payload.get("context_items_created") or 0)
+                board_mutated = (tasks_created + context_items_created) > 0
+                approval_ids = list(payload.get("pending_approval_ids") or [])
+            elif tool_name == "update_task_status_or_priority":
+                assert isinstance(args, UpdateTaskStatusOrPriorityArgs)
+                payload = await self._update_task_status_or_priority(args)
+                board_mutated = True
             elif tool_name == "save_note":
                 assert isinstance(args, SaveNoteArgs)
                 payload = await self._save_note(args)
+                context_items_created = 1
             elif tool_name == "propose_task_mutation":
                 assert isinstance(args, ProposeTaskMutationArgs)
                 payload = await self._propose_task_mutation(args)
+                if payload.get("approval_id"):
+                    approval_ids = [str(payload["approval_id"])]
             else:
                 raise ValueError(f"Unsupported tool: {tool_name}")
 
@@ -177,8 +227,10 @@ class LiodToolset:
                 "ok": True,
                 "policy": TOOL_POLICIES.get(tool_name, policy),
                 "data": payload,
-                "board_mutated": tool_name == "create_task",
-                "approval_id": payload.get("approval_id") if tool_name == "propose_task_mutation" else None,
+                "board_mutated": board_mutated,
+                "approval_ids": approval_ids,
+                "tasks_created": tasks_created,
+                "context_items_created": context_items_created,
             }
         except (ValueError, LLMRouterError) as exc:
             return {
@@ -186,7 +238,9 @@ class LiodToolset:
                 "policy": TOOL_POLICIES.get(tool_name, "ask"),
                 "error": str(exc),
                 "board_mutated": False,
-                "approval_id": None,
+                "approval_ids": [],
+                "tasks_created": 0,
+                "context_items_created": 0,
             }
         except Exception as exc:
             logger.exception("Liod tool '%s' execution failed cleanly.", tool_name)
@@ -195,7 +249,9 @@ class LiodToolset:
                 "policy": TOOL_POLICIES.get(tool_name, "ask"),
                 "error": f"Không thể thực thi {tool_name} ({type(exc).__name__}).",
                 "board_mutated": False,
-                "approval_id": None,
+                "approval_ids": [],
+                "tasks_created": 0,
+                "context_items_created": 0,
             }
 
     async def _get_workspace_overview(self) -> dict[str, Any]:
@@ -256,6 +312,7 @@ class LiodToolset:
                     "status": t.status,
                     "due_at": t.due_at.isoformat() if t.due_at else None,
                     "is_important": t.is_important,
+                    "tier1_pinned": t.tier1_pinned_at is not None,
                 }
                 for t in items[:15]
             ],
@@ -323,16 +380,14 @@ class LiodToolset:
         }
 
     async def _create_task(self, args: CreateTaskArgs) -> dict[str, Any]:
-        try:
-            due_dt = _parse_optional_datetime(args.due_at, self._settings.timezone)
-        except ValueError as exc:
-            raise ValueError(f"Định dạng ngày hạn due_at không hợp lệ: {args.due_at}") from exc
+        due_dt = _parse_due_at(args.due_at, self._settings.timezone)
         created = await create_planning_task(
             TaskCreateRequest(
                 title=args.title,
                 life_area=args.life_area,
                 due_at=due_dt,
                 is_important=args.is_important,
+                tier1_pinned=args.tier1_pinned,
                 description=args.description,
             ),
             session=self._session,
@@ -344,6 +399,80 @@ class LiodToolset:
             "life_area": created.life_area,
             "status": created.status,
             "due_at": created.due_at.isoformat() if created.due_at else None,
+            "tier1_pinned": created.tier1_pinned_at is not None,
+        }
+
+    async def _bulk_capture_inbox(self, args: BulkCaptureInboxArgs) -> dict[str, Any]:
+        inbox_svc = InboxService(
+            settings=self._settings,
+            router=self._router,
+            approval_notifier=_approval_notifier,
+        )
+        cap = await inbox_svc.capture(
+            text=args.raw_text,
+            source_channel="web",
+            user_id=self._user_id,
+        )
+        raw_uuid = cap.raw_id
+        created_titles: list[dict[str, Any]] = []
+        if cap.tasks_created > 0:
+            all_tasks = await list_planning_tasks(
+                status_filter=None,
+                life_area=None,
+                session=self._session,
+                settings=self._settings,
+            )
+            matched = [t for t in all_tasks if t.raw_inbox_id == raw_uuid]
+            created_titles = [
+                {
+                    "id": str(t.id),
+                    "title": t.title,
+                    "life_area": t.life_area,
+                    "due_at": t.due_at.isoformat() if t.due_at else None,
+                }
+                for t in matched
+            ]
+        return {
+            "raw_id": str(cap.raw_id),
+            "processing_status": cap.processing_status,
+            "summary_message": cap.summary_message,
+            "tasks_created": cap.tasks_created,
+            "context_items_created": cap.context_items_created,
+            "created_tasks": created_titles,
+            "pending_approval_ids": [str(aid) for aid in cap.pending_approval_ids],
+        }
+
+    async def _update_task_status_or_priority(
+        self, args: UpdateTaskStatusOrPriorityArgs
+    ) -> dict[str, Any]:
+        tasks = await list_planning_tasks(
+            status_filter=None,
+            life_area=None,
+            session=self._session,
+            settings=self._settings,
+        )
+        target = _resolve_target_task(
+            tasks,
+            args.target_task_id_or_title,
+            prefer_open=(args.status in ("done", "in_progress") or args.tier1_pinned is True),
+        )
+        patch = TaskUpdateRequest(
+            status=args.status,
+            tier1_pinned=args.tier1_pinned,
+            is_important=args.is_important,
+        )
+        updated = await update_planning_task(
+            target.id,
+            patch,
+            session=self._session,
+            settings=self._settings,
+        )
+        return {
+            "task_id": str(updated.id),
+            "title": updated.title,
+            "status": updated.status,
+            "tier1_pinned": updated.tier1_pinned_at is not None,
+            "is_important": updated.is_important,
         }
 
     async def _save_note(self, args: SaveNoteArgs) -> dict[str, Any]:
@@ -371,12 +500,7 @@ class LiodToolset:
         )
         target = _resolve_target_task(tasks, args.target_task_id_or_title)
 
-        due_dt: datetime | None = None
-        if args.due_at is not None:
-            try:
-                due_dt = _parse_optional_datetime(args.due_at, self._settings.timezone)
-            except ValueError as exc:
-                raise ValueError(f"Định dạng ngày hạn due_at không hợp lệ: {args.due_at}") from exc
+        due_dt = _parse_due_at(args.due_at, self._settings.timezone) if args.due_at else None
 
         if args.action_type == "reschedule_task" and due_dt is None:
             raise ValueError("Thao tác reschedule_task bắt buộc phải có ngày hạn due_at.")
@@ -442,6 +566,16 @@ def format_tool_summary(tool_name: str, result: dict[str, Any]) -> str:
         return f"{data.get('count', 0)} phiên Watchdog ({data.get('mode', 'standby')})"
     if tool_name == "create_task":
         return f"Đã tạo việc: {data.get('title', '')}"
+    if tool_name == "bulk_capture_inbox":
+        return (
+            f"Đã thu thập {data.get('tasks_created', 0)} việc, "
+            f"{data.get('context_items_created', 0)} ngữ cảnh"
+        )
+    if tool_name == "update_task_status_or_priority":
+        return (
+            f"Đã cập nhật '{data.get('title', '')}': status={data.get('status')}, "
+            f"pin={data.get('tier1_pinned')}"
+        )
     if tool_name == "save_note":
         return f"Đã lưu ghi chú: {data.get('title', '')}"
     if tool_name == "propose_task_mutation":

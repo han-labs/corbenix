@@ -3,6 +3,7 @@ import {
   AlertCircle,
   ArrowDown,
   ArrowUp,
+  Brain,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -27,6 +28,9 @@ import {
 import { getApiBaseUrl } from "../api/client";
 import {
   useAgentConfigQuery,
+  useAgentMemoriesQuery,
+  useCreateAgentMemoryMutation,
+  useDeleteAgentMemoryMutation,
   useMcpServersQuery,
   useMcpToolsQuery,
   usePingMcpServerMutation,
@@ -50,6 +54,8 @@ import type {
   ToolIntegrationCategory,
   ToolIntegrationItem,
   ToolIntegrationPhaseStatus,
+  UserMemoryCategory,
+  UserMemoryItem,
 } from "../types/corbenix";
 import { isSafeHttpUrl } from "../utils/format";
 
@@ -228,6 +234,38 @@ function makeDraftFromConfig(cfg: AgentConfigResponse) {
   };
 }
 
+const MEMORY_CATEGORY_META: Record<
+  UserMemoryCategory,
+  { label: string; badgeClass: string }
+> = {
+  project: {
+    label: "Dự án",
+    badgeClass: "border-slate-blue/45 bg-slate-tint text-slate-ink",
+  },
+  preference: {
+    label: "Sở thích",
+    badgeClass: "border-plum/45 bg-plum-tint text-plum-ink",
+  },
+  habit: {
+    label: "Thói quen",
+    badgeClass: "border-olive/45 bg-olive-tint text-olive-ink",
+  },
+  fact: {
+    label: "Thông tin",
+    badgeClass: "border-aged-stone bg-vellum text-iron-ink",
+  },
+  priority_rule: {
+    label: "Quy tắc ưu tiên",
+    badgeClass: "border-ochre/55 bg-ochre-tint text-ochre-ink",
+  },
+};
+
+const MEMORY_SOURCE_LABELS: Record<UserMemoryItem["source"], string> = {
+  web_chat: "Chat Web",
+  telegram: "Telegram",
+  manual: "Thủ công",
+};
+
 const MCP_PERMISSION_META: Record<
   McpPermission,
   { label: string; pillClass: string }
@@ -262,10 +300,19 @@ export function AgentConfigView() {
 
   const [activeSubTab, setActiveSubTab] = useState<ConfigSubTab>("models");
   const isIntegrationsTab = activeSubTab === "integrations";
+  const isBehaviorTab = activeSubTab === "behavior";
   const mcpToolsQuery = useMcpToolsQuery(isIntegrationsTab);
   const mcpServersQuery = useMcpServersQuery(isIntegrationsTab);
+  const agentMemoriesQuery = useAgentMemoriesQuery(isBehaviorTab);
+  const createMemoryMutation = useCreateAgentMemoryMutation();
+  const deleteMemoryMutation = useDeleteAgentMemoryMutation();
 
   const [sttEmbedExpanded, setSttEmbedExpanded] = useState(false);
+  const [memoriesExpanded, setMemoriesExpanded] = useState(false);
+  const [newMemoryContent, setNewMemoryContent] = useState("");
+  const [newMemoryCategory, setNewMemoryCategory] = useState<UserMemoryCategory>("fact");
+  const [memoryActionError, setMemoryActionError] = useState<string | null>(null);
+  const [deletingMemoryId, setDeletingMemoryId] = useState<string | null>(null);
   const [mcpUrlCopied, setMcpUrlCopied] = useState(false);
   const [mcpPingResults, setMcpPingResults] = useState<Record<string, McpServerPingResponse>>({});
   const [mcpPingErrors, setMcpPingErrors] = useState<Record<string, string>>({});
@@ -536,6 +583,40 @@ export function AgentConfigView() {
       setSandboxResult(res);
     } catch (err) {
       setSandboxError(err instanceof Error ? err.message : "Không chạy được kiểm tra nhanh.");
+    }
+  };
+
+  const handleAddMemory = async () => {
+    const trimmed = newMemoryContent.trim();
+    if (!trimmed) {
+      setMemoryActionError("Vui lòng nhập nội dung ghi nhớ.");
+      return;
+    }
+    setMemoryActionError(null);
+    try {
+      await createMemoryMutation.mutateAsync({
+        category: newMemoryCategory,
+        content: trimmed,
+      });
+      setNewMemoryContent("");
+    } catch (err) {
+      setMemoryActionError(
+        err instanceof Error ? err.message : "Không lưu được ghi nhớ."
+      );
+    }
+  };
+
+  const handleDeleteMemory = async (memoryId: string) => {
+    setMemoryActionError(null);
+    setDeletingMemoryId(memoryId);
+    try {
+      await deleteMemoryMutation.mutateAsync(memoryId);
+    } catch (err) {
+      setMemoryActionError(
+        err instanceof Error ? err.message : "Không xóa được ghi nhớ."
+      );
+    } finally {
+      setDeletingMemoryId(null);
     }
   };
 
@@ -1170,6 +1251,36 @@ export function AgentConfigView() {
                               onChange={(e) => setEmbeddingModel(e.target.value)}
                               className="w-full rounded-xl border border-aged-stone bg-white/85 px-3 py-2 text-sm text-iron-ink"
                             />
+                            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEmbeddingProvider("gemini");
+                                  setEmbeddingModel("gemini-embedding-001");
+                                }}
+                                className={`rounded-full border px-2.5 py-0.5 text-[12px] font-medium cursor-pointer transition-colors ${
+                                  embeddingModel === "gemini-embedding-001"
+                                    ? "border-forest-moss bg-forest-moss text-sidebar-ink"
+                                    : "border-aged-stone bg-vellum/70 text-muted-stone hover:text-iron-ink"
+                                }`}
+                              >
+                                gemini-embedding-001
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEmbeddingProvider("stub");
+                                  setEmbeddingModel("stub-hash-768");
+                                }}
+                                className={`rounded-full border px-2.5 py-0.5 text-[12px] font-medium cursor-pointer transition-colors ${
+                                  embeddingModel === "stub-hash-768"
+                                    ? "border-forest-moss bg-forest-moss text-sidebar-ink"
+                                    : "border-aged-stone bg-vellum/70 text-muted-stone hover:text-iron-ink"
+                                }`}
+                              >
+                                stub-hash-768
+                              </button>
+                            </div>
                           </div>
                         </div>
 
@@ -1412,6 +1523,164 @@ export function AgentConfigView() {
                     placeholder="Ví dụ: Xưng hô gọn gàng, ưu tiên việc bảo mật..."
                     className="w-full rounded-xl border border-aged-stone bg-white/85 px-4 py-2.5 text-sm text-iron-ink"
                   />
+                </div>
+
+                {/* Collapsible Long-Term Memory Manager for Liod */}
+                <div className="pt-4 border-t border-aged-stone">
+                  <button
+                    type="button"
+                    aria-expanded={memoriesExpanded}
+                    onClick={() => setMemoriesExpanded((prev) => !prev)}
+                    className="w-full flex items-center justify-between gap-3 rounded-xl border border-aged-stone/80 bg-vellum/65 hover:bg-parchment/60 px-4 py-3 text-left cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-2 text-sm font-medium text-iron-ink">
+                      <Brain className="w-4 h-4 text-forest-ink" aria-hidden="true" />
+                      <span>Trí nhớ dài hạn của Liod</span>
+                      <span className="text-[12px] text-muted-stone font-normal tabular-nums">
+                        ({agentMemoriesQuery.data?.length ?? 0} mục)
+                      </span>
+                    </span>
+                    {memoriesExpanded ? (
+                      <ChevronUp className="w-4 h-4 text-muted-stone" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-muted-stone" aria-hidden="true" />
+                    )}
+                  </button>
+
+                  {memoriesExpanded && (
+                    <div className="mt-3 rounded-xl border border-aged-stone bg-white/80 p-4 space-y-4">
+                      <p className="text-[13px] text-muted-stone leading-relaxed">
+                        Thông tin về dự án, thói quen và ưu tiên mà Liod tự học qua trò chuyện hoặc bạn thêm thủ công (dùng chung cho Web và Telegram).
+                      </p>
+
+                      <div
+                        role="group"
+                        aria-label="Thêm ghi nhớ mới cho Liod"
+                        className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
+                      >
+                        <label htmlFor="new-memory-content" className="sr-only">
+                          Thêm ghi nhớ cho Liod
+                        </label>
+                        <input
+                          id="new-memory-content"
+                          type="text"
+                          maxLength={500}
+                          value={newMemoryContent}
+                          onChange={(e) => {
+                            setNewMemoryContent(e.target.value);
+                            if (memoryActionError) setMemoryActionError(null);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                              e.preventDefault();
+                              void handleAddMemory();
+                            }
+                          }}
+                          placeholder="Thêm ghi nhớ cho Liod..."
+                          className="flex-1 min-w-0 rounded-xl border border-aged-stone bg-white/95 px-3.5 py-2 text-sm text-iron-ink placeholder:text-muted-stone/80"
+                        />
+
+                        <label htmlFor="new-memory-category" className="sr-only">
+                          Phân loại ghi nhớ
+                        </label>
+                        <select
+                          id="new-memory-category"
+                          value={newMemoryCategory}
+                          onChange={(e) =>
+                            setNewMemoryCategory(e.target.value as UserMemoryCategory)
+                          }
+                          className="rounded-xl border border-aged-stone bg-white/95 px-3 py-2 text-sm text-iron-ink cursor-pointer"
+                        >
+                          {(Object.keys(MEMORY_CATEGORY_META) as UserMemoryCategory[]).map(
+                            (cat) => (
+                              <option key={cat} value={cat}>
+                                {MEMORY_CATEGORY_META[cat].label}
+                              </option>
+                            )
+                          )}
+                        </select>
+
+                        <button
+                          type="button"
+                          disabled={createMemoryMutation.isPending}
+                          onClick={() => void handleAddMemory()}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-forest-moss hover:bg-forest-deep disabled:opacity-60 px-4 py-2 text-sm font-medium text-sidebar-ink cursor-pointer shrink-0"
+                        >
+                          {createMemoryMutation.isPending ? (
+                            <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Plus className="w-4 h-4" aria-hidden="true" />
+                          )}
+                          <span>Thêm</span>
+                        </button>
+                      </div>
+
+                      {(memoryActionError || agentMemoriesQuery.isError) && (
+                        <div
+                          role="alert"
+                          className="flex items-start gap-2 rounded-xl border border-wax-crimson/45 bg-crimson-tint px-3.5 py-2 text-sm text-crimson-ink"
+                        >
+                          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                          <span>
+                            {memoryActionError ??
+                              (agentMemoriesQuery.error instanceof Error
+                                ? agentMemoriesQuery.error.message
+                                : "Không tải được danh sách trí nhớ của Liod.")}
+                          </span>
+                        </div>
+                      )}
+
+                      {agentMemoriesQuery.isLoading ? (
+                        <p className="text-sm text-muted-stone">Đang tải trí nhớ dài hạn...</p>
+                      ) : (agentMemoriesQuery.data?.length ?? 0) === 0 ? (
+                        <p className="rounded-xl border border-dashed border-aged-stone bg-vellum/45 p-4 text-center text-sm text-muted-stone">
+                          Liod chưa lưu ghi nhớ dài hạn nào. Hãy trò chuyện với Liod hoặc thêm trực tiếp ở trên.
+                        </p>
+                      ) : (
+                        <ul className="space-y-2">
+                          {(agentMemoriesQuery.data ?? []).map((mem) => {
+                            const catMeta =
+                              MEMORY_CATEGORY_META[mem.category] ?? MEMORY_CATEGORY_META.fact;
+                            const isDeleting =
+                              deleteMemoryMutation.isPending && deletingMemoryId === mem.id;
+                            return (
+                              <li
+                                key={mem.id}
+                                className="flex flex-wrap sm:flex-nowrap items-start justify-between gap-3 rounded-xl border border-aged-stone/80 bg-vellum/55 px-3.5 py-2.5"
+                              >
+                                <div className="space-y-1 min-w-0 flex-1">
+                                  <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
+                                    <span
+                                      className={`inline-flex rounded-full border px-2 py-0.5 font-medium ${catMeta.badgeClass}`}
+                                    >
+                                      {catMeta.label}
+                                    </span>
+                                    <span className="text-muted-stone">
+                                      · {MEMORY_SOURCE_LABELS[mem.source] ?? mem.source}
+                                    </span>
+                                  </div>
+                                  <p className="text-sm text-iron-ink leading-snug break-words">
+                                    {mem.content}
+                                  </p>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  disabled={isDeleting}
+                                  aria-label={`Xóa ghi nhớ ${mem.content}`}
+                                  onClick={() => void handleDeleteMemory(mem.id)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-wax-crimson/45 bg-ivory hover:bg-crimson-tint disabled:opacity-50 px-2.5 py-1 text-[12px] font-medium text-crimson-ink cursor-pointer shrink-0"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>Xóa</span>
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             )}

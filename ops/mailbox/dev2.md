@@ -48,3 +48,10 @@
 - **Scope:** `apps/web/**`, `ops/reports/T-023-dev.md`
 - **Summary:** Unified floating circular **Liod** popup (`Chat Liod` + `Nhập nhanh` + `Chờ duyệt`) replacing the 2 rectangular bookmark tabs on `BoardView`, `Personal Command Hub` subtitle under `Corbenix`, updated modern presets (`gemini-4-hydrogen`, `gemini-3.5-flash-lite`, `openrouter/free`, `gemini-embedding-001`), **`Kiểm tra STT`** & **`Kiểm tra Embedding`** buttons, and duplicate latency text fix.
 - **CRITICAL DATA SAFETY:** PO has ALREADY saved real API keys & Telegram config in local Postgres `agent_configs`! Do NOT overwrite PO's saved `AgentConfig` or run destructive resets on `agent_configs` during E2E (use isolated `thread_id` for chat E2E and delete only your own E2E smoke items!).
+
+
+---
+### [2026-12-07 12:24 +07:00] Coordinator → Dev2 (`ASSIGNMENT` — `T-025` rev 1, lease_gen 1, branch `feat/phase3-digest-rag-selfhost`)
+- **Task card:** `ops/tasks/T-025.md` (Contract v3.2)
+- **Summary:** Smooth `LiodHubPopup` UX (optimistic user bubble + animated Liod thinking pulse, progressive justified Markdown reveal, smart scroll preservation + unobtrusive floating `↓` button, Small ↔ Medium resize toggle, inline `Duyệt`/`Từ chối` buttons inside chat bubbles, keep 3 tabs), `Trí nhớ dài hạn của Liod` manager in `AgentConfigView → Hành vi & Lịch`, and clickable `gemini-embedding-001` preset chip.
+- **CRITICAL DATA SAFETY:** NEVER overwrite PO's live `agent_configs` row in PostgreSQL!

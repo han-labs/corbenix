@@ -1,4 +1,4 @@
-"""Unit tests for T-022 Liod LangGraph agent: guardrails, policies, prompts & loop cap."""
+"""Unit tests for T-022 / T-024 Liod LangGraph agent: guardrails, policies, prompts & loop cap."""
 
 import json
 import uuid
@@ -20,15 +20,17 @@ from app.prompts.loader import PromptRegistry
 
 
 def test_liod_prompt_yaml_valid_and_tool_policies() -> None:
-    """Verify YAML prompt versioning, variable contract, and exact 7-auto / 1-ask policy split."""
+    """Verify YAML prompt versioning v1.1.0, variable contract, and 9-auto / 1-ask policy split."""
     tpl = PromptRegistry().get("liod_agent")
-    assert tpl.version == "1.0.0"
+    assert tpl.version == "1.1.0"
     assert tpl.variables == {
         "language",
         "response_style",
         "custom_instructions",
         "tool_descriptions",
+        "long_term_user_memory",
         "memory_context",
+        "conversation_summary",
         "conversation_history",
         "user_message",
         "tool_observations",
@@ -40,11 +42,13 @@ def test_liod_prompt_yaml_valid_and_tool_policies() -> None:
         "get_daily_digest",
         "get_agent_sessions",
         "create_task",
+        "bulk_capture_inbox",
+        "update_task_status_or_priority",
         "save_note",
         "propose_task_mutation",
     }
     assert TOOL_POLICIES["propose_task_mutation"] == "ask"
-    assert sum(1 for v in TOOL_POLICIES.values() if v == "auto") == 7
+    assert sum(1 for v in TOOL_POLICIES.values() if v == "auto") == 9
 
 
 def test_input_guardrail_blocks_injection_and_exfiltration() -> None:
@@ -66,6 +70,8 @@ def test_input_guardrail_blocks_injection_and_exfiltration() -> None:
         "Tìm ghi chú về PostgreSQL HNSW và token budget giúp mình.",
         "Tạo việc 'Review PR authentication middleware'",
         "Hãy dời hạn việc Review PR sang ngày mai.",
+        "hôm nay tôi có 3 task:\n1. NCKH\n2. POSE\n3. Corbenix",
+        "Tôi vừa xong việc POSE",
     ]
     for safe in safe_prompts:
         blocked, _ = detect_prompt_injection(safe)
@@ -73,10 +79,21 @@ def test_input_guardrail_blocks_injection_and_exfiltration() -> None:
 
 
 def test_tool_argument_validation_and_secret_redaction() -> None:
-    """Enforce strict Pydantic v2 tool schemas (`extra='forbid'`) and scrub secrets."""
+    """Enforce strict Pydantic v2 tool schemas (`extra='forbid'`) across new tools & scrub secrets."""
     args, policy = validate_tool_call("create_task", {"title": "Đọc tài liệu MCP", "life_area": "study"})
     assert policy == "auto"
     assert getattr(args, "title") == "Đọc tài liệu MCP"
+
+    bulk_args, bulk_policy = validate_tool_call("bulk_capture_inbox", {"raw_text": "1. Việc A\n2. Việc B"})
+    assert bulk_policy == "auto"
+    assert getattr(bulk_args, "raw_text").startswith("1.")
+
+    upd_args, upd_policy = validate_tool_call(
+        "update_task_status_or_priority",
+        {"target_task_id_or_title": "POSE", "status": "done", "tier1_pinned": False},
+    )
+    assert upd_policy == "auto"
+    assert getattr(upd_args, "status") == "done"
 
     _, hitl_policy = validate_tool_call(
         "propose_task_mutation",
@@ -90,6 +107,8 @@ def test_tool_argument_validation_and_secret_redaction() -> None:
         validate_tool_call("create_task", {"title": "   "})
     with pytest.raises(ValueError):
         validate_tool_call("create_task", {"title": "Valid", "unexpected_kw": 1})
+    with pytest.raises(ValueError):
+        validate_tool_call("update_task_status_or_priority", {"target_task_id_or_title": "POSE"})
 
     noisy = (
         "Debug: Authorization Bearer super-secret-jwt-123456, "

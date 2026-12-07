@@ -48,3 +48,10 @@
 - **Scope:** `apps/api/alembic/versions/0006_agent_chat_sessions.py`, `apps/api/app/modules/agent_chat/**`, `apps/api/app/prompts/liod_agent.yaml`, `apps/api/app/modules/agent_config/{schemas,service,router}.py`, `apps/api/app/channels/telegram_bot.py`, `apps/api/app/modules/planning/rhythm_service.py`, `apps/api/app/modules/telemetry/router.py`, `apps/api/app/main.py`, `apps/api/app/agent_routers.py`, `apps/api/tests/{unit/test_liod_agent.py,integration/test_agent_chat_and_config_tests.py}`, `ops/reports/T-022-dev.md`
 - **Summary:** Real Multi-Turn Tool-Calling LangGraph AI Agent **Liod** (`modules/agent_chat`, 8 real tools, layered guardrails, token-budget memory, HITL mutations, YAML prompt, OTel telemetry), `slot="embedding"` test-connection support, Telegram Bot DB auto-start & hot-reload (so PO's saved `@corbenix_bot` answers `/start` immediately!), and `liod_chat` surface on `/telemetry/ai-surfaces`.
 - **CRITICAL DATA SAFETY:** PO has ALREADY saved real API keys & Telegram Bot Token in local Postgres `agent_configs`! NEVER truncate `agent_configs` or run destructive DB wipes on the live `corbenix` database. Run tests cleanly against isolated test fixtures / cleanup only your own test rows.
+
+
+---
+### [2026-12-07 12:24 +07:00] Coordinator → Dev1 (`ASSIGNMENT` — `T-024` rev 1, lease_gen 1, branch `feat/phase3-digest-rag-selfhost`)
+- **Task card:** `ops/tasks/T-024.md` (Contract v3.2)
+- **Summary:** Fix `llm_router.py:675` embed error model logging bug; fix shared header-date inheritance (`"hôm nay tôi có 3 task:\n1. ..."`) in `inbox_capture.yaml` & `guardrail.py`; Alembic `0007_liod_memory_summaries` (`user_memories` with `pgvector` + `agent_chat_summaries`); Liod 3-tier memory (Rolling Summary + auto Long-Term User Memory extraction + `/memories` CRUD) + `bulk_capture_inbox` + instant `update_task_status_or_priority` (`done`/`in_progress`/pin) + inline HITL `pending_approvals` + unified Telegram↔Liod brain.
+- **CRITICAL DATA SAFETY:** NEVER truncate or overwrite PO's live `agent_configs` row in PostgreSQL!

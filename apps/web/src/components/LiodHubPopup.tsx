@@ -1,5 +1,7 @@
 import {
+  useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -7,13 +9,15 @@ import {
 } from "react";
 import {
   AlertCircle,
+  ArrowDown,
   Check,
   ChevronDown,
   ChevronUp,
   FileText,
-  Loader2,
+  Maximize2,
   Mic,
   MicOff,
+  Minimize2,
   RotateCcw,
   Send,
   Shield,
@@ -28,16 +32,62 @@ import {
   useSendAgentChatMutation,
 } from "../api/hooks";
 import { useVoiceDictation } from "../hooks/useVoiceDictation";
-import type { InboxCaptureResponse, PendingApproval } from "../types/corbenix";
+import type {
+  AgentChatMessage,
+  ChatInlineApproval,
+  InboxCaptureResponse,
+  PendingApproval,
+} from "../types/corbenix";
 import { formatApprovalActionType, formatVnDateTime } from "../utils/format";
+import { MarkdownLite } from "./MarkdownLite";
 
 export type LiodHubTab = "chat" | "quick_capture" | "approvals";
+export type LiodPopupSize = "small" | "medium";
 
 const STARTER_PROMPTS: readonly string[] = [
-  "Tổng quan việc hôm nay",
+  "Tổng quan & xếp ưu tiên hôm nay",
+  "Tìm tài liệu liên quan",
   "Tóm tắt tin AI mới nhất",
-  "Tìm tài liệu liên quan Corbenix",
 ] as const;
+
+function collectInlineApprovals(
+  msg: AgentChatMessage,
+  activeApprovalMap: Map<string, PendingApproval>,
+  resolvedSnapshots: Record<string, ChatInlineApproval>
+): ChatInlineApproval[] {
+  const byId = new Map<string, ChatInlineApproval>();
+  for (const ap of msg.pending_approvals ?? []) {
+    const live = activeApprovalMap.get(ap.id);
+    const settled = resolvedSnapshots[ap.id];
+    byId.set(
+      ap.id,
+      live ? { ...ap, status: live.status } : settled ? { ...ap, status: settled.status } : ap
+    );
+  }
+  for (const id of msg.approval_ids ?? []) {
+    if (!byId.has(id)) {
+      const live = activeApprovalMap.get(id);
+      if (live) {
+        byId.set(id, {
+          id: live.id,
+          action_type: live.action_type,
+          summary_text: live.summary_text,
+          status: live.status,
+          expires_at: live.expires_at,
+        });
+      } else if (resolvedSnapshots[id]) {
+        byId.set(id, resolvedSnapshots[id]);
+      }
+    }
+  }
+  return Array.from(byId.values());
+}
+
+function resolveDefaultThreadId(): string {
+  if (typeof window === "undefined") return "default";
+  const param = new URLSearchParams(window.location.search).get("liod_thread")?.trim();
+  return param || "default";
+}
 
 interface LiodHubPopupProps {
   activeApprovals: PendingApproval[];
@@ -62,16 +112,27 @@ export function LiodHubPopup({
   onBrainDump,
   onResolveApproval,
   onInspectRaw,
-  threadId = "default",
+  threadId = resolveDefaultThreadId(),
 }: LiodHubPopupProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<LiodHubTab>("chat");
+  const [popupSize, setPopupSize] = useState<LiodPopupSize>("small");
 
   // Chat Liod state
   const [chatInput, setChatInput] = useState("");
   const [chatError, setChatError] = useState<string | null>(null);
+  const [optimisticUserMsg, setOptimisticUserMsg] = useState<string | null>(null);
+  const [revealingMsgId, setRevealingMsgId] = useState<string | null>(null);
+  const [revealedLength, setRevealedLength] = useState(0);
+  const [isNearBottom, setIsNearBottom] = useState(true);
+  const [resolvedInlineSnapshots, setResolvedInlineSnapshots] = useState<
+    Record<string, ChatInlineApproval>
+  >({});
   const [expandedToolMsgIds, setExpandedToolMsgIds] = useState<Record<string, boolean>>({});
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const pendingTurnScrollRef = useRef(false);
+  const initialScrollDoneRef = useRef(false);
 
   // Quick Capture state
   const [captureText, setCaptureText] = useState("");
@@ -95,13 +156,38 @@ export function LiodHubPopup({
     },
   });
 
-  const messages = historyQuery.data?.messages ?? [];
+  const messages = useMemo(
+    () => historyQuery.data?.messages ?? [],
+    [historyQuery.data?.messages]
+  );
+  const activeApprovalMap = useMemo(
+    () => new Map(activeApprovals.map((a) => [a.id, a])),
+    [activeApprovals]
+  );
   const { stopListening: stopChatVoice } = chatVoice;
   const { stopListening: stopCaptureVoice } = captureVoice;
+
+  const updateScrollStatus = useCallback(() => {
+    const el = chatScrollRef.current;
+    if (!el) return;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setIsNearBottom(distance < 48);
+  }, []);
+
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = "smooth") => {
+    const el = chatScrollRef.current;
+    if (el && typeof el.scrollTo === "function") {
+      el.scrollTo({ top: el.scrollHeight, behavior });
+    } else {
+      messagesEndRef.current?.scrollIntoView?.({ behavior });
+    }
+    setIsNearBottom(true);
+  }, []);
 
   useEffect(() => {
     if (!isOpen || activeTab !== "chat") {
       stopChatVoice();
+      initialScrollDoneRef.current = false;
     }
     if (!isOpen || activeTab !== "quick_capture") {
       stopCaptureVoice();
@@ -117,11 +203,66 @@ export function LiodHubPopup({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [isOpen]);
 
+  // Initial scroll to latest history once when popup opens on Chat Liod
+  useEffect(() => {
+    if (isOpen && activeTab === "chat" && !historyQuery.isLoading && !initialScrollDoneRef.current) {
+      scrollToBottom("auto");
+      initialScrollDoneRef.current = true;
+    }
+  }, [isOpen, activeTab, historyQuery.isLoading, scrollToBottom]);
+
+  // Scroll ONCE only when the user sends a new message so user bubble + thinking indicator enter view
+  useEffect(() => {
+    if (isOpen && activeTab === "chat" && pendingTurnScrollRef.current && optimisticUserMsg) {
+      scrollToBottom("smooth");
+      pendingTurnScrollRef.current = false;
+    }
+  }, [isOpen, activeTab, optimisticUserMsg, scrollToBottom]);
+
+  // Keep ↓ jump visibility accurate whenever content height expands without auto-scrolling
   useEffect(() => {
     if (isOpen && activeTab === "chat") {
-      messagesEndRef.current?.scrollIntoView?.({ behavior: "smooth" });
+      updateScrollStatus();
     }
-  }, [isOpen, activeTab, messages.length, sendChatMutation.isPending]);
+  }, [isOpen, activeTab, messages.length, revealedLength, optimisticUserMsg, updateScrollStatus]);
+
+  // Progressive smooth word-chunked reveal ONLY on newly arrived assistant replies
+  const revealingTarget = useMemo(
+    () =>
+      revealingMsgId
+        ? messages.find((m) => m.id === revealingMsgId && m.role === "assistant") ?? null
+        : null,
+    [revealingMsgId, messages]
+  );
+  const revealingContent = revealingTarget?.content ?? null;
+
+  useEffect(() => {
+    if (!revealingMsgId || revealingContent === null) return;
+    const totalLen = revealingContent.length;
+    if (totalLen === 0) {
+      setRevealingMsgId(null);
+      return;
+    }
+
+    const step = Math.max(8, Math.ceil(totalLen / 22));
+    const timer = window.setInterval(() => {
+      setRevealedLength((prev) => {
+        if (prev + step >= totalLen) {
+          window.clearInterval(timer);
+          setRevealingMsgId(null);
+          return totalLen;
+        }
+        const rawNext = prev + step;
+        const nextSpace = revealingContent.indexOf(" ", rawNext);
+        if (nextSpace !== -1 && nextSpace - rawNext <= 14) {
+          return nextSpace + 1;
+        }
+        return rawNext;
+      });
+    }, 18);
+
+    return () => window.clearInterval(timer);
+  }, [revealingMsgId, revealingContent]);
 
   const sendChatText = async (rawText: string) => {
     const trimmed = rawText.trim();
@@ -131,9 +272,15 @@ export function LiodHubPopup({
     }
     setChatError(null);
     setChatInput("");
+    setOptimisticUserMsg(trimmed);
+    pendingTurnScrollRef.current = true;
     try {
-      await sendChatMutation.mutateAsync({ message: trimmed, threadId });
+      const turn = await sendChatMutation.mutateAsync({ message: trimmed, threadId });
+      setRevealedLength(0);
+      setRevealingMsgId(turn.assistant_message.id);
+      setOptimisticUserMsg(null);
     } catch (err) {
+      setOptimisticUserMsg(null);
       setChatInput((curr) => (curr ? curr : trimmed));
       setChatError(
         err instanceof Error ? err.message : "Liod chưa thể phản hồi lúc này."
@@ -227,7 +374,12 @@ export function LiodHubPopup({
           role="dialog"
           aria-modal="false"
           aria-label="Trợ lý Liod"
-          className="fixed bottom-24 right-6 z-40 w-[440px] max-w-[calc(100vw-2rem)] h-[600px] max-h-[calc(100vh-8rem)] rounded-2xl codex-card bg-ivory shadow-2xl flex flex-col overflow-hidden"
+          data-popup-size={popupSize}
+          className={`fixed bottom-24 right-6 z-40 rounded-2xl codex-card bg-ivory shadow-2xl flex flex-col overflow-hidden transition-[width,height] duration-200 ${
+            popupSize === "medium"
+              ? "w-[640px] max-w-[calc(100vw-2rem)] h-[720px] max-h-[calc(100vh-6rem)]"
+              : "w-[440px] max-w-[calc(100vw-2rem)] h-[600px] max-h-[calc(100vh-8rem)]"
+          }`}
         >
           {/* Compact Header + 3-Tab Switcher */}
           <header className="px-4 py-3 border-b border-aged-stone bg-parchment/65 space-y-2.5 shrink-0">
@@ -257,6 +409,22 @@ export function LiodHubPopup({
                     <span className="hidden sm:inline">Mới</span>
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPopupSize((prev) => (prev === "small" ? "medium" : "small"))
+                  }
+                  title={popupSize === "small" ? "Mở rộng (Vừa)" : "Thu gọn (Nhỏ)"}
+                  aria-label={popupSize === "small" ? "Mở rộng (Vừa)" : "Thu gọn (Nhỏ)"}
+                  className="p-1.5 rounded-lg text-muted-stone hover:text-iron-ink hover:bg-aged-stone/40 cursor-pointer"
+                >
+                  {popupSize === "small" ? (
+                    <Maximize2 className="w-4 h-4" aria-hidden="true" />
+                  ) : (
+                    <Minimize2 className="w-4 h-4" aria-hidden="true" />
+                  )}
+                </button>
 
                 <button
                   type="button"
@@ -326,142 +494,288 @@ export function LiodHubPopup({
           {/* Tab 1: Chat Liod */}
           {activeTab === "chat" && (
             <div role="tabpanel" aria-label="Chat Liod" className="flex-1 min-h-0 flex flex-col">
-              <div className="flex-1 overflow-y-auto px-4 py-3.5 space-y-3">
-                {historyQuery.isLoading && (
-                  <p className="text-sm text-muted-stone">Đang tải lịch sử trò chuyện...</p>
-                )}
+              <div className="relative flex-1 min-h-0 flex flex-col">
+                <div
+                  ref={chatScrollRef}
+                  onScroll={updateScrollStatus}
+                  className="flex-1 overflow-y-auto px-4 py-3.5 space-y-3"
+                >
+                  {historyQuery.isLoading && !optimisticUserMsg && (
+                    <p className="text-sm text-muted-stone">Đang tải lịch sử trò chuyện...</p>
+                  )}
 
-                {historyQuery.isError && (
-                  <div
-                    role="alert"
-                    className="rounded-xl border border-wax-crimson/45 bg-crimson-tint px-3.5 py-2.5 text-sm text-crimson-ink"
-                  >
-                    {historyQuery.error instanceof Error
-                      ? historyQuery.error.message
-                      : "Không tải được lịch sử trò chuyện với Liod."}
-                  </div>
-                )}
-
-                {!historyQuery.isLoading && !historyQuery.isError && messages.length === 0 && (
-                  <div className="rounded-xl border border-aged-stone bg-vellum/65 p-4 space-y-3">
-                    <p className="text-sm text-iron-ink leading-relaxed">
-                      Chào bạn, Liod sẵn sàng hỗ trợ tra cứu việc, tài liệu hoặc tạo việc mới.
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {STARTER_PROMPTS.map((prompt) => (
-                        <button
-                          key={prompt}
-                          type="button"
-                          disabled={sendChatMutation.isPending}
-                          onClick={() => void sendChatText(prompt)}
-                          className="rounded-full border border-aged-stone bg-white/90 hover:bg-parchment px-3 py-1 text-[12px] font-medium text-forest-ink transition-colors cursor-pointer disabled:opacity-60"
-                        >
-                          {prompt}
-                        </button>
-                      ))}
+                  {historyQuery.isError && (
+                    <div
+                      role="alert"
+                      className="rounded-xl border border-wax-crimson/45 bg-crimson-tint px-3.5 py-2.5 text-sm text-crimson-ink"
+                    >
+                      {historyQuery.error instanceof Error
+                        ? historyQuery.error.message
+                        : "Không tải được lịch sử trò chuyện với Liod."}
                     </div>
-                  </div>
-                )}
+                  )}
 
-                {messages.map((msg) => {
-                  const isUser = msg.role === "user";
-                  const toolsExpanded = Boolean(expandedToolMsgIds[msg.id]);
+                  {!historyQuery.isLoading &&
+                    !historyQuery.isError &&
+                    messages.length === 0 &&
+                    !optimisticUserMsg && (
+                      <div className="rounded-xl border border-aged-stone bg-vellum/65 p-4 space-y-3">
+                        <p className="text-sm text-iron-ink text-justify leading-relaxed">
+                          Chào bạn, Liod sẵn sàng hỗ trợ tra cứu việc, tài liệu hoặc tạo việc mới.
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {STARTER_PROMPTS.map((prompt) => (
+                            <button
+                              key={prompt}
+                              type="button"
+                              disabled={sendChatMutation.isPending}
+                              onClick={() => void sendChatText(prompt)}
+                              className="rounded-full border border-aged-stone bg-white/90 hover:bg-parchment px-3 py-1 text-[12px] font-medium text-forest-ink transition-colors cursor-pointer disabled:opacity-60"
+                            >
+                              {prompt}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
 
-                  if (isUser) {
+                  {messages.map((msg) => {
+                    const isUser = msg.role === "user";
+                    const toolsExpanded = Boolean(expandedToolMsgIds[msg.id]);
+
+                    if (isUser) {
+                      return (
+                        <div key={msg.id} className="flex justify-end">
+                          <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-forest-moss px-3.5 py-2.5 text-sm text-sidebar-ink whitespace-pre-wrap leading-relaxed shadow-sm">
+                            {msg.content}
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    const isRevealingThis = revealingMsgId === msg.id;
+                    const displayContent = isRevealingThis
+                      ? msg.content.slice(0, revealedLength)
+                      : msg.content;
+                    const inlineApprovals = collectInlineApprovals(
+                      msg,
+                      activeApprovalMap,
+                      resolvedInlineSnapshots
+                    );
+
                     return (
-                      <div key={msg.id} className="flex justify-end">
-                        <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-forest-moss px-3.5 py-2.5 text-sm text-sidebar-ink whitespace-pre-wrap leading-relaxed shadow-sm">
-                          {msg.content}
+                      <div key={msg.id} className="flex justify-start">
+                        <div className="max-w-[92%] rounded-2xl rounded-bl-sm border border-aged-stone bg-white/95 px-3.5 py-2.5 text-sm text-iron-ink space-y-2.5 shadow-sm">
+                          <MarkdownLite text={displayContent} />
+
+                          {!isRevealingThis && msg.tool_calls.length > 0 && (
+                            <div className="space-y-1.5">
+                              <button
+                                type="button"
+                                aria-expanded={toolsExpanded}
+                                onClick={() =>
+                                  setExpandedToolMsgIds((prev) => ({
+                                    ...prev,
+                                    [msg.id]: !prev[msg.id],
+                                  }))
+                                }
+                                className="inline-flex items-center gap-1.5 rounded-full border border-aged-stone bg-vellum px-2.5 py-0.5 text-[12px] font-medium text-slate-ink hover:bg-parchment cursor-pointer tabular-nums"
+                              >
+                                <Wrench className="w-3 h-3" aria-hidden="true" />
+                                <span>Đã dùng {msg.tool_calls.length} công cụ</span>
+                                {toolsExpanded ? (
+                                  <ChevronUp className="w-3 h-3" aria-hidden="true" />
+                                ) : (
+                                  <ChevronDown className="w-3 h-3" aria-hidden="true" />
+                                )}
+                              </button>
+
+                              {toolsExpanded && (
+                                <ul className="space-y-1 rounded-xl border border-aged-stone/75 bg-vellum/75 p-2 text-[12px]">
+                                  {msg.tool_calls.map((tc, idx) => (
+                                    <li key={`${msg.id}-tc-${idx}`} className="space-y-0.5">
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className="font-semibold text-iron-ink">
+                                          {tc.tool_name}
+                                        </span>
+                                        <span className="text-[11px] text-muted-stone">
+                                          {tc.status}
+                                        </span>
+                                      </div>
+                                      {tc.summary && (
+                                        <p className="text-muted-stone leading-snug">
+                                          {tc.summary}
+                                        </p>
+                                      )}
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </div>
+                          )}
+
+                          {!isRevealingThis && inlineApprovals.length > 0 && (
+                            <ul className="space-y-2">
+                              {inlineApprovals.map((ap) => {
+                                const settledSnap = resolvedInlineSnapshots[ap.id];
+                                const effectiveStatus =
+                                  activeApprovalMap.get(ap.id)?.status ??
+                                  settledSnap?.status ??
+                                  ap.status;
+                                const isResolving =
+                                  effectiveStatus === "resolving" || resolvingApprovalId === ap.id;
+                                const isPending =
+                                  effectiveStatus === "pending" ||
+                                  effectiveStatus === "resolving" ||
+                                  isResolving;
+
+                                const handleDecision = (decision: "approved" | "rejected") => {
+                                  setResolvedInlineSnapshots((prev) => ({
+                                    ...prev,
+                                    [ap.id]: { ...ap, status: decision },
+                                  }));
+                                  onResolveApproval(ap.id, decision);
+                                };
+
+                                return (
+                                  <li
+                                    key={ap.id}
+                                    className="rounded-xl border border-ochre/65 bg-ochre-tint/45 p-3 space-y-2"
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-1.5 text-[12px]">
+                                      <span className="inline-flex rounded-md border border-ochre/45 bg-ivory px-2 py-0.5 font-medium text-ochre-ink">
+                                        {formatApprovalActionType(ap.action_type)}
+                                      </span>
+                                      <span className="text-muted-stone tabular-nums">
+                                        Hết hạn: {formatVnDateTime(ap.expires_at)}
+                                      </span>
+                                    </div>
+
+                                    <p className="text-[13px] font-medium text-iron-ink break-words leading-snug">
+                                      {ap.summary_text}
+                                    </p>
+
+                                    {isPending ? (
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <button
+                                          type="button"
+                                          disabled={isResolving}
+                                          onClick={() => handleDecision("approved")}
+                                          className="inline-flex items-center gap-1 rounded-lg bg-olive-ink hover:opacity-90 disabled:opacity-50 px-3 py-1 text-[12px] font-medium text-white cursor-pointer"
+                                        >
+                                          <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                                          <span>{isResolving ? "Đang xử lý..." : "Duyệt"}</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={isResolving}
+                                          onClick={() => handleDecision("rejected")}
+                                          className="inline-flex items-center gap-1 rounded-lg border border-wax-crimson/50 bg-ivory hover:bg-crimson-tint disabled:opacity-50 px-3 py-1 text-[12px] font-medium text-crimson-ink cursor-pointer"
+                                        >
+                                          <X className="w-3.5 h-3.5" aria-hidden="true" />
+                                          <span>Từ chối</span>
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <span
+                                        className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[12px] font-medium ${
+                                          effectiveStatus === "approved"
+                                            ? "bg-olive-tint text-olive-ink"
+                                            : "bg-crimson-tint text-crimson-ink"
+                                        }`}
+                                      >
+                                        {effectiveStatus === "approved"
+                                          ? "Đã duyệt"
+                                          : effectiveStatus === "rejected"
+                                            ? "Đã từ chối"
+                                            : "Đã hết hạn"}
+                                      </span>
+                                    )}
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          )}
+
+                          {!isRevealingThis &&
+                            inlineApprovals.length === 0 &&
+                            msg.approval_ids.some((id) => activeApprovalMap.has(id)) && (
+                              <div>
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveTab("approvals")}
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-ochre/65 bg-ochre-tint hover:bg-ochre hover:text-white px-2.5 py-1 text-[12px] font-semibold text-ochre-ink transition-colors cursor-pointer"
+                                >
+                                  <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>Xem mục Chờ duyệt</span>
+                                </button>
+                              </div>
+                            )}
+
+                          {!isRevealingThis &&
+                            (msg.provider || msg.model || msg.latency_ms > 0) && (
+                              <p className="text-[11px] text-muted-stone tabular-nums">
+                                {[msg.provider, msg.model].filter(Boolean).join(" / ")} ·{" "}
+                                {msg.latency_ms} ms
+                              </p>
+                            )}
                         </div>
                       </div>
                     );
-                  }
+                  })}
 
-                  return (
-                    <div key={msg.id} className="flex justify-start">
-                      <div className="max-w-[92%] rounded-2xl rounded-bl-sm border border-aged-stone bg-white/95 px-3.5 py-2.5 text-sm text-iron-ink space-y-2 shadow-sm">
-                        <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
-
-                        {msg.tool_calls.length > 0 && (
-                          <div className="space-y-1.5">
-                            <button
-                              type="button"
-                              aria-expanded={toolsExpanded}
-                              onClick={() =>
-                                setExpandedToolMsgIds((prev) => ({
-                                  ...prev,
-                                  [msg.id]: !prev[msg.id],
-                                }))
-                              }
-                              className="inline-flex items-center gap-1.5 rounded-full border border-aged-stone bg-vellum px-2.5 py-0.5 text-[12px] font-medium text-slate-ink hover:bg-parchment cursor-pointer tabular-nums"
-                            >
-                              <Wrench className="w-3 h-3" aria-hidden="true" />
-                              <span>Đã dùng {msg.tool_calls.length} công cụ</span>
-                              {toolsExpanded ? (
-                                <ChevronUp className="w-3 h-3" aria-hidden="true" />
-                              ) : (
-                                <ChevronDown className="w-3 h-3" aria-hidden="true" />
-                              )}
-                            </button>
-
-                            {toolsExpanded && (
-                              <ul className="space-y-1 rounded-xl border border-aged-stone/75 bg-vellum/75 p-2 text-[12px]">
-                                {msg.tool_calls.map((tc, idx) => (
-                                  <li key={`${msg.id}-tc-${idx}`} className="space-y-0.5">
-                                    <div className="flex items-center justify-between gap-2">
-                                      <span className="font-semibold text-iron-ink">
-                                        {tc.tool_name}
-                                      </span>
-                                      <span className="text-[11px] text-muted-stone">
-                                        {tc.status}
-                                      </span>
-                                    </div>
-                                    {tc.summary && (
-                                      <p className="text-muted-stone leading-snug">
-                                        {tc.summary}
-                                      </p>
-                                    )}
-                                  </li>
-                                ))}
-                              </ul>
-                            )}
-                          </div>
-                        )}
-
-                        {msg.approval_ids.length > 0 && (
-                          <div>
-                            <button
-                              type="button"
-                              onClick={() => setActiveTab("approvals")}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-ochre/65 bg-ochre-tint hover:bg-ochre hover:text-white px-2.5 py-1 text-[12px] font-semibold text-ochre-ink transition-colors cursor-pointer"
-                            >
-                              <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                              <span>Xem mục Chờ duyệt</span>
-                            </button>
-                          </div>
-                        )}
-
-                        {(msg.provider || msg.model || msg.latency_ms > 0) && (
-                          <p className="text-[11px] text-muted-stone tabular-nums">
-                            {[msg.provider, msg.model].filter(Boolean).join(" / ")} ·{" "}
-                            {msg.latency_ms} ms
-                          </p>
-                        )}
+                  {optimisticUserMsg && (
+                    <div className="flex justify-end">
+                      <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-forest-moss px-3.5 py-2.5 text-sm text-sidebar-ink whitespace-pre-wrap leading-relaxed shadow-sm">
+                        {optimisticUserMsg}
                       </div>
                     </div>
-                  );
-                })}
+                  )}
 
-                {sendChatMutation.isPending && (
-                  <div className="flex justify-start">
-                    <div className="inline-flex items-center gap-2 rounded-2xl rounded-bl-sm border border-aged-stone bg-white/90 px-3.5 py-2 text-sm text-muted-stone">
-                      <Loader2 className="w-4 h-4 animate-spin text-forest-moss" aria-hidden="true" />
-                      <span>Liod đang xử lý...</span>
+                  {sendChatMutation.isPending && (
+                    <div className="flex justify-start">
+                      <div
+                        role="status"
+                        className="inline-flex items-center gap-2.5 rounded-2xl rounded-bl-sm border border-aged-stone bg-white/95 px-3.5 py-2.5 text-sm text-iron-ink shadow-sm"
+                      >
+                        <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-forest-moss/15 text-forest-ink animate-pulse shrink-0">
+                          <Shield className="w-3.5 h-3.5" aria-hidden="true" />
+                        </span>
+                        <span className="flex items-center gap-1.5 text-[13px] text-muted-stone">
+                          <span>Liod đang suy nghĩ và kiểm tra Corbenix...</span>
+                          <span className="inline-flex items-center gap-0.5" aria-hidden="true">
+                            <span
+                              className="h-1.5 w-1.5 rounded-full bg-forest-moss animate-bounce"
+                              style={{ animationDelay: "0ms" }}
+                            />
+                            <span
+                              className="h-1.5 w-1.5 rounded-full bg-forest-moss animate-bounce"
+                              style={{ animationDelay: "150ms" }}
+                            />
+                            <span
+                              className="h-1.5 w-1.5 rounded-full bg-forest-moss animate-bounce"
+                              style={{ animationDelay: "300ms" }}
+                            />
+                          </span>
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
 
-                <div ref={messagesEndRef} />
+                  <div ref={messagesEndRef} />
+                </div>
+
+                {!isNearBottom && (
+                  <button
+                    type="button"
+                    onClick={() => scrollToBottom("smooth")}
+                    aria-label="Cuộn xuống tin nhắn mới nhất"
+                    title="Cuộn xuống dưới"
+                    className="absolute bottom-3 right-3 z-10 w-8 h-8 rounded-full border border-aged-stone bg-ivory/95 hover:bg-parchment text-forest-ink shadow-md flex items-center justify-center transition-opacity cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
+                  >
+                    <ArrowDown className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                )}
               </div>
 
               <form

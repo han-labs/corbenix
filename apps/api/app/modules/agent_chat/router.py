@@ -1,6 +1,8 @@
-"""Authenticated REST endpoints for Liod multi-turn Agent Chat (`/api/v1/agent-chat`)."""
+"""Authenticated REST endpoints for Liod multi-turn chat & Long-Term User Memories."""
 
-from fastapi import APIRouter, Depends, Query
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings, get_settings
@@ -11,6 +13,10 @@ from app.modules.agent_chat.schemas import (
     ChatHistoryResponse,
     ChatSendRequest,
     ChatTurnResponse,
+    MemoryCategoryLiteral,
+    UserMemoryDeleteResponse,
+    UserMemorySchema,
+    UserMemoryUpsertRequest,
 )
 from app.modules.agent_chat.service import AgentChatService
 
@@ -52,7 +58,46 @@ async def clear_agent_chat_history(
     session: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> ChatClearResponse:
-    """Clear conversation history cleanly for the specified `thread_id`."""
+    """Clear conversation history & rolling summary cleanly for the specified `thread_id`."""
     return await AgentChatService(
         session, settings=settings, user_id=settings.corbenix_default_user_id
     ).clear_history(thread_id=thread_id.strip() or "default")
+
+
+@router.get("/memories", response_model=list[UserMemorySchema])
+async def list_agent_memories(
+    category: MemoryCategoryLiteral | None = Query(default=None),
+    session: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> list[UserMemorySchema]:
+    """List durable long-term user memories extracted across Web and Telegram or saved manually."""
+    return await AgentChatService(
+        session, settings=settings, user_id=settings.corbenix_default_user_id
+    ).list_memories(category=category)
+
+
+@router.post("/memories", response_model=UserMemorySchema, status_code=status.HTTP_201_CREATED)
+async def upsert_agent_memory(
+    payload: UserMemoryUpsertRequest,
+    session: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> UserMemorySchema:
+    """Create or update a durable user memory entry keyed by `memory_key`."""
+    return await AgentChatService(
+        session, settings=settings, user_id=settings.corbenix_default_user_id
+    ).upsert_memory(payload)
+
+
+@router.delete("/memories/{memory_id}", response_model=UserMemoryDeleteResponse)
+async def delete_agent_memory(
+    memory_id: uuid.UUID,
+    session: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> UserMemoryDeleteResponse:
+    """Delete a durable user memory by ID."""
+    out = await AgentChatService(
+        session, settings=settings, user_id=settings.corbenix_default_user_id
+    ).delete_memory(memory_id)
+    if out is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy ghi nhớ.")
+    return out

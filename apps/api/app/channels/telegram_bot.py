@@ -1,9 +1,12 @@
-"""Telegram Bot Long Polling adapter with DB credential hot-reload and HITL buttons."""
+"""Telegram Bot Long Polling adapter synced with Liod 3-tier brain, DB hot-reload & HITL buttons."""
 
 import asyncio
+from datetime import UTC, datetime
 import hmac
+import inspect
 import logging
-from typing import Literal
+import re
+from typing import Any, Literal
 import uuid
 
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
@@ -20,13 +23,48 @@ from telegram.ext import (
 
 from app.config import Settings, get_settings
 from app.core.db import AsyncSessionLocal
-from app.modules.agent_config.service import AgentConfigService
+from app.core.telemetry import TraceContext
+from app.modules.agent_chat.schemas import ChatSendRequest
+from app.modules.agent_chat.service import AgentChatService
+from app.modules.agent_config import repository as agent_cfg_repo
+from app.modules.agent_config.service import AgentConfigService, decrypt_secret
 from app.modules.approvals.schemas import PendingApprovalSchema
 from app.modules.approvals.service import ApprovalService
+from app.modules.inbox import media_service, repository as inbox_repo
 from app.modules.inbox.schemas import InboxCaptureResponse
 from app.modules.inbox.service import InboxService
+from app.modules.telemetry.service import TelemetryService
 
 logger = logging.getLogger(__name__)
+_TELEGRAM_BOT_URL_RE = re.compile(r"(https?://api\.telegram\.org/bot)([^/\s\"']+)")
+
+
+class _BotTokenLogFilter(logging.Filter):
+    """Redact `/bot<token>` segments from third-party HTTP logs so tokens never leak to stdout."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            rendered = record.getMessage()
+            if "/bot" in rendered:
+                record.msg = _TELEGRAM_BOT_URL_RE.sub(r"\1[REDACTED]", rendered)
+                record.args = None
+        except Exception:
+            pass
+        return True
+
+
+def _install_telegram_log_redactor() -> None:
+    """Attach idempotent bot-token redaction filter to HTTP/Telegram loggers and root handlers."""
+    for name in ("httpx", "httpx._client", "httpcore", "telegram"):
+        target_logger = logging.getLogger(name)
+        if not any(isinstance(flt, _BotTokenLogFilter) for flt in target_logger.filters):
+            target_logger.addFilter(_BotTokenLogFilter())
+    for handler in logging.getLogger().handlers:
+        if not any(isinstance(flt, _BotTokenLogFilter) for flt in handler.filters):
+            handler.addFilter(_BotTokenLogFilter())
+
+
+_install_telegram_log_redactor()
 
 
 def is_allowed_telegram_user(
@@ -92,8 +130,19 @@ def parse_callback_data(data: str) -> tuple[Literal["approved", "rejected"], uui
     return decision, uuid.UUID(id_part)
 
 
+def _reply_supports_markup(reply_fn: Any) -> bool:
+    try:
+        params = inspect.signature(reply_fn).parameters.values()
+        return any(
+            p.name == "reply_markup" or p.kind == inspect.Parameter.VAR_KEYWORD
+            for p in params
+        )
+    except (TypeError, ValueError):
+        return False
+
+
 class CorbenixTelegramBot:
-    """Long-polling Telegram bot adapter loading DB credentials and supporting hot-reload."""
+    """Long-polling Telegram bot adapter unified with Liod 3-tier memory & tools."""
 
     def __init__(
         self,
@@ -129,6 +178,29 @@ class CorbenixTelegramBot:
             logger.debug("AgentConfig Telegram credential lookup skipped.", exc_info=True)
             return bool(env_token), env_token, env_chat
 
+    async def _resolve_media_settings(self, user_id: uuid.UUID) -> Settings:
+        """Resolve DB-stored Groq STT credentials cleanly with `.env` fallback."""
+        try:
+            async with self._session_factory() as db:
+                row = await agent_cfg_repo.get_by_user(db, user_id)
+                if row is not None:
+                    db_stt_key = (
+                        decrypt_secret(
+                            row.stt_api_key_encrypted, self._settings.corbenix_api_token
+                        )
+                        or ""
+                    ).strip()
+                    updates: dict[str, Any] = {
+                        "stt_provider": row.stt_provider,
+                        "groq_whisper_model": row.stt_model or self._settings.groq_whisper_model,
+                    }
+                    if db_stt_key:
+                        updates["groq_api_key"] = db_stt_key
+                    return self._settings.model_copy(update=updates)
+        except Exception:
+            logger.debug("DB STT credential lookup skipped.", exc_info=True)
+        return self._settings
+
     async def _start_unlocked(self) -> bool:
         if self._running:
             return True
@@ -142,6 +214,7 @@ class CorbenixTelegramBot:
             )
             return False
 
+        _install_telegram_log_redactor()
         app = Application.builder().token(token).build()
         app.add_handler(CommandHandler(["start", "help"], self._on_start))
         app.add_handler(
@@ -243,7 +316,6 @@ class CorbenixTelegramBot:
         ):
             return True
 
-        # Refresh active DB chat ID if runtime config changed or was absent initially
         _enabled, _token, fresh_chat = await self._resolve_runtime_credentials()
         if fresh_chat:
             self._active_chat_id = fresh_chat
@@ -300,9 +372,9 @@ class CorbenixTelegramBot:
             return
         if update.effective_message is not None:
             await update.effective_message.reply_text(
-                "Xin chào! Mình là Liod tại Corbenix.\n"
-                "Bạn có thể gửi ghi chú, tin nhắn thoại, ảnh chụp hoặc chuyển tiếp tin nhắn vào đây "
-                "để mình lưu vào Hộp thu thập và Bảng việc an toàn."
+                "Xin chào! Mình là Liod tại Corbenix (đồng bộ trực tiếp với Web UI).\n"
+                "Bạn có thể nhắn hỏi việc, gửi danh sách công việc, nói bằng tin nhắn thoại, "
+                "gửi ảnh chụp hoặc chia sẻ thói quen/dự án để mình ghi nhớ lâu dài và hỗ trợ an toàn."
             )
 
     async def _on_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -313,10 +385,196 @@ class CorbenixTelegramBot:
         _ = context
         await self.process_callback_update(update)
 
+    async def _reply_with_optional_approvals(
+        self, msg: Any, reply_text: str, approval_ids: list[str]
+    ) -> None:
+        capped = (reply_text or "").strip()[:4000] or "Mình đã tiếp nhận tin nhắn của bạn."
+        supports_markup = _reply_supports_markup(msg.reply_text)
+        if approval_ids and supports_markup:
+            await msg.reply_text(
+                capped,
+                reply_markup=build_approval_keyboard(approval_ids[0]),
+            )
+            for extra_aid in approval_ids[1:]:
+                await msg.reply_text(
+                    "Cần xác nhận thêm:",
+                    reply_markup=build_approval_keyboard(extra_aid),
+                )
+            return
+
+        await msg.reply_text(capped)
+        if approval_ids and self._application is not None:
+            for aid in approval_ids:
+                try:
+                    await self._application.bot.send_message(
+                        chat_id=msg.chat_id,
+                        text="Xác nhận đề xuất của Liod:",
+                        reply_markup=build_approval_keyboard(aid),
+                    )
+                except Exception:
+                    logger.debug("Follow-up approval keyboard send skipped.", exc_info=True)
+
+    async def _run_unified_liod_channel(
+        self,
+        *,
+        text: str,
+        source_channel: Literal["telegram_text", "telegram_voice"],
+        external_message_id: str,
+        media_bytes: bytes | None,
+        media_mime: str | None,
+        media_filename: str | None,
+        msg: Any,
+    ) -> InboxCaptureResponse:
+        uid = self._settings.corbenix_default_user_id
+        now = datetime.now(UTC)
+
+        stored_media: media_service.StoredMedia | None = None
+        if media_bytes is not None:
+            stored_media = media_service.validate_and_store_media(
+                media_root=self._settings.media_root,
+                content=media_bytes,
+                mime_type=media_mime,
+                filename=media_filename,
+                expected_kind="audio",
+            )
+
+        # INV-1 Zero-Drop: persist & dedupe `inbox_raw` before STT/Liod execution
+        async with self._session_factory() as pre_session:
+            raw_row, created = await inbox_repo.create_inbox_raw(
+                pre_session,
+                user_id=uid,
+                source_channel=source_channel,
+                external_message_id=external_message_id,
+                raw_text=text,
+                media_path=stored_media.relative_path if stored_media else None,
+                media_kind=stored_media.media_kind if stored_media else "none",
+                processing_status="pending",
+            )
+            await pre_session.commit()
+            raw_id = raw_row.id
+            existing_status = raw_row.processing_status
+
+        if not created:
+            return InboxCaptureResponse(
+                raw_id=raw_id,
+                processing_status=existing_status,  # type: ignore[arg-type]
+                summary_message="Tin nhắn này đã được tiếp nhận trước đó.",
+                tasks_created=0,
+                context_items_created=0,
+                pending_approval_ids=[],
+                deduplicated=True,
+            )
+
+        transcript_text: str | None = None
+        media_error: str | None = None
+        if stored_media and media_bytes is not None:
+            media_settings = await self._resolve_media_settings(uid)
+            async with self._session_factory() as media_session:
+                telemetry = TelemetryService(
+                    media_session, user_id=uid, timezone=self._settings.timezone
+                )
+                try:
+                    transcript_text = await media_service.transcribe_audio(
+                        media_bytes,
+                        mime_type=stored_media.mime_type,
+                        filename=media_filename or "voice.ogg",
+                        settings=media_settings,
+                        recorder=telemetry,
+                        trace=TraceContext(graph_name="inbox", node_name="transcribe_audio"),
+                    )
+                    await inbox_repo.update_inbox_raw_status(
+                        media_session,
+                        raw_id=raw_id,
+                        user_id=uid,
+                        processing_status="pending",
+                        transcript_text=transcript_text,
+                    )
+                except Exception as exc:
+                    media_error = f"{type(exc).__name__}: {exc}"
+                    logger.warning(
+                        "Telegram voice transcription fallback for %s: %s", raw_id, exc
+                    )
+                await media_session.commit()
+
+        if media_error and not text:
+            async with self._session_factory() as fb_session:
+                await inbox_repo.insert_inbox_task(
+                    fb_session,
+                    user_id=uid,
+                    raw_inbox_id=raw_id,
+                    title="Kiểm tra tin nhắn thoại mới từ Telegram",
+                    description=f"Không thể chép âm thanh tự động ({media_error}). Tệp gốc đã được lưu an toàn.",
+                    life_area="work",
+                    due_at=None,
+                    now=now,
+                    inbox_unreviewed=True,
+                )
+                await inbox_repo.update_inbox_raw_status(
+                    fb_session,
+                    raw_id=raw_id,
+                    user_id=uid,
+                    processing_status="fallback_raw",
+                    error_message=media_error,
+                )
+                await fb_session.commit()
+            fb_summary = "Mình đã lưu tệp ghi âm vào hộp thư để bạn xem lại (tạm thời chưa chép âm thanh được)."
+            await self._reply_with_optional_approvals(msg, fb_summary, [])
+            return InboxCaptureResponse(
+                raw_id=raw_id,
+                processing_status="fallback_raw",
+                summary_message=fb_summary,
+                tasks_created=1,
+                context_items_created=0,
+                pending_approval_ids=[],
+                deduplicated=False,
+            )
+
+        effective_text = (
+            f"{text}\n{transcript_text}".strip()
+            if (text and transcript_text and text != transcript_text)
+            else (transcript_text or text)
+        ).strip()
+
+        async with self._session_factory() as chat_session:
+            turn = await AgentChatService(
+                chat_session, settings=self._settings, user_id=uid
+            ).send_message(
+                ChatSendRequest(message=effective_text, thread_id="telegram"),
+                memory_source="telegram",
+            )
+
+        final_status: Literal["processed", "awaiting_approval"] = (
+            "awaiting_approval" if turn.approval_created else "processed"
+        )
+        async with self._session_factory() as st_session:
+            await inbox_repo.update_inbox_raw_status(
+                st_session,
+                raw_id=raw_id,
+                user_id=uid,
+                processing_status=final_status,
+            )
+            await st_session.commit()
+
+        approval_id_strs = [str(aid) for aid in (turn.assistant_message.approval_ids or [])]
+        await self._reply_with_optional_approvals(
+            msg,
+            turn.assistant_message.content,
+            approval_id_strs,
+        )
+        return InboxCaptureResponse(
+            raw_id=raw_id,
+            processing_status=final_status,
+            summary_message=turn.assistant_message.content,
+            tasks_created=turn.tasks_created,
+            context_items_created=turn.context_items_created,
+            pending_approval_ids=[uuid.UUID(aid) for aid in approval_id_strs],
+            deduplicated=False,
+        )
+
     async def process_message_update(self, update: Update) -> InboxCaptureResponse | None:
         """Process an incoming Telegram message; ignores unauthorized users silently."""
-        user = update.effective_user
-        msg = update.effective_message
+        user = getattr(update, "effective_user", None)
+        msg = getattr(update, "effective_message", None)
         if user is None or msg is None or not await self._is_authorized_update(update):
             return None
 
@@ -325,55 +583,88 @@ class CorbenixTelegramBot:
         media_bytes: bytes | None = None
         media_mime: str | None = None
         media_filename: str | None = None
-        expected_kind: str | None = None
 
         if msg.voice is not None or msg.audio is not None:
-            source_channel = "telegram_voice"
-            expected_kind = "audio"
             audio_obj = msg.voice or msg.audio
             assert audio_obj is not None
             tg_file = await audio_obj.get_file()
             media_bytes = bytes(await tg_file.download_as_bytearray())
             media_mime = getattr(audio_obj, "mime_type", None) or "audio/ogg"
             media_filename = getattr(audio_obj, "file_name", None) or "voice.ogg"
-        elif msg.photo:
-            source_channel = "telegram_image"
-            expected_kind = "image"
+            return await self._run_unified_liod_channel(
+                text=text,
+                source_channel="telegram_voice",
+                external_message_id=external_message_id,
+                media_bytes=media_bytes,
+                media_mime=media_mime,
+                media_filename=media_filename,
+                msg=msg,
+            )
+
+        if msg.photo:
             photo = msg.photo[-1]
             tg_file = await photo.get_file()
             media_bytes = bytes(await tg_file.download_as_bytearray())
-            media_mime = "image/jpeg"
-            media_filename = "screenshot.jpg"
-        elif getattr(msg, "forward_origin", None) is not None:
-            source_channel = "telegram_forward"
-        else:
-            source_channel = "telegram_text"
+            service = InboxService(
+                settings=self._settings,
+                session_factory=self._session_factory,
+                checkpointer=self._checkpointer,
+            )
+            response = await service.capture(
+                text=text,
+                source_channel="telegram_image",
+                external_message_id=external_message_id,
+                media_bytes=media_bytes,
+                media_mime="image/jpeg",
+                media_filename="screenshot.jpg",
+                expected_media_kind="image",
+            )
+            if not response.deduplicated:
+                await self._reply_with_optional_approvals(
+                    msg,
+                    response.summary_message,
+                    [str(a) for a in response.pending_approval_ids],
+                )
+            return response
 
-        if not text and media_bytes is None:
+        if getattr(msg, "forward_origin", None) is not None:
+            if not text:
+                return None
+            service = InboxService(
+                settings=self._settings,
+                session_factory=self._session_factory,
+                checkpointer=self._checkpointer,
+            )
+            response = await service.capture(
+                text=text,
+                source_channel="telegram_forward",
+                external_message_id=external_message_id,
+            )
+            if not response.deduplicated:
+                await self._reply_with_optional_approvals(
+                    msg,
+                    response.summary_message,
+                    [str(a) for a in response.pending_approval_ids],
+                )
+            return response
+
+        if not text:
             return None
 
-        service = InboxService(
-            settings=self._settings,
-            session_factory=self._session_factory,
-            checkpointer=self._checkpointer,
-        )
-        response = await service.capture(
+        return await self._run_unified_liod_channel(
             text=text,
-            source_channel=source_channel,
+            source_channel="telegram_text",
             external_message_id=external_message_id,
-            media_bytes=media_bytes,
-            media_mime=media_mime,
-            media_filename=media_filename,
-            expected_media_kind=expected_kind,
+            media_bytes=None,
+            media_mime=None,
+            media_filename=None,
+            msg=msg,
         )
-        if not response.deduplicated:
-            await msg.reply_text(response.summary_message)
-        return response
 
     async def process_callback_update(self, update: Update) -> str | None:
         """Process an inline approval button tap with strict allowlist & idempotency."""
-        query = update.callback_query
-        user = update.effective_user
+        query = getattr(update, "callback_query", None)
+        user = getattr(update, "effective_user", None)
         if query is None or user is None or not await self._is_authorized_update(update):
             return None
 
