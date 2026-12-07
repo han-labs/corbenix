@@ -126,3 +126,22 @@ class RhythmPreviewSchema(BaseModel):
     kind: Literal["morning", "evening"]
     generated_at: datetime
     message_text: str
+
+
+class TrashedTaskSchema(BaseModel):
+    """Task currently held in the 7-day soft-delete Trash."""
+
+    id: uuid.UUID
+    title: str
+    life_area: LifeAreaLiteral
+    status: TaskStatusLiteral
+    due_at: datetime | None = None
+    deleted_at: datetime
+    purge_at: datetime
+
+
+class TrashListResponseSchema(BaseModel):
+    """Response payload for `GET /api/v1/tasks/trash`."""
+
+    retention_days: int = 7
+    items: list[TrashedTaskSchema] = Field(default_factory=list)

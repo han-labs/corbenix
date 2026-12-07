@@ -1,23 +1,23 @@
 # Project State
 
-- Phase: PHASE_2_READY_FOR_PO_REVIEW (Wave P2-1 `T-014`/`T-015` + Wave P2-2 `T-016`/`T-017` ALL DONE & committed on `feat/phase2-watcher-mcp`; live Docker stack & demo ready at `http://localhost:5173`)
-- Implementation authorized: Yes (Phase 2 implemented & verified; remote push of `feat/phase2-watcher-mcp`, formal QA gate, or Phase 3 kickoff await PO direction)
-- Plan revision: Phase 2 rev 3 (Contract version: `2.0`)
-- Active feature / milestone: `PHASE-2-WATCHER-MCP` (`F2.1` Windows Watcher + Realtime WS, `F2.2` Bidirectional MCP Server & Client Registry)
+- Phase: PHASE_3_DELIVERED_AND_PUSHED (Waves P3-1..P3-9 `T-018`..`T-034` ALL DONE, verified & pushed on `origin/feat/phase3-digest-rag-selfhost`; PO's live `agent_configs`, real tasks & `@corbenix_bot` preserved intact)
+- Implementation authorized: Yes (Phase 3 Waves P3-1..P3-9 delivered & pushed; `main` remains untouched at `fd8b505` pending PR review/merge by PO)
+- Plan revision: Phase 3 rev 9 (Contract version: `3.4`)
+- Active feature / milestone: `PHASE-3-DIGEST-RAG-SELFHOST` — DELIVERED (`T-018`..`T-034`)
 - Coordinator conversation: `39d038bd-0be2-4b67-b399-ef97c4f9640b` (Gemini 4 Neon (High))
 - DEV1 / DEV2 / QA: All 3 standalone chats IDLE (`ops/SESSIONS.md`).
 - Feature base / head / branch:
-  - Remote `origin`: `https://github.com/han-labs/corbenix.git` (`main` @ `fd8b505`; `origin/feat/phase1-corbenix-core` @ `ba81c97` awaiting PR merge)
-  - Active Phase 2 branch: `feat/phase2-watcher-mcp` (Wave P2-1 + Wave P2-2 committed cleanly; NOT pushed/merged yet)
-- Whole branch review: Phase 1 baseline `PASS` (`ebe00dc`); Phase 2 (`feat/phase2-watcher-mcp`) self-tested end-to-end by DEV1 + DEV2 + Coordinator live script (`verify_phase2.ps1` PASS), optional formal QA `G5-WBR` awaits PO preference.
-- Last update: 2026-12-06T15:48+07:00 (2026-12-06T08:48Z)
+  - Remote `origin`: `https://github.com/han-labs/corbenix.git` (`main` @ `fd8b505`; `origin/feat/phase1-corbenix-core` @ `ba81c97`; `origin/feat/phase2-watcher-mcp` @ `b17fd89`; `origin/feat/phase3-digest-rag-selfhost` pushed)
+  - Active Phase 3 branch: `feat/phase3-digest-rag-selfhost` (cleanly pushed; NOT merged into `main`)
+- Whole branch review: Phase 1..3 verified (`152 passed, 1 skipped` backend pytest, `alembic check` `0009_watchdog_prefs` exit `0`, `14/14` Vitest, `6/6` Watcher, live Chromium E2E `0` errors).
+- Last update: 2026-12-07T20:09+07:00 (2026-12-07T13:09Z)
 
 ## Improvement rhythms
 | Rhythm | Last actual review date / period | Findings / next action | Next due |
 |---|---|---|---|
-| Daily startup check | 2026-12-06 | Completed Phase 2 (`T-014`..`T-017`) across 2 parallel zero-conflict waves: `112 passed` backend pytest, `6/6` watcher unittest (`20.05 MB` RSS), `6/6` frontend vitest + live WS & MCP Chromium E2E, `verify_phase2.ps1` PASS (`230.37 MiB` total Docker RSS). | 2026-12-07 |
+| Daily startup check | 2026-12-07 | Completed Waves P3-5 & P3-6 (`T-026`..`T-028`): expressive voice mic animation, icon-only board refresh + 20s auto-sync, Done Archive vs 7-day Trash (`0008`), LRU Embedding Cache, Prompt Prefix Alignment, LLM Semantic Compaction + Nightly Memory Consolidation (`02:00`), and on-demand Telegram bridge tools. | 2026-12-08 |
 | Weekly retrospective | Not run | First working week started 2026-12-05 | 2026-12-12 |
 | Monthly review | Not run | First working month started 2026-12 | 2027-01-01 |
 
 ## Next action
-PO inspects Phase 2 live at `http://localhost:5173` (and optionally tests `hook_bridge.py` live WS push), then decides: push `feat/phase2-watcher-mcp` for PR (optional QA `G5-WBR`), install Windows Watcher via `install_windows.ps1`, or kick off Phase 3 (`Clean Tech Digest Maker-Critic & Self-Host Open-Source Packaging`).
+PO runs final live acceptance on `http://localhost:5173`, then authorizes pushing `feat/phase3-digest-rag-selfhost` + English PR and running `--live` benchmarks for `docs/BENCHMARKS.md`.

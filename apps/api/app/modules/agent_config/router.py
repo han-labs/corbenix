@@ -16,7 +16,7 @@ from app.modules.agent_config.schemas import (
     TestConnectionRequest,
     TestConnectionResponse,
 )
-from app.modules.agent_config.service import AgentConfigService
+from app.modules.agent_config.service import AgentConfigService, set_telegram_reload_hook
 
 router = APIRouter(
     prefix="/api/v1/agent-config",
@@ -54,7 +54,7 @@ async def test_agent_connection(
     session: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> TestConnectionResponse:
-    """Test a primary, backup, or STT provider connection with provided or stored key."""
+    """Test a primary, backup, STT, or embedding provider connection with provided or stored key."""
     return await AgentConfigService(
         session, settings=settings, user_id=settings.corbenix_default_user_id
     ).test_connection(payload)

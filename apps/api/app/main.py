@@ -10,6 +10,8 @@ from fastapi.responses import JSONResponse
 from app import agent_routers, core_routers
 from app.config import get_settings
 from app.core.db import check_db_health, engine
+from app.core.logging_config import configure_logging
+from app.modules.agent_chat import models as _agent_chat_models  # noqa: F401
 from app.modules.agent_config import models as _agent_config_models  # noqa: F401
 from app.modules.approvals import models as _approvals_models  # noqa: F401
 from app.modules.digest import models as _digest_models  # noqa: F401
@@ -34,11 +36,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 def create_app() -> FastAPI:
     """Construct and configure the Corbenix FastAPI application."""
+    configure_logging()
     settings = get_settings()
     app = FastAPI(
         title="Corbenix API",
         version=settings.app_version,
-        description="Honest Chief of Staff & Async Agent Control Tower",
+        description="Corbenix - Personal Work Sanctuary",
         lifespan=lifespan,
     )
 

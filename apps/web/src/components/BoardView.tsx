@@ -1,74 +1,37 @@
 import {
-  useEffect,
   useMemo,
-  useRef,
   useState,
   type DragEvent,
   type FormEvent,
-  type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import {
-  AlertCircle,
   AlertTriangle,
+  Archive,
   ArrowRight,
   Check,
   ChevronDown,
   ChevronUp,
   Clock,
-  FileText,
   GripVertical,
   Inbox,
-  Mic,
-  MicOff,
   MoveRight,
   Newspaper,
   Pencil,
   Pin,
   Plus,
+  RefreshCw,
   Search,
-  ShieldCheck,
-  Sparkles,
   Star,
   Sun,
   Terminal,
+  Trash2,
   X,
 } from "lucide-react";
-
-interface SpeechRecognitionAlternativeLike {
-  transcript: string;
-}
-
-interface SpeechRecognitionResultLike {
-  readonly length: number;
-  readonly isFinal: boolean;
-  [index: number]: SpeechRecognitionAlternativeLike | undefined;
-}
-
-interface SpeechRecognitionEventLike {
-  readonly results: {
-    readonly length: number;
-    [index: number]: SpeechRecognitionResultLike | undefined;
-  };
-}
-
-interface SpeechRecognitionInstance {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
-  onerror: ((event: { error?: string }) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
-
-type SpeechRecognitionConstructor = new () => SpeechRecognitionInstance;
-
-type SpeechWindow = Window & {
-  SpeechRecognition?: SpeechRecognitionConstructor;
-  webkitSpeechRecognition?: SpeechRecognitionConstructor;
-};
-import { useDigestFeedQuery, useTasksQuery } from "../api/hooks";
+import {
+  useDigestFeedQuery,
+  useTasksQuery,
+  useTrashedTasksQuery,
+} from "../api/hooks";
 import {
   LIFE_AREAS,
   LIFE_AREA_LABELS,
@@ -83,7 +46,6 @@ import {
   type WatcherSessionSummary,
 } from "../types/corbenix";
 import {
-  formatApprovalActionType,
   formatRelativeDeadline,
   formatVnDateTime,
   formatVnFullDate,
@@ -91,10 +53,11 @@ import {
   formatVnShortDate,
 } from "../utils/format";
 import { AreaBadge } from "./AreaBadge";
+import { LiodHubPopup } from "./LiodHubPopup";
+import { TrashModal } from "./TrashModal";
 import { WatcherStatusBadge } from "./WatcherStatusBadge";
 
 export type BoardColumnId = "priority" | "todo" | "in_progress" | "done";
-type BookmarkDrawerKind = "quick_capture" | "approvals" | null;
 
 interface ColumnDef {
   id: BoardColumnId;
@@ -139,6 +102,7 @@ interface BoardViewProps {
   dashboard: DashboardResponse;
   busyTaskId: string | null;
   isCreatingTask: boolean;
+  isRefreshingBoard?: boolean;
   isCapturingAi: boolean;
   captureError: string | null;
   captureResult: InboxCaptureResponse | null;
@@ -146,6 +110,7 @@ interface BoardViewProps {
   approvalError: string | null;
   showNewsWidget: boolean;
   onToggleNewsWidget: () => void;
+  onRefreshBoard?: () => void;
   onOpenRhythmPreview: () => void;
   onOpenDigestTab: () => void;
   onOpenDigestReader: (item: DigestItem) => void;
@@ -164,6 +129,7 @@ export function BoardView({
   dashboard,
   busyTaskId,
   isCreatingTask,
+  isRefreshingBoard = false,
   isCapturingAi,
   captureError,
   captureResult,
@@ -171,6 +137,7 @@ export function BoardView({
   approvalError,
   showNewsWidget,
   onToggleNewsWidget,
+  onRefreshBoard,
   onOpenRhythmPreview,
   onOpenDigestTab,
   onOpenDigestReader,
@@ -184,13 +151,7 @@ export function BoardView({
   dismissingSessionKey = null,
   onDismissWatcherSession,
 }: BoardViewProps) {
-  const [openBookmarkDrawer, setOpenBookmarkDrawer] = useState<BookmarkDrawerKind>(null);
   const [watcherExpanded, setWatcherExpanded] = useState(true);
-  const [captureText, setCaptureText] = useState("");
-  const [captureValidationError, setCaptureValidationError] = useState<string | null>(null);
-  const [isListening, setIsListening] = useState(false);
-  const [voiceStatusMessage, setVoiceStatusMessage] = useState<string | null>(null);
-  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
 
   const [selectedArea, setSelectedArea] = useState<LifeArea | "all">("all");
   const [searchTerm, setSearchTerm] = useState("");
@@ -211,38 +172,12 @@ export function BoardView({
   });
 
   const tasksQuery = useTasksQuery(undefined, true);
+  const trashQuery = useTrashedTasksQuery(true);
   const miniDigestQuery = useDigestFeedQuery(undefined, showNewsWidget);
-
-  useEffect(() => {
-    if (openBookmarkDrawer !== "quick_capture" && recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch {
-        // Ignore stop error on closed session
-      }
-      recognitionRef.current = null;
-      setIsListening(false);
-    }
-    if (!openBookmarkDrawer) return;
-    const onKeyDown = (e: globalThis.KeyboardEvent) => {
-      if (e.key === "Escape") setOpenBookmarkDrawer(null);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [openBookmarkDrawer]);
-
-  useEffect(() => {
-    return () => {
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.stop();
-        } catch {
-          // Ignore unmount stop error
-        }
-        recognitionRef.current = null;
-      }
-    };
-  }, []);
+  const [trashModalOpen, setTrashModalOpen] = useState(false);
+  const trashedCount = Array.isArray(trashQuery.data?.items)
+    ? trashQuery.data.items.length
+    : 0;
 
   const fallbackOpenTasks = useMemo<TaskSummary[]>(() => {
     const merged: TaskSummary[] = [...dashboard.tier1];
@@ -339,102 +274,6 @@ export function BoardView({
   const hasStale = dashboard.alerts.stale_tasks.length > 0;
   const totalAlerts = dashboard.alerts.overload_days.length + dashboard.alerts.stale_tasks.length;
 
-  const submitQuickCapture = async () => {
-    const trimmed = captureText.trim();
-    if (!trimmed) {
-      setCaptureValidationError("Vui lòng nhập nội dung hoặc liên kết cần ghi nhận.");
-      return;
-    }
-    setCaptureValidationError(null);
-    const ok = await onBrainDump(trimmed);
-    if (ok) {
-      setCaptureText("");
-    }
-  };
-
-  const handleCaptureSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    void submitQuickCapture();
-  };
-
-  const handleCaptureKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-      event.preventDefault();
-      if (!isCapturingAi) {
-        void submitQuickCapture();
-      }
-    }
-  };
-
-  const handleToggleVoice = () => {
-    if (isListening) {
-      try {
-        recognitionRef.current?.stop();
-      } catch {
-        // Ignore stop errors
-      }
-      recognitionRef.current = null;
-      setIsListening(false);
-      return;
-    }
-
-    const speechWindow = window as SpeechWindow;
-    const RecognitionCtor =
-      speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
-
-    if (!RecognitionCtor) {
-      setVoiceStatusMessage(
-        "Trình duyệt chưa hỗ trợ thu âm trực tiếp — sẵn sàng kết nối Whisper ở phase sau."
-      );
-      return;
-    }
-
-    try {
-      const recognition = new RecognitionCtor();
-      recognition.lang = "vi-VN";
-      recognition.continuous = false;
-      recognition.interimResults = false;
-
-      recognition.onresult = (event) => {
-        const chunks: string[] = [];
-        for (let i = 0; i < event.results.length; i += 1) {
-          const chunk = event.results[i]?.[0]?.transcript?.trim();
-          if (chunk) chunks.push(chunk);
-        }
-        if (chunks.length > 0) {
-          const transcript = chunks.join(" ");
-          setCaptureText((prev) => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript));
-          setCaptureValidationError(null);
-          setVoiceStatusMessage(null);
-        }
-      };
-
-      recognition.onerror = () => {
-        setIsListening(false);
-        recognitionRef.current = null;
-        setVoiceStatusMessage(
-          "Không thể thu âm từ micro lúc này — bạn vẫn có thể nhập tay hoặc nhấn Enter để lưu."
-        );
-      };
-
-      recognition.onend = () => {
-        setIsListening(false);
-        recognitionRef.current = null;
-      };
-
-      recognitionRef.current = recognition;
-      setVoiceStatusMessage(null);
-      setIsListening(true);
-      recognition.start();
-    } catch {
-      setIsListening(false);
-      recognitionRef.current = null;
-      setVoiceStatusMessage(
-        "Trình duyệt chưa hỗ trợ thu âm trực tiếp — sẵn sàng kết nối Whisper ở phase sau."
-      );
-    }
-  };
-
   const getMovePatch = (targetCol: BoardColumnId): TaskUpdateInput => {
     switch (targetCol) {
       case "priority":
@@ -502,13 +341,13 @@ export function BoardView({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-20">
       {/* Top Corbenic Castle Watercolor Header Banner */}
       <header className="codex-card relative overflow-hidden min-h-[118px]">
         <img
-          src="/corbenic-banner.jpg"
+          src="/corbenic-login-bg.jpg"
           alt="Minh họa màu nước lâu đài Corbenic bên hồ"
-          className="absolute inset-0 w-full h-full object-cover object-right pointer-events-none"
+          className="absolute inset-0 w-full h-full object-cover object-[25%_38%] pointer-events-none"
         />
         <div
           className="absolute inset-0 pointer-events-none"
@@ -558,7 +397,7 @@ export function BoardView({
 
       {watcherSessions.length > 0 && (
         <section
-          aria-label="Trạm tác tử cục bộ"
+          aria-label="Trạm Agent cục bộ"
           className="codex-card bg-vellum px-4 py-3 space-y-2.5"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -566,7 +405,7 @@ export function BoardView({
               <span className="inline-flex h-2 w-2 rounded-full bg-olive-ink shrink-0" aria-hidden="true" />
               <Terminal className="w-4 h-4 text-forest-ink shrink-0" aria-hidden="true" />
               <h2 className="font-serif text-[16px] font-semibold text-iron-ink">
-                Trạm tác tử cục bộ
+                Trạm Agent cục bộ
               </h2>
               <span className="rounded-full border border-aged-stone bg-parchment px-2.5 py-0.5 text-[12px] font-medium text-iron-ink tabular-nums">
                 {watcherSessions.length} phiên đang hoạt động
@@ -709,6 +548,46 @@ export function BoardView({
                 className="w-full rounded-xl border border-aged-stone bg-white/85 pl-9 pr-3 py-1.5 text-sm text-iron-ink placeholder:text-muted-stone/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
               />
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                onRefreshBoard?.();
+                void tasksQuery.refetch();
+                void trashQuery.refetch();
+              }}
+              aria-label="Làm mới bảng việc"
+              title="Làm mới bảng việc"
+              className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-xl border border-aged-stone bg-white/85 hover:bg-parchment text-forest-ink transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
+            >
+              <RefreshCw
+                className={`w-4 h-4 ${
+                  isRefreshingBoard || tasksQuery.isFetching
+                    ? "animate-spin text-forest-moss"
+                    : ""
+                }`}
+                aria-hidden="true"
+              />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTrashModalOpen(true)}
+              aria-label={
+                trashedCount > 0
+                  ? `Thùng rác (tự xóa sau 7 ngày) — ${trashedCount} mục`
+                  : "Thùng rác (tự xóa sau 7 ngày)"
+              }
+              title="Thùng rác"
+              className="relative inline-flex h-[34px] w-[34px] items-center justify-center rounded-xl border border-aged-stone bg-white/85 hover:bg-parchment text-muted-stone hover:text-crimson-ink transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
+            >
+              <Trash2 className="w-4 h-4" aria-hidden="true" />
+              {trashedCount > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full border border-aged-stone bg-ochre text-[11px] font-semibold text-white flex items-center justify-center tabular-nums">
+                  {trashedCount}
+                </span>
+              )}
+            </button>
           </div>
         </div>
 
@@ -953,7 +832,7 @@ export function BoardView({
                                   <MoveRight className="w-3 h-3" aria-hidden="true" />
                                 </button>
                               )}
-                              {column.id !== "done" && (
+                              {column.id !== "done" ? (
                                 <button
                                   type="button"
                                   disabled={isBusy}
@@ -963,6 +842,19 @@ export function BoardView({
                                   className="p-1 rounded-md border border-olive/50 bg-olive-tint hover:bg-olive-ink text-olive-ink hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-olive-ink"
                                 >
                                   <Check className="w-3 h-3" aria-hidden="true" />
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    void onQuickPatchTask(task.id, { status: "archived" })
+                                  }
+                                  title="Ẩn khỏi cột Đã xong (giữ vào lưu trữ cho tổng kết & Liod)"
+                                  aria-label={`Lưu trữ khỏi cột Đã xong "${task.title}"`}
+                                  className="p-1 rounded-md border border-olive/50 bg-olive-tint hover:bg-forest-moss text-olive-ink hover:text-sidebar-ink cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
+                                >
+                                  <Archive className="w-3 h-3" aria-hidden="true" />
                                 </button>
                               )}
                             </div>
@@ -1087,255 +979,20 @@ export function BoardView({
         )}
       </div>
 
-      {/* Two Equal-Sized Right-Edge Vertical Vintage Book-Bookmark Tabs */}
-      <div
-        aria-label="Thanh đánh dấu nhanh"
-        className="fixed right-0 bottom-8 z-30 flex flex-col items-end gap-2"
-      >
-        <button
-          type="button"
-          onClick={() =>
-            setOpenBookmarkDrawer((prev) =>
-              prev === "quick_capture" ? null : "quick_capture"
-            )
-          }
-          aria-expanded={openBookmarkDrawer === "quick_capture"}
-          className={`w-[164px] h-[44px] inline-flex items-center justify-between gap-2 rounded-l-xl border-[1.5px] border-r-0 px-3.5 text-sm font-medium whitespace-nowrap shadow-codex transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-plum-ink ${
-            openBookmarkDrawer === "quick_capture"
-              ? "bg-plum text-white border-plum-ink"
-              : "bg-plum-tint text-plum-ink border-aged-stone hover:bg-plum hover:text-white"
-          }`}
-        >
-          <span className="inline-flex items-center gap-2">
-            <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>Nhập nhanh</span>
-          </span>
-        </button>
+      {/* Unified Circular Floating Liod Command Hub Popup (Chat Liod + Nhập nhanh + Chờ duyệt) */}
+      <LiodHubPopup
+        activeApprovals={activeApprovals}
+        isCapturingAi={isCapturingAi}
+        captureError={captureError}
+        captureResult={captureResult}
+        resolvingApprovalId={resolvingApprovalId}
+        approvalError={approvalError}
+        onBrainDump={onBrainDump}
+        onResolveApproval={onResolveApproval}
+        onInspectRaw={onInspectRaw}
+      />
 
-        <button
-          type="button"
-          onClick={() =>
-            setOpenBookmarkDrawer((prev) => (prev === "approvals" ? null : "approvals"))
-          }
-          aria-expanded={openBookmarkDrawer === "approvals"}
-          className={`w-[164px] h-[44px] inline-flex items-center justify-between gap-2 rounded-l-xl border-[1.5px] border-r-0 px-3.5 text-sm font-medium whitespace-nowrap shadow-codex transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ochre-ink ${
-            openBookmarkDrawer === "approvals"
-              ? "bg-ochre text-white border-ochre-ink"
-              : "bg-ochre-tint text-ochre-ink border-aged-stone hover:bg-ochre hover:text-white"
-          }`}
-        >
-          <span className="inline-flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>Chờ duyệt</span>
-          </span>
-          {activeApprovals.length > 0 && (
-            <span className="inline-flex items-center justify-center rounded-full bg-ivory text-ochre-ink border border-ochre/60 px-2 py-0.5 text-[13px] font-semibold tabular-nums">
-              {activeApprovals.length}
-            </span>
-          )}
-        </button>
-      </div>
-
-      {/* Right Slide-Over Drawer for Bookmark #1 (Nhập nhanh) & Bookmark #2 (Chờ duyệt) */}
-      {openBookmarkDrawer && (
-        <div
-          className="fixed inset-0 z-40 flex justify-end bg-iron-ink/40"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="bookmark-drawer-heading"
-          onClick={() => setOpenBookmarkDrawer(null)}
-        >
-          <div
-            className="bg-ivory border-l-[1.5px] border-aged-stone w-full max-w-md h-full flex flex-col shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-aged-stone bg-parchment/55">
-              <div className="flex items-center gap-2">
-                {openBookmarkDrawer === "quick_capture" ? (
-                  <Sparkles className="w-5 h-5 text-plum-ink" aria-hidden="true" />
-                ) : (
-                  <ShieldCheck className="w-5 h-5 text-ochre-ink" aria-hidden="true" />
-                )}
-                <h2
-                  id="bookmark-drawer-heading"
-                  className="font-serif text-[20px] font-semibold text-iron-ink"
-                >
-                  {openBookmarkDrawer === "quick_capture"
-                    ? "Nhập nhanh"
-                    : `Chờ duyệt (${activeApprovals.length})`}
-                </h2>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setOpenBookmarkDrawer(null)}
-                aria-label="Đóng ngăn kéo"
-                className="p-1.5 rounded-lg text-muted-stone hover:text-iron-ink hover:bg-aged-stone/40 cursor-pointer"
-              >
-                <X className="w-4 h-4" aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="p-6 overflow-y-auto flex-1 space-y-4">
-              {openBookmarkDrawer === "quick_capture" ? (
-                <>
-                  <form onSubmit={handleCaptureSubmit} className="space-y-3" noValidate>
-                    <label htmlFor="bookmark-capture-textarea" className="sr-only">
-                      Nhập nhanh công việc, ghi chú hoặc đường dẫn
-                    </label>
-                    <textarea
-                      id="bookmark-capture-textarea"
-                      rows={5}
-                      autoFocus
-                      value={captureText}
-                      onChange={(e) => {
-                        setCaptureText(e.target.value);
-                        if (captureValidationError) setCaptureValidationError(null);
-                      }}
-                      onKeyDown={handleCaptureKeyDown}
-                      placeholder="Nhập nhanh công việc, ghi chú hoặc đường dẫn cần lưu..."
-                      className="w-full rounded-xl border-[1.5px] border-aged-stone bg-white/90 px-4 py-3 text-sm text-iron-ink placeholder:text-muted-stone/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss resize-y"
-                    />
-                    <p className="text-[12px] text-muted-stone">
-                      Nhấn Enter để AI tự xếp vào cột · Shift+Enter xuống dòng
-                    </p>
-
-                    {voiceStatusMessage && (
-                      <p
-                        role="status"
-                        className="rounded-xl border border-aged-stone bg-parchment/70 px-3.5 py-2 text-[13px] text-iron-ink"
-                      >
-                        {voiceStatusMessage}
-                      </p>
-                    )}
-
-                    {(captureValidationError || captureError) && (
-                      <div
-                        role="alert"
-                        className="flex items-start gap-2 rounded-xl border border-wax-crimson/45 bg-crimson-tint px-3.5 py-2.5 text-sm text-crimson-ink"
-                      >
-                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-                        <span>{captureValidationError ?? captureError}</span>
-                      </div>
-                    )}
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        aria-pressed={isListening}
-                        onClick={handleToggleVoice}
-                        className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-sm font-medium transition-colors cursor-pointer shrink-0 ${
-                          isListening
-                            ? "border-wax-crimson bg-crimson-tint text-crimson-ink animate-pulse"
-                            : "border-aged-stone bg-vellum hover:bg-parchment text-iron-ink"
-                        }`}
-                      >
-                        {isListening ? (
-                          <MicOff className="w-4 h-4" aria-hidden="true" />
-                        ) : (
-                          <Mic className="w-4 h-4 text-plum-ink" aria-hidden="true" />
-                        )}
-                        <span>{isListening ? "Đang nghe..." : "Giọng nói"}</span>
-                      </button>
-
-                      <button
-                        type="submit"
-                        disabled={isCapturingAi}
-                        className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-plum hover:bg-plum-ink disabled:opacity-60 text-white px-4 py-2.5 text-sm font-medium shadow-codex transition-colors cursor-pointer"
-                      >
-                        <Sparkles className="w-4 h-4" aria-hidden="true" />
-                        <span>{isCapturingAi ? "Đang tách việc..." : "Tự sắp vào bảng (AI)"}</span>
-                      </button>
-                    </div>
-                  </form>
-
-                  {captureResult && (
-                    <div
-                      role="status"
-                      className="rounded-xl border border-olive/50 bg-olive-tint p-4 space-y-2 text-sm text-olive-ink"
-                    >
-                      <p>{captureResult.summary_message}</p>
-                      <button
-                        type="button"
-                        onClick={() => onInspectRaw(captureResult.raw_id)}
-                        className="inline-flex items-center gap-1.5 font-semibold underline cursor-pointer"
-                      >
-                        <FileText className="w-4 h-4" aria-hidden="true" />
-                        <span>Xem tin nhắn gốc</span>
-                      </button>
-                    </div>
-                  )}
-                </>
-              ) : (
-                <>
-                  {approvalError && (
-                    <div
-                      role="alert"
-                      className="flex items-start gap-2 rounded-xl border border-wax-crimson/45 bg-crimson-tint px-3.5 py-2.5 text-sm text-crimson-ink"
-                    >
-                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-                      <span>{approvalError}</span>
-                    </div>
-                  )}
-
-                  {activeApprovals.length === 0 ? (
-                    <p className="rounded-xl border border-dashed border-aged-stone bg-vellum/50 p-6 text-center text-sm text-muted-stone">
-                      Không có đề xuất nào đang chờ duyệt.
-                    </p>
-                  ) : (
-                    <ul className="space-y-3">
-                      {activeApprovals.map((approval) => {
-                        const isResolving =
-                          approval.status === "resolving" || resolvingApprovalId === approval.id;
-                        return (
-                          <li
-                            key={approval.id}
-                            className="rounded-xl border-[1.5px] border-ochre/65 bg-ochre-tint/45 p-4 space-y-3"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
-                              <span className="inline-flex rounded-md border border-ochre/45 bg-ivory px-2 py-0.5 font-medium text-ochre-ink">
-                                {formatApprovalActionType(approval.action_type)}
-                              </span>
-                              <span className="text-muted-stone tabular-nums">
-                                Hết hạn: {formatVnDateTime(approval.expires_at)}
-                              </span>
-                            </div>
-
-                            <p className="text-sm font-medium text-iron-ink break-words">
-                              {approval.summary_text}
-                            </p>
-
-                            <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                disabled={isResolving}
-                                onClick={() => onResolveApproval(approval.id, "approved")}
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-olive-ink hover:opacity-90 disabled:opacity-50 px-3.5 py-1.5 text-sm font-medium text-white cursor-pointer"
-                              >
-                                <Check className="w-4 h-4" aria-hidden="true" />
-                                <span>{isResolving ? "Đang xử lý..." : "Duyệt"}</span>
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isResolving}
-                                onClick={() => onResolveApproval(approval.id, "rejected")}
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-wax-crimson/50 bg-ivory hover:bg-crimson-tint disabled:opacity-50 px-3.5 py-1.5 text-sm font-medium text-crimson-ink cursor-pointer"
-                              >
-                                <X className="w-4 h-4" aria-hidden="true" />
-                                <span>Từ chối</span>
-                              </button>
-                            </div>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      <TrashModal isOpen={trashModalOpen} onClose={() => setTrashModalOpen(false)} />
     </div>
   );
 }

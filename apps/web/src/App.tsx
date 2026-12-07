@@ -23,6 +23,7 @@ import {
 } from "./api/hooks";
 import { useWatchdogWebSocket } from "./hooks/useWatchdogWebSocket";
 import { AgentConfigView } from "./components/AgentConfigView";
+import { AgentStationView } from "./components/AgentStationView";
 import { AuthGate } from "./components/AuthGate";
 import { BoardView } from "./components/BoardView";
 import { CardDetailModal } from "./components/CardDetailModal";
@@ -170,7 +171,7 @@ export function App() {
       watchdog.removeLocalSession(sessionKey);
     } catch (err) {
       setActionError(
-        err instanceof Error ? err.message : "Không thể xóa phiên tác tử cục bộ."
+        err instanceof Error ? err.message : "Không thể xóa phiên agent cục bộ."
       );
     } finally {
       setDismissingSessionKey((curr) => (curr === sessionKey ? null : curr));
@@ -362,6 +363,7 @@ export function App() {
               dashboard={dashboard}
               busyTaskId={busyTaskId}
               isCreatingTask={createTaskMutation.isPending}
+              isRefreshingBoard={dashboardQuery.isFetching}
               isCapturingAi={quickCaptureMutation.isPending}
               captureError={captureError}
               captureResult={captureResult}
@@ -369,6 +371,9 @@ export function App() {
               approvalError={approvalError}
               showNewsWidget={showNewsWidget}
               onToggleNewsWidget={handleToggleNewsWidget}
+              onRefreshBoard={() => {
+                void dashboardQuery.refetch();
+              }}
               onOpenRhythmPreview={() => setRhythmOpen(true)}
               onOpenDigestTab={() => setActiveView("digest")}
               onOpenDigestReader={handleOpenDigestReader}
@@ -395,9 +400,8 @@ export function App() {
             <DigestView onOpenDigestReader={handleOpenDigestReader} />
           )}
 
-          {activeView === "monitor" && (
-            <MonitorView
-              onOpenAgentConfig={() => setActiveView("agent_config")}
+          {activeView === "agent_station" && (
+            <AgentStationView
               watcherSessions={watchdog.sessions}
               watcherConnectionState={watchdog.connectionState}
               dismissingSessionKey={dismissingSessionKey}
@@ -405,6 +409,10 @@ export function App() {
                 void handleDismissWatcherSession(sessionKey)
               }
             />
+          )}
+
+          {activeView === "monitor" && (
+            <MonitorView onOpenAgentConfig={() => setActiveView("agent_config")} />
           )}
         </div>
       </main>

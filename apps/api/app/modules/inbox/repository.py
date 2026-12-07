@@ -23,7 +23,7 @@ _LIST_OPEN_TASKS_SQL = text(
     """
     SELECT id, title, life_area, status, due_at
     FROM tasks
-    WHERE user_id = :user_id AND status = 'open'
+    WHERE user_id = :user_id AND status = 'open' AND deleted_at IS NULL
     ORDER BY last_touched_at DESC, created_at DESC, id ASC
     LIMIT 100
     """
@@ -55,11 +55,12 @@ _INSERT_TASK_SQL = text(
 
 _DELETE_TASK_SQL = text(
     """
-    DELETE FROM tasks
-    WHERE id = :task_id AND user_id = :user_id
+    UPDATE tasks
+    SET deleted_at = :now, tier1_pinned_at = NULL, updated_at = :now
+    WHERE id = :task_id AND user_id = :user_id AND deleted_at IS NULL
     RETURNING id
     """
-).bindparams(_TASK_ID_PARAM, _USER_PARAM)
+).bindparams(_TASK_ID_PARAM, _USER_PARAM, bindparam("now", type_=DateTime(timezone=True)))
 
 
 async def get_by_external_message_id(
@@ -218,7 +219,7 @@ async def apply_approved_task_mutation(
     if action_type == "delete_task":
         deleted = (
             await session.execute(
-                _DELETE_TASK_SQL, {"task_id": target_task_id, "user_id": user_id}
+                _DELETE_TASK_SQL, {"task_id": target_task_id, "user_id": user_id, "now": now}
             )
         ).scalar_one_or_none()
         return deleted is not None
@@ -251,7 +252,7 @@ async def apply_approved_task_mutation(
 
     stmt = text(
         f"UPDATE tasks SET {', '.join(updates)} "
-        "WHERE id = :task_id AND user_id = :user_id RETURNING id"
+        "WHERE id = :task_id AND user_id = :user_id AND deleted_at IS NULL RETURNING id"
     )
     updated = (await session.execute(stmt, params)).scalar_one_or_none()
     return updated is not None

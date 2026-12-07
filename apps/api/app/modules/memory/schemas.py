@@ -1,4 +1,4 @@
-"""Pydantic v2 schemas for the memory / context module."""
+"""Pydantic v2 schemas for the memory / document RAG module (Contract v3.0)."""
 
 from datetime import datetime
 from typing import Literal
@@ -59,3 +59,65 @@ class ContextItemSchema(BaseModel):
     life_area: LifeAreaLiteral
     score: float | None = None
     created_at: datetime | None = None
+
+
+class DocumentUploadResponse(BaseModel):
+    """Summary and persisted chunks returned by `POST /api/v1/context-items/upload-document`."""
+
+    filename: str
+    file_type: Literal["pdf", "md", "txt"]
+    page_count: int
+    chunks_created: int
+    total_chars: int
+    estimated_tokens: int
+    items: list[ContextItemSchema]
+
+
+class ContextAskRequest(BaseModel):
+    """Request payload for cited Document RAG Q&A."""
+
+    question: str = Field(min_length=1, max_length=1000)
+    task_id: uuid.UUID | None = None
+    life_area: LifeAreaLiteral | None = None
+    top_k: int = Field(default=5, ge=1, le=10)
+    max_context_tokens: int = Field(default=1600, ge=300, le=4000)
+
+    @field_validator("question")
+    @classmethod
+    def _non_blank_question(cls, v: str) -> str:
+        trimmed = v.strip()
+        if not trimmed:
+            raise ValueError("Câu hỏi không được để trống.")
+        return trimmed
+
+
+class ContextCitationSchema(BaseModel):
+    """Source chunk citation included in a Document RAG answer."""
+
+    item_id: uuid.UUID
+    title: str
+    excerpt: str
+    source_url: str | None = None
+    score: float
+    matched_by: list[str]
+
+
+class TokenBudgetStatsSchema(BaseModel):
+    """Context-window packing statistics for observability."""
+
+    used_tokens: int
+    budget_tokens: int
+    chunks_used: int
+    chunks_dropped: int
+
+
+class ContextAskResponse(BaseModel):
+    """Grounded Document RAG response with citations and token budget telemetry."""
+
+    question: str
+    answer: str
+    citations: list[ContextCitationSchema]
+    token_budget: TokenBudgetStatsSchema
+    provider: str
+    model: str
+    latency_ms: int

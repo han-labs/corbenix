@@ -92,8 +92,46 @@ def extract_urls(text: str) -> list[str]:
     return list(seen)
 
 
+_HEADER_INTRO_RE = re.compile(
+    r"\b(?:co\s+\d+\s+(?:task|viec|cong viec|dau viec|muc)|danh sach|can lam)\b",
+    re.IGNORECASE,
+)
+
+
+def extract_shared_header(raw_text: str) -> tuple[str | None, str | None]:
+    """Detect an introductory list header line (e.g. 'hôm nay tôi có 3 task:') and its due phrase."""
+    lines = [ln.strip() for ln in (raw_text or "").splitlines() if ln.strip()]
+    if len(lines) < 2:
+        return None, None
+    first = lines[0]
+    if re.match(r"^(?:\d{1,2}[.)]|[-*•])\s+", first):
+        return None, None
+    if URL_RE.search(first):
+        return None, None
+
+    folded_first = normalize_text(first)
+    looks_like_header = first.endswith(":") or bool(_HEADER_INTRO_RE.search(folded_first))
+    if not looks_like_header:
+        return None, None
+    return first, _extract_due_phrase_from_clause(first)
+
+
+def _strip_leading_header_line(text: str, header_line: str) -> str:
+    kept: list[str] = []
+    skipped = False
+    for raw_ln in text.splitlines():
+        if not skipped and raw_ln.strip() == header_line:
+            skipped = True
+            continue
+        kept.append(raw_ln)
+    return "\n".join(kept)
+
+
 def split_clauses(text: str) -> list[str]:
     """Split messy multi-item Vietnamese input into non-empty semantic clauses."""
+    header_line, _ = extract_shared_header(text)
+    source = _strip_leading_header_line(text, header_line) if header_line else text
+
     url_tokens: dict[str, str] = {}
 
     def _mask_url(match: re.Match[str]) -> str:
@@ -101,7 +139,7 @@ def split_clauses(text: str) -> list[str]:
         url_tokens[placeholder] = match.group(0)
         return placeholder
 
-    masked = URL_RE.sub(_mask_url, text)
+    masked = URL_RE.sub(_mask_url, source)
     # Split on newlines, semicolons, numbered list prefixes, bullets, and Vietnamese connectors
     masked = re.sub(r"(?:^|\s)\d{1,2}[.)]\s+", "\n", masked)
     masked = re.sub(r"(?:^|\n)\s*[-*•]\s+", "\n", masked)
@@ -156,6 +194,13 @@ def _extract_time_parts(folded: str, default_hour: int = 17, default_minute: int
     if "toi" in folded:
         return 20, 0
     return default_hour, default_minute
+
+
+def _has_explicit_time_or_period(folded: str) -> bool:
+    return bool(
+        TIME_RE.search(folded)
+        or any(tok in folded for tok in (" sang ", " trua ", " chieu ", " toi "))
+    )
 
 
 def resolve_vietnamese_due_date(
@@ -256,6 +301,8 @@ def resolve_vietnamese_due_date(
         return None, True
 
     hr, mn = _extract_time_parts(folded, default_hour=default_hr)
+    if target_date == today and not _has_explicit_time_or_period(folded):
+        hr, mn = (17, 0) if local_now.hour < 17 else (23, 59)
     return datetime.combine(target_date, time(hr, mn), tzinfo=tz).astimezone(UTC), False
 
 
@@ -356,20 +403,50 @@ def validate_and_normalize_extraction(
     now_utc: datetime,
     tz_name: str = "Asia/Ho_Chi_Minh",
 ) -> tuple[NormalizedCapturePlan, list[str]]:
-    """Apply Lossless Guardrail, injection fence, and deterministic date/target resolution."""
+    """Apply Lossless Guardrail, header-date inheritance, injection fence, and target resolution."""
     injection_blocked = detect_prompt_injection(raw_text, source_channel)
-    missing = find_missing_anchors(raw_text, extraction)
+    header_line, header_due_phrase = extract_shared_header(raw_text)
+
+    # Filter accidental fake task created solely from a pure list header line
+    filtered_tasks = list(extraction.tasks)
+    if header_line and len(filtered_tasks) > 1:
+        header_norm = normalize_text(header_line.rstrip(":")).strip()
+        non_header = [
+            t for t in filtered_tasks if normalize_text(t.title.rstrip(":")).strip() != header_norm
+        ]
+        if non_header:
+            filtered_tasks = non_header
+
+    effective_extraction = CaptureExtractionResult(
+        tasks=filtered_tasks,
+        context_items=list(extraction.context_items),
+        mutations=list(extraction.mutations),
+    )
+
+    missing = find_missing_anchors(raw_text, effective_extraction)
     if missing:
         return NormalizedCapturePlan(injection_blocked=injection_blocked), missing
 
+    header_due_at: datetime | None = None
+    header_ambiguous = False
+    if header_due_phrase:
+        header_due_at, header_ambiguous = resolve_vietnamese_due_date(
+            header_due_phrase, None, raw_text, now_utc, tz_name
+        )
+
     norm_tasks: list[NormalizedTaskCandidate] = []
-    for item in extraction.tasks:
+    for item in effective_extraction.tasks:
         due_at, ambiguous = resolve_vietnamese_due_date(
             item.due_phrase, item.due_iso_vn, raw_text, now_utc, tz_name
         )
+        resolved_phrase = item.due_phrase
+        if due_at is None and not ambiguous and header_due_at is not None:
+            due_at = header_due_at
+            ambiguous = header_ambiguous
+            resolved_phrase = item.due_phrase or header_due_phrase
         desc = item.description
-        if ambiguous and item.due_phrase:
-            note = f"Cần xác nhận hạn chót: '{item.due_phrase}'"
+        if ambiguous and resolved_phrase:
+            note = f"Cần xác nhận hạn chót: '{resolved_phrase}'"
             desc = f"{desc}\n{note}".strip() if desc else note
         norm_tasks.append(
             NormalizedTaskCandidate(
@@ -377,7 +454,7 @@ def validate_and_normalize_extraction(
                 description=desc,
                 life_area=item.life_area,
                 due_at=due_at,
-                due_phrase=item.due_phrase,
+                due_phrase=resolved_phrase,
                 ambiguous_date=ambiguous,
             )
         )
@@ -532,6 +609,7 @@ def _rule_based_capture(variables: dict[str, Any]) -> str:
     context_items: list[dict[str, Any]] = []
     mutations: list[dict[str, Any]] = []
     seen_urls: set[str] = set()
+    _, header_due_phrase = extract_shared_header(combined)
 
     for clause in split_clauses(combined):
         folded = normalize_text(clause)
@@ -586,7 +664,7 @@ def _rule_based_capture(variables: dict[str, Any]) -> str:
             continue
 
         task_title = text_wo_url or clause
-        due_phrase = _extract_due_phrase_from_clause(clause)
+        due_phrase = _extract_due_phrase_from_clause(clause) or header_due_phrase
         tasks.append(
             {
                 "title": task_title[:500],

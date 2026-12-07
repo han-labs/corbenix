@@ -1,129 +1,145 @@
-<p align="center">
-  <img src="assets/logo-corbenix-official.jpg" alt="Corbenix Official Castle Crest Logo" width="112" />
-</p>
+# Corbenix
 
-<h1 align="center">Corbenix</h1>
+**Honest Chief of Staff & Async Agent Control Tower** — a self-hosted, single-user AI engineering workstation built around one transparent core rule: **deterministic operational state in PostgreSQL, probabilistic synthesis strictly bounded in LangGraph & YAML prompts**.
 
-<p align="center">
-  <strong>Honest Chief of Staff &amp; Local-First Personal Command Workspace</strong><br />
-  <strong>Created by Huynh Gia Han</strong> · Licensed under <a href="LICENSE">Apache 2.0</a>
-</p>
+- **License:** [Apache License 2.0](LICENSE) with mandatory attribution and brand asset rules in [NOTICE](NOTICE).
+- **Author & Copyright:** Copyright 2026 **Huynh Gia Han** ([https://github.com/han-labs/corbenix](https://github.com/han-labs/corbenix)).
 
 ---
 
-Corbenix is a local-first personal Chief of Staff built to eliminate dropped messages, false priority bloat, and unsafe autonomous edits. It combines a FastAPI + LangGraph Modular Monolith, PostgreSQL 16 + `pgvector` hybrid memory, a Telegram Long Polling capture/approval adapter, and a calm Vietnamese Medieval–Vintage PWA Dashboard (`Hôm nay`, `Tất cả việc`, `Chờ duyệt`, `Trạm tác tử`, `Thống kê`).
+## Core Capabilities
 
-## Phase 1 Core Capabilities
+### Phase 1 — Lossless Inbox, Deterministic Planning & Hybrid Memory
+- **Lossless Multimodal Inbox:** Every quick capture (text, voice audio, image, Telegram message) writes an immutable `InboxRaw` row before LangGraph extraction runs (`AsyncPostgresSaver` checkpoints). Destructive mutations or deletes always pause cleanly via Human-in-the-Loop (`PendingApproval` with 24h TTL) across API restarts.
+- **Deterministic SQL Planning Dashboard:** Tier 1 daily focus slots, Tier 2 backlog triage, overload warnings, and stale-task surfacing are computed strictly in SQL queries (`PlanningService`), never hallucinated by an LLM.
+- **Vietnamese + Technical Hybrid RAG Memory:** Combines PostgreSQL GIN full-text search using `corbenix_unaccent` with 768-d `pgvector` HNSW cosine search fused by Reciprocal Rank Fusion (`k = 60`).
+- **FinOps & Traceability:** Every LLM call records provider, model, SHA-256 prompt template version, latency, token counts, and estimated USD spend against `MONTHLY_BUDGET_USD`.
 
-1. **Zero-Drop Lossless Capture (`inbox_raw` First):**
-   - Captures messy multi-item Vietnamese text, URLs, forwarded notes, voice recordings (Whisper), and screenshots via Telegram Bot (`TELEGRAM_ALLOWED_USER_ID` allowlist) or Web Quick Capture (`POST /api/v1/inbox/capture`).
-   - Persists the raw message in PostgreSQL **before** any LLM call and includes a deterministic **Lossless Guardrail** (single repair retry + fail-open raw-backed task). Inspect original sources anytime via **`Xem tin nhắn gốc`**.
-2. **Deterministic Today Priority + 100% 4-Area Ledger:**
-   - Strictly separates deterministic SQL sorting from probabilistic LLM drafting: top **3 việc ưu tiên hôm nay** (manual pin → overdue → important & due ≤ 48h → earliest due → important → oldest) paired with LLM 2–5 minute **`Gợi ý bước đầu`** and **`Tài liệu liên quan`**, plus 100% of remaining tasks organized across 4 fixed life areas (*Công việc, Học tập, Dự án cá nhân, Đời sống*).
-   - Conditional SQL alerts flag deadline overload (≥ 3 tasks on the same Vietnam calendar day) and untouched stale tasks (> 5 days).
-3. **Vietnamese Hybrid Memory Search:**
-   - Combines `unaccent` + `simple` PostgreSQL full-text search with 768-dimensional `pgvector` HNSW cosine similarity and Reciprocal Rank Fusion (`RRF k=60`).
-4. **Durable Human-in-the-Loop Approvals (`Chờ duyệt`):**
-   - Risky mutations requested via chat/AI (edit, delete, or reschedule existing tasks) pause via LangGraph `interrupt()` and checkpoint into PostgreSQL (`AsyncPostgresSaver`), surviving API container restarts and resolving idempotently via Web UI or Telegram Inline Keyboard. Direct manual Web UI actions remain instant (with a delete confirmation modal).
-5. **Versioned Prompts, Cost Ledger (`$5/month` target) & Offline Eval Gate:**
-   - YAML Prompt Registry (`apps/api/app/prompts/*.yaml`) + OTel-compatible `agent_traces` and `llm_usage_logs` (`Thống kê`), plus offline `StubProvider` zero-spend mode alongside Gemini / Groq / OpenRouter routing.
-6. **Honest Phase-2 Standby (`Trạm tác tử`):**
-   - Windows desktop coding agent hooks (`apps/watcher`) activate in Phase 2; Phase 1 honestly shows standby mode without simulating fake agent sessions.
+### Phase 2 — Agent Control Tower (Watchdog, Bidirectional MCP & Runtime LLM Config)
+- **Windows Agent Watchdog:** Lightweight stdlib-only local daemon (`apps/watcher/daemon.py`, `< 30 MB` RSS) and IDE/CLI hook bridge (`apps/watcher/hook_bridge.py`) reporting Antigravity/Codex/Claude session states over WebSocket (`4401` token validation, heartbeat keepalive, anti-spam dedup/cooldown).
+- **Bidirectional MCP (Model Context Protocol `2025-03-26`):**
+  - **Corbenix MCP Server** (`/mcp` Streamable HTTP and `apps.modules.mcp.stdio_bridge`) exposes safe read tools (`list_tier1_tasks`, `search_context`, `get_task_detail`), heartbeat updates (`report_agent_progress`), and HITL write proposals (`propose_task_update`).
+  - **External MCP Client Policy** (`apps/api/mcp_servers.json` / `CORBENIX_MCP_SERVERS_PATH`) enforces **default-deny**: only explicitly allowlisted `read_tools` run automatically; `write_tools` and unlisted tools require human approval (`ApprovalRequiredError`), with secrets resolved solely via env var names (`headers_env`).
+- **Runtime LLM & Sandbox Console:** Configure primary + ordered backup providers (`gemini`, `groq`, `openrouter`, or local/self-hosted `openai_compatible` such as Ollama) and test prompt sandboxes in Settings without restarting containers, plus optional Trello board sync.
+
+### Phase 3 — AI Tech Digest, Document RAG & Open-Source Packaging
+- **Curated AI Tech Digest:** Fetches whitelisted RSS/Atom engineering blogs, deduplicates semantically by embedding similarity, rejects clickbait/drama deterministically (`classify_drama_clickbait`), and verifies factual/URL/metric grounding through a bounded **Maker–Critic** LangGraph loop (`max_revisions=1`) with Saved Bookmarks and Reader drawer.
+- **Document RAG & Token Budget:** Uploads `.pdf` (`pypdf`), `.md`/`.markdown`, and `.txt` files (`<= 10 MiB`), extracts overlapping `900`-char (`150`-char overlap) citation-aware chunks preserving PDF page numbers and Markdown headings, and answers grounded questions within Unicode/Vietnamese token budgets (`trim_context_chunks`).
+- **Production Packaging:** Multi-stage API Docker image, structured single-line JSON logs (`CORBENIX_LOG_FORMAT=json`) with automatic `Bearer` and secret key redaction, PostgreSQL backup/restore scripts, GitHub Actions CI, ADRs, and reproducible benchmark runner.
 
 ---
 
-## Quickstart (Local Docker Compose)
+## Self-Host Quickstart (Under 10 Minutes)
 
-> **Prerequisites:** Docker Desktop (with Compose v2), Python 3.12+ (optional for running host helper scripts), Node.js 20+ (optional for running frontend checks directly on host).
+### Prerequisites
+- Docker Engine / Docker Desktop with Docker Compose v2 (`docker compose version`)
+- `git`, and PowerShell (on Windows) or `bash` (on Linux/macOS)
 
-1. **Create your local `.env` from the template (never commit `.env`):**
-
+### 1. Clone & Configure Environment
 ```bash
+git clone https://github.com/han-labs/corbenix.git
+cd corbenix
 cp .env.example .env
 ```
 
-Review `.env`:
-- `CORBENIX_API_TOKEN` defaults to `change-me-local-dev-token` for local setup — change it before exposing beyond localhost.
-- `LLM_PROVIDER=stub`, `EMBEDDING_PROVIDER=stub`, and `STT_PROVIDER=stub` work out-of-the-box with zero external API keys or spend. Set `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, and `TELEGRAM_BOT_TOKEN` + `TELEGRAM_ALLOWED_USER_ID` when enabling live providers.
+Edit `.env` before starting:
+1. **Required:** Set a strong random secret for `CORBENIX_API_TOKEN` (used as Bearer token for API, Web UI, Watchdog WS, and MCP `/mcp`).
+2. **Optional (can leave `stub` for zero-cost offline mode):** Set `LLM_PROVIDER` (`gemini`, `groq`, `openrouter`, or keep `stub`) and add matching API keys, or configure Ollama at runtime via **Settings -> LLM & Integrations**.
+3. **Optional:** Set `POSTGRES_PASSWORD` (matching `DATABASE_URL` password) and `TELEGRAM_BOT_TOKEN` + `TELEGRAM_ALLOWED_USER_ID` if enabling the Telegram bot.
 
-2. **Start PostgreSQL (`pgvector:pg16`), FastAPI (`:8000`), and Web PWA (`:5173`):**
-
+### 2. Start the Stack
 ```bash
 docker compose up -d --build
 ```
 
-The `api` container automatically runs `alembic upgrade head` on boot. Verify readiness:
-
+Verify services are healthy:
 ```bash
+docker compose ps
 curl http://localhost:8000/api/v1/health
 ```
 
-3. **Optional — Load disposable Vietnamese demo data:**
+Open the Web UI at `http://localhost:5173`, enter your `CORBENIX_API_TOKEN` once on the login prompt, and verify your system health indicator.
+
+### 3. Run Database Migrations / Schema Check
+The API container automatically runs `alembic upgrade head` on startup. To verify zero schema drift:
+```bash
+docker compose exec -T api alembic check
+```
+
+---
+
+## Using Local LLMs (Ollama / OpenAI-Compatible) & Live Evals
+
+Corbenix supports any OpenAI-compatible inference server (Ollama, vLLM, LM Studio) alongside cloud providers:
+1. Run Ollama locally (for example, `ollama serve` with `ollama pull qwen2.5:7b`).
+2. In the Web UI, open **Settings -> LLM & Integrations**, select provider `openai_compatible`, and enter:
+   - **Base URL:** `http://host.docker.internal:11434/v1` (when API runs in Docker Compose) or `http://127.0.0.1:11434/v1` (local Python)
+   - **Model:** your local model tag (for example `qwen2.5:7b`)
+   - **API Key:** any non-empty placeholder accepted by your server (for example `ollama`)
+3. Optionally configure **Benchmark Runner `--live` mode** to validate real external API keys cleanly without fabricating metrics:
+   ```bash
+   # Offline deterministic baseline + watcher + Docker/Watcher RSS footprint
+   python scripts/run_benchmarks.py
+
+   # Live provider run (requires real provider keys in .env or passed via CLI/env)
+   python scripts/run_benchmarks.py --live --provider gemini
+   ```
+   Detailed methodology and real measured results are recorded in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+
+---
+
+## Backup, Restore & Local Watchdog
+
+### PostgreSQL Backup & Restore (PowerShell)
+```powershell
+# Create timestamped SQL dump under ./data/backups/ (gitignored via data/)
+powershell -ExecutionPolicy Bypass -File scripts/backup_db.ps1 -OutFile data/backups/corbenix_backup.sql
+
+# Restore from dump (pass -Force for non-interactive confirmation + verify table counts & API health)
+powershell -ExecutionPolicy Bypass -File scripts/restore_db.ps1 -BackupFile data/backups/corbenix_backup.sql -Force
+```
+
+### Windows Agent Watchdog & MCP Bridge
+- **Install Watchdog daemon / hooks (Windows):** Inspect [apps/watcher/README.md](apps/watcher/README.md) and run `apps/watcher/install_windows.ps1`.
+- **External MCP servers:** Copy or edit `apps/api/mcp_servers.json` (mounted at `/app/mcp_servers.json`, overridable via `CORBENIX_MCP_SERVERS_PATH`). Never embed credentials inside JSON; reference env var names in `headers_env`.
+- **Stdio MCP Server (local agent clients):** Run `python -m app.modules.mcp.stdio_bridge` inside the API environment.
+
+---
+
+## Architecture & Documentation
+
+Architecture Decision Records live in `docs/adr/`:
+- [ADR-001: Modular Monolith with Single PostgreSQL 16 + pgvector Over Microservices](docs/adr/ADR-001-modular-monolith-single-postgres.md)
+- [ADR-002: Strict Separation Between Deterministic SQL State and Probabilistic LLM Extraction](docs/adr/ADR-002-deterministic-sql-vs-probabilistic-llm.md)
+- [ADR-003: Hybrid RAG Pipeline (`corbenix_unaccent` FTS + 768-d pgvector HNSW + RRF `k=60`, `pypdf` Chunking & Token Budget)](docs/adr/ADR-003-hybrid-rag-document-chunking-token-budget.md)
+- [ADR-004: Durable LangGraph Checkpointing (`AsyncPostgresSaver`) for HITL & Bounded Maker–Critic Curation](docs/adr/ADR-004-durable-langgraph-hitl-and-maker-critic.md)
+- [ADR-005: Bidirectional MCP Architecture with Default-Deny `PermissionPolicy` and Non-Blocking Watchdog](docs/adr/ADR-005-bidirectional-mcp-and-permission-policy.md)
+
+Additional engineering references:
+- [docs/BENCHMARKS.md](docs/BENCHMARKS.md) — Automated offline/live evaluation metrics and runtime RSS footprint
+- [docs/SPEC.md](docs/SPEC.md) — Functional and non-functional specification
+- [docs/TEST_STRATEGY.md](docs/TEST_STRATEGY.md) — Automated quality gates & failure testing strategy
+
+---
+
+## Verification Commands
 
 ```bash
-python scripts/seed_demo.py
-```
+# Full backend unit, integration, and eval suites (inside running API container)
+docker compose exec -T api pytest tests/unit tests/integration tests/evals -q -p no:cacheprovider
 
-Pass `--reset` to clear existing default-user rows and re-seed fresh sample tasks across all 4 life areas, context notes, overload alert demo, `Xem tin nhắn gốc` provenance, and one pending `Chờ duyệt` approval.
+# Windows Watchdog unit tests
+python -m unittest apps/watcher/tests/test_watcher.py
 
-4. **Open the Dashboard:**
+# Frontend quality gates
+cd apps/web && npm run typecheck && npm run lint && npm run test && npm run build
 
-Visit `http://localhost:5173/`, enter your `CORBENIX_API_TOKEN` in **`Mã truy cập cục bộ`**, and click **`Mở bàn làm việc`**.
-
----
-
-## Verification & Quality Gates
-
-- **Backend unit & integration tests (PostgreSQL + `pgvector` + LangGraph HITL + APScheduler):**
-  ```bash
-  docker compose exec -T api pytest tests/unit tests/integration -v
-  ```
-- **Offline agent evaluation suite (`StubProvider` — zero external API spend):**
-  ```bash
-  docker compose exec -T api pytest tests/evals -v
-  ```
-- **Restart HITL durability proof (host PowerShell — pauses via `/inbox/capture`, runs `docker compose restart api`, resolves once, checks idempotent `409` duplicate rejection):**
-  ```powershell
-  .\scripts\verify_restart_hitl.ps1
-  ```
-- **Frontend checks (`typecheck`, `lint`, `vitest`, `vite build`):**
-  ```bash
-  npm --prefix apps/web run typecheck
-  npm --prefix apps/web run lint
-  npm --prefix apps/web run test
-  npm --prefix apps/web run build
-  ```
-- **Container footprint check (Phase 1 target ≤ 1.2 GB combined RSS):**
-  ```bash
-  docker stats --no-stream
-  ```
-
----
-
-## Architecture Overview
-
-```text
-corbenix/
-├── apps/
-│   ├── api/                 # FastAPI + LangGraph + SQLAlchemy Async Modular Monolith
-│   │   ├── app/core/        # DB, Security, LLMRouter, Pricing/Telemetry, Module Boundaries
-│   │   ├── app/modules/     # inbox, planning, memory, approvals, telemetry, watchdog
-│   │   ├── app/channels/    # Telegram Bot Long Polling adapter
-│   │   ├── app/prompts/     # Versioned YAML prompt templates
-│   │   └── tests/           # unit/, integration/, evals/ (30+ VN Golden Dataset)
-│   ├── web/                 # React 19 + TypeScript + Vite + Tailwind Medieval-Vintage PWA
-│   └── watcher/             # Phase 2 Windows native desktop hook bridge (placeholder)
-├── assets/                  # Official Corbenix castle logo asset
-├── scripts/                 # seed_demo.py & verify_restart_hitl.ps1
-├── LICENSE                  # Apache License 2.0 (Copyright 2026 Huynh Gia Han)
-├── NOTICE                   # Mandatory attribution & brand/logo reservation
-└── docker-compose.yml       # Postgres 16 (pgvector), API (:8000), Web (:5173)
+# Benchmark harness + BENCHMARKS.md regeneration
+python scripts/run_benchmarks.py
 ```
 
 ---
 
-## License, Authorship & Brand Protection
+## Attribution & Branding Notice
 
-- **Copyright:** `Copyright 2026 Huynh Gia Han`
-- **Source Code License:** Released under the **[Apache License, Version 2.0](LICENSE)**.
-- **Attribution & Trademarks ([`NOTICE`](NOTICE)):** Under Apache 2.0 Section 4(d), all forks and derivative distributions must retain the [`NOTICE`](NOTICE) file and attribute **Huynh Gia Han** as original creator. Under Apache 2.0 Section 6, the **Corbenix** product name and official Corbenic Castle logo (`assets/logo-corbenix-official.jpg` and derived icons) remain reserved brand assets of **Huynh Gia Han** and may not be used by forks to imply official affiliation or endorsement without prior written consent.
+Licensed under the [Apache License, Version 2.0](LICENSE). Under Apache 2.0 Sections 4(d) and 6 (detailed in [NOTICE](NOTICE)), redistributions and forks must preserve original copyright attribution to **Huynh Gia Han** and must not reuse the **Corbenix** trademark or official Corbenic Castle logo assets to imply endorsement or official authorship.

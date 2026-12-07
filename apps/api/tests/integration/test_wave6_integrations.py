@@ -397,6 +397,7 @@ async def test_telemetry_ai_surfaces_reflects_config_and_real_monthly_traces(
         "digest_curator",
         "daily_rhythm",
         "sandbox_agent",
+        "liod_chat",
     }
 
     qc = by_id["quick_capture"]

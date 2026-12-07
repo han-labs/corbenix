@@ -6,6 +6,7 @@ import {
   LogOut,
   Menu,
   Newspaper,
+  Radio,
   X,
 } from "lucide-react";
 import type { AppView } from "../types/corbenix";
@@ -25,8 +26,9 @@ interface NavItemConfig {
 
 const NAV_ITEMS: readonly NavItemConfig[] = [
   { id: "board", label: "Bảng việc", icon: Kanban },
-  { id: "agent_config", label: "Trợ lý AI", icon: Bot },
+  { id: "agent_config", label: "AI Agent", icon: Bot },
   { id: "digest", label: "Bảng tin", icon: Newspaper },
+  { id: "agent_station", label: "Trạm Agent", icon: Radio },
   { id: "monitor", label: "Giám sát", icon: BarChart3 },
 ] as const;
 
@@ -46,27 +48,25 @@ export function Sidebar({
   const navBody = (
     <div className="flex flex-col h-full bg-forest-moss text-sidebar-ink border-r border-aged-stone/40">
       {/* Top Corbenic Castle Crest Plaque */}
-      <div className="px-4 pt-5 pb-4">
-        <div className="rounded-[14px] border-[1.5px] border-aged-stone bg-ivory px-3 py-2.5 flex items-center gap-2.5 shadow-codex">
-          <div className="w-9 h-9 rounded-lg bg-forest-moss p-1 flex items-center justify-center shrink-0 border border-aged-stone/60">
-            <img
-              src="/corbenix-castle-mark.png"
-              alt="Huy hiệu lâu đài Corbenix"
-              className="w-full h-full object-contain"
-            />
-          </div>
-          <div className="min-w-0">
+      <div className="px-3.5 pt-5 pb-4">
+        <div className="rounded-[14px] border-[1.5px] border-aged-stone bg-ivory px-2.5 py-2.5 flex items-center gap-2.5 shadow-codex">
+          <img
+            src="/corbenix-castle-mark.png"
+            alt="Huy hiệu lâu đài Corbenix"
+            className="w-9 h-9 rounded-lg overflow-hidden shrink-0 object-cover"
+          />
+          <div className="min-w-0 flex-1 flex flex-col justify-center">
             <div className="font-serif text-[20px] leading-none font-semibold text-forest-ink tracking-tight">
               Corbenix
             </div>
-            <div className="mt-1 text-[13px] leading-tight text-muted-stone">
-              Personal AI Agent
+            <div className="mt-1 text-[10.5px] leading-none whitespace-nowrap tracking-[-0.015em] text-muted-stone">
+              Personal Work Sanctuary
             </div>
           </div>
         </div>
       </div>
 
-      {/* Exact 4 Navigation Tabs in PO Order */}
+      {/* Exact 5 Navigation Tabs in PO Order */}
       <nav aria-label="Điều hướng chính" className="flex-1 px-3 py-2 space-y-1.5 overflow-y-auto">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
@@ -114,11 +114,11 @@ export function Sidebar({
           className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-white/20 bg-forest-deep/80 hover:bg-forest-deep px-3 py-2 text-sm font-medium text-sidebar-ink transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ivory"
         >
           <LogOut className="w-4 h-4 text-sidebar-muted" aria-hidden="true" />
-          <span>Khóa phiên</span>
+          <span>Đăng xuất</span>
         </button>
 
-        <p className="text-center text-[13px] text-sidebar-muted">
-          Corbenix · by Huynh Gia Han
+        <p className="text-center text-[12px] text-sidebar-muted">
+          © 2026 Corbenix · Huynh Gia Han
         </p>
       </div>
     </div>
@@ -128,13 +128,11 @@ export function Sidebar({
     <>
       <div className="lg:hidden sticky top-0 z-30 bg-forest-moss text-sidebar-ink border-b border-aged-stone/40 px-4 py-3 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-ivory/95 p-1 flex items-center justify-center shrink-0">
-            <img
-              src="/corbenix-castle-mark.png"
-              alt="Huy hiệu lâu đài Corbenix"
-              className="w-full h-full object-contain"
-            />
-          </div>
+          <img
+            src="/corbenix-castle-mark.png"
+            alt="Huy hiệu lâu đài Corbenix"
+            className="w-8 h-8 rounded-lg overflow-hidden shrink-0 object-cover"
+          />
           <span className="font-serif text-lg font-semibold truncate">Corbenix</span>
         </div>
         <button

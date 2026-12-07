@@ -1,4 +1,46 @@
-import type { WatcherSessionStatus } from "../types/corbenix";
+import type { WatchdogConnectionState, WatcherSessionStatus } from "../types/corbenix";
+
+export const WATCHER_CONNECTION_META: Record<
+  WatchdogConnectionState,
+  { label: string; dotClass: string; pillClass: string }
+> = {
+  connected: {
+    label: "Kết nối trực tiếp",
+    dotClass: "bg-olive-ink",
+    pillClass: "border-olive/45 bg-olive-tint text-olive-ink",
+  },
+  reconnecting: {
+    label: "Đang kết nối lại",
+    dotClass: "bg-ochre-ink",
+    pillClass: "border-ochre/45 bg-ochre-tint text-ochre-ink",
+  },
+  connecting: {
+    label: "Đang kết nối",
+    dotClass: "bg-slate-ink",
+    pillClass: "border-slate-ink/35 bg-slate-tint text-slate-ink",
+  },
+  disconnected: {
+    label: "Chờ kết nối",
+    dotClass: "bg-muted-stone",
+    pillClass: "border-aged-stone bg-vellum text-muted-stone",
+  },
+};
+
+export function WatchdogConnectionPill({
+  state,
+}: {
+  state: WatchdogConnectionState;
+}) {
+  const meta = WATCHER_CONNECTION_META[state] ?? WATCHER_CONNECTION_META.disconnected;
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[12px] font-medium whitespace-nowrap ${meta.pillClass}`}
+    >
+      <span className={`h-1.5 w-1.5 rounded-full ${meta.dotClass}`} aria-hidden="true" />
+      <span>{meta.label}</span>
+    </span>
+  );
+}
 
 export const WATCHER_STATUS_META: Record<
   WatcherSessionStatus,

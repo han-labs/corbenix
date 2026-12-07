@@ -8,7 +8,7 @@ export type SourceChannel =
   | "telegram_forward"
   | "web";
 
-export type AppView = "board" | "agent_config" | "digest" | "monitor";
+export type AppView = "board" | "agent_config" | "digest" | "agent_station" | "monitor";
 
 export const LIFE_AREAS: readonly LifeArea[] = [
   "work",
@@ -199,6 +199,8 @@ export interface ProviderUsageBreakdown {
 export interface TelemetrySummary {
   month: string;
   total_traces: number;
+  success_count?: number;
+  success_rate_pct?: number;
   error_count: number;
   avg_latency_ms: number;
   p95_latency_ms?: number;
@@ -365,6 +367,8 @@ export interface AiSurfaceItem {
   enabled: boolean;
   backup_count: number;
   calls_this_month: number;
+  success_count?: number;
+  success_rate_pct?: number;
   error_count: number;
   avg_latency_ms: number;
   cost_usd: number;
@@ -382,7 +386,7 @@ export interface AgentTestConnectionInput {
   base_url?: string | null;
   api_key?: string | null;
   backup_id?: string | null;
-  slot?: "primary" | "stt" | "backup";
+  slot?: "primary" | "stt" | "backup" | "embedding";
 }
 
 export interface AgentTestConnectionResponse {
@@ -417,9 +421,50 @@ export interface DigestItem {
   summary: string;
   key_takeaways: string[];
   reader_content: string;
+  citation_grounded?: boolean;
   is_saved: boolean;
   is_read: boolean;
   created_at: string;
+}
+
+export type DigestSourceType = "rss" | "blog" | "changelog";
+
+export interface DigestSource {
+  id: string;
+  name: string;
+  feed_url: string;
+  source_type: DigestSourceType;
+  enabled: boolean;
+  last_fetched_at: string | null;
+}
+
+export interface DigestSourceCreateInput {
+  name: string;
+  feed_url: string;
+  source_type?: DigestSourceType;
+  enabled?: boolean;
+}
+
+export interface DigestSourceUpdateInput {
+  name?: string;
+  source_type?: DigestSourceType;
+  enabled?: boolean;
+}
+
+export interface DigestSourceDeleteResponse {
+  deleted: boolean;
+  id: string;
+}
+
+export interface DigestRefreshResponse {
+  sources_checked: number;
+  fetched: number;
+  deduped: number;
+  drama_filtered: number;
+  rejected_ungrounded: number;
+  published: number;
+  items: DigestItem[];
+  errors: string[];
 }
 
 export interface DigestFeedResponse {
@@ -457,6 +502,35 @@ export interface WatchdogWsMessage {
   sessions?: WatcherSessionSummary[];
   session?: WatcherSessionSummary;
   session_key?: string;
+}
+
+export type WatchdogToolName = "codex" | "antigravity";
+
+export interface WatchdogConfig {
+  telegram_alerts_enabled: boolean;
+  watch_codex: boolean;
+  watch_antigravity: boolean;
+  notify_done: boolean;
+  notify_waiting_approval: boolean;
+  notify_error: boolean;
+  notify_stalled: boolean;
+  stall_minutes: number;
+  long_command_stall_minutes: number;
+  cooldown_seconds: number;
+  updated_at?: string | null;
+}
+
+export type WatchdogConfigUpdateInput = Omit<WatchdogConfig, "updated_at">;
+
+export interface WatchdogTestAlertInput {
+  tool_name: WatchdogToolName;
+}
+
+export interface WatchdogTestAlertResponse {
+  ok: boolean;
+  delivered: boolean;
+  message: string;
+  preview_text: string;
 }
 
 export type McpPermission = "auto" | "ask";
@@ -507,4 +581,137 @@ export interface McpServerPingResponse {
   latency_ms: number;
   tools: McpDiscoveredTool[];
   message: string;
+}
+
+export interface DocumentUploadResponse {
+  filename: string;
+  file_type: "pdf" | "md" | "txt";
+  page_count: number;
+  chunks_created: number;
+  total_chars: number;
+  estimated_tokens: number;
+  items: ContextItemSummary[];
+}
+
+export interface ContextAskInput {
+  question: string;
+  task_id?: string | null;
+  life_area?: LifeArea | null;
+  top_k?: number;
+  max_context_tokens?: number;
+}
+
+export interface ContextCitation {
+  item_id: string;
+  title: string;
+  excerpt: string;
+  source_url: string | null;
+  score: number;
+  matched_by: string[];
+}
+
+export interface TokenBudgetStats {
+  used_tokens: number;
+  budget_tokens: number;
+  chunks_used: number;
+  chunks_dropped: number;
+}
+
+export interface ContextAskResponse {
+  question: string;
+  answer: string;
+  citations: ContextCitation[];
+  token_budget: TokenBudgetStats;
+  provider: string;
+  model: string;
+  latency_ms: number;
+}
+
+export interface AgentChatToolCall {
+  tool_name: string;
+  arguments: Record<string, unknown>;
+  summary: string;
+  status: string;
+}
+
+export interface ChatInlineApproval {
+  id: string;
+  action_type: "update_task" | "delete_task" | "reschedule_task";
+  summary_text: string;
+  status: "pending" | "resolving" | "approved" | "rejected" | "expired";
+  expires_at: string;
+}
+
+export interface AgentChatMessage {
+  id: string;
+  thread_id: string;
+  role: "user" | "assistant";
+  content: string;
+  tool_calls: AgentChatToolCall[];
+  approval_ids: string[];
+  pending_approvals?: ChatInlineApproval[];
+  provider: string | null;
+  model: string | null;
+  latency_ms: number;
+  created_at: string;
+}
+
+export interface AgentChatHistoryResponse {
+  thread_id: string;
+  messages: AgentChatMessage[];
+}
+
+export interface AgentChatTurnResponse {
+  thread_id: string;
+  user_message: AgentChatMessage;
+  assistant_message: AgentChatMessage;
+  board_mutated: boolean;
+  approval_created: boolean;
+  pending_approvals?: ChatInlineApproval[];
+}
+
+export type UserMemoryCategory =
+  | "project"
+  | "preference"
+  | "habit"
+  | "fact"
+  | "priority_rule";
+
+export interface UserMemoryItem {
+  id: string;
+  category: UserMemoryCategory;
+  memory_key: string;
+  content: string;
+  source: "web_chat" | "telegram" | "manual";
+  confidence: number;
+  updated_at: string;
+}
+
+export interface UserMemoryCreateInput {
+  category: UserMemoryCategory;
+  content: string;
+  memory_key?: string | null;
+}
+
+export interface TrashedTaskItem {
+  id: string;
+  title: string;
+  life_area: LifeArea;
+  status: TaskStatus;
+  due_at: string | null;
+  deleted_at: string;
+  purge_at: string;
+}
+
+export interface TrashListResponse {
+  retention_days: number;
+  items: TrashedTaskItem[];
+}
+
+export interface MemoryConsolidationResponse {
+  archived_done_count: number;
+  purged_trash_count: number;
+  memories_deduped: number;
+  weekly_insight_updated: boolean;
+  summary_message: string;
 }

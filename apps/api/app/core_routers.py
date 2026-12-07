@@ -15,7 +15,6 @@ from app.modules.planning.router import (
 from app.modules.telemetry.router import router as telemetry_router
 from app.modules.watchdog.router import router as watchdog_router
 from app.modules.watchdog.service import (
-    LONG_COMMAND_STALLED_SECONDS,
     WatchdogService,
     set_watchdog_notifier,
 )
@@ -31,17 +30,12 @@ WATCHDOG_SWEEP_JOB_ID = "watchdog_stalled_sweep"
 
 
 async def _run_watchdog_stalled_sweep() -> int:
-    """Periodic 60s maintenance job marking idle agent sessions as stalled."""
+    """Periodic 60s maintenance job marking idle agent sessions stalled per DB config."""
     settings = get_settings()
-    default_seconds = max(60, settings.watchdog_stalled_minutes * 60)
     async with AsyncSessionLocal() as session:
         transitioned = await WatchdogService(
             session, user_id=settings.corbenix_default_user_id
-        ).sweep_stalled_sessions(
-            default_stalled_seconds=default_seconds,
-            long_stalled_seconds=LONG_COMMAND_STALLED_SECONDS,
-            all_users=True,
-        )
+        ).sweep_stalled_sessions(all_users=True)
     return len(transitioned)
 
 

@@ -38,6 +38,7 @@ class Task(TimestampUserMixin, Base):
         Index("ix_tasks_raw_inbox_id", "raw_inbox_id"),
         Index("ix_tasks_due_at", "due_at"),
         Index("ix_tasks_status_life_area", "status", "life_area"),
+        Index("ix_tasks_user_deleted_at", "user_id", "deleted_at"),
         Index("ix_tasks_search_tsv", "search_tsv", postgresql_using="gin"),
         Index(
             "ix_tasks_embedding_hnsw",
@@ -74,5 +75,6 @@ class Task(TimestampUserMixin, Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     search_tsv: Mapped[Any] = mapped_column(TSVECTOR, nullable=True)
     embedding: Mapped[list[float] | None] = mapped_column(Vector(768), nullable=True)

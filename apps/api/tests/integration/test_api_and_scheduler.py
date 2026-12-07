@@ -375,7 +375,7 @@ async def test_rhythm_preview_and_apscheduler_lifespan(
     assert morning_res.status_code == 200
     morning_body = morning_res.json()
     assert morning_body["kind"] == "morning"
-    assert "ĐIỂM TIN SÁNG" in morning_body["message_text"]
+    assert "📋 Bảng việc · Điểm tin sáng" in morning_body["message_text"]
     assert "3 việc ưu tiên hôm nay" in morning_body["message_text"]
     assert "Tổng quan 4 mảng" in morning_body["message_text"]
     assert "Nộp báo cáo trong 12h tới" in morning_body["message_text"]
@@ -391,7 +391,7 @@ async def test_rhythm_preview_and_apscheduler_lifespan(
     assert evening_res.status_code == 200
     evening_body = evening_res.json()
     assert evening_body["kind"] == "evening"
-    assert "CHỐT NGÀY TỐI" in evening_body["message_text"]
+    assert "📋 Bảng việc · Tổng kết tối" in evening_body["message_text"]
     assert "Chờ duyệt" in evening_body["message_text"]
     assert "Hạn chót trong 48 giờ tới (1)" in evening_body["message_text"]
     for jargon in ("Tầng 1", "Tầng 2", "HITL"):
@@ -441,7 +441,7 @@ async def test_rhythm_preview_and_apscheduler_lifespan(
 
             # Running rhythm job invokes notifier cleanly
             msg_out = await run_rhythm_job("morning")
-            assert "ĐIỂM TIN SÁNG" in msg_out
+            assert "📋 Bảng việc · Điểm tin sáng" in msg_out
             assert len(delivered) == 1 and delivered[0][0] == "morning"
     finally:
         unregister_maintenance_job("test_hourly_approval_expiry")

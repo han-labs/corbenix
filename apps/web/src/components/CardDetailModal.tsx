@@ -1,20 +1,27 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import {
   AlertCircle,
   BookOpen,
   BookPlus,
+  CheckCircle2,
   ExternalLink,
   FileText,
+  Loader2,
+  Sparkles,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import {
+  useAskContextDocumentsMutation,
   useCreateContextItemMutation,
   useTaskDetailQuery,
+  useUploadContextDocumentMutation,
 } from "../api/hooks";
 import {
   LIFE_AREAS,
   LIFE_AREA_LABELS,
+  type ContextAskResponse,
   type LifeArea,
   type TaskSummary,
   type TaskUpdateInput,
@@ -24,6 +31,20 @@ import {
   isSafeHttpUrl,
   toDatetimeLocalValue,
 } from "../utils/format";
+
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+const ALLOWED_UPLOAD_EXTENSIONS = [".pdf", ".md", ".markdown", ".txt"] as const;
+
+const MATCHED_BY_LABELS: Record<string, { label: string; cls: string }> = {
+  fts: {
+    label: "Từ khóa",
+    cls: "border-slate-ink/35 bg-slate-tint text-slate-ink",
+  },
+  vector: {
+    label: "Ngữ nghĩa",
+    cls: "border-olive/45 bg-olive-tint text-olive-ink",
+  },
+};
 
 type CardColumnChoice = "priority" | "todo" | "in_progress" | "done";
 
@@ -48,6 +69,9 @@ export function CardDetailModal({
 }: CardDetailModalProps) {
   const detailQuery = useTaskDetailQuery(task?.id ?? null);
   const createContextMutation = useCreateContextItemMutation();
+  const uploadDocMutation = useUploadContextDocumentMutation();
+  const askRagMutation = useAskContextDocumentsMutation();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -63,6 +87,13 @@ export function CardDetailModal({
   const [ctxUrl, setCtxUrl] = useState("");
   const [ctxContent, setCtxContent] = useState("");
   const [ctxError, setCtxError] = useState<string | null>(null);
+  const [uploadNotice, setUploadNotice] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  const [ragOpen, setRagOpen] = useState(false);
+  const [ragQuestion, setRagQuestion] = useState("");
+  const [ragError, setRagError] = useState<string | null>(null);
+  const [ragResult, setRagResult] = useState<ContextAskResponse | null>(null);
 
   useEffect(() => {
     if (!task) return;
@@ -87,6 +118,12 @@ export function CardDetailModal({
     setCtxUrl("");
     setCtxContent("");
     setCtxError(null);
+    setUploadNotice(null);
+    setUploadError(null);
+    setRagOpen(false);
+    setRagQuestion("");
+    setRagError(null);
+    setRagResult(null);
   }, [task]);
 
   useEffect(() => {
@@ -159,6 +196,74 @@ export function CardDetailModal({
       setCtxFormOpen(false);
     } catch (err) {
       setCtxError(err instanceof Error ? err.message : "Không thể lưu tài liệu liên quan.");
+    }
+  };
+
+  const handleUploadFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const selected = event.target.files?.[0];
+    event.target.value = "";
+    if (!selected) return;
+
+    const lowerName = selected.name.toLowerCase();
+    const hasAllowedExt = ALLOWED_UPLOAD_EXTENSIONS.some((ext) =>
+      lowerName.endsWith(ext)
+    );
+    if (!hasAllowedExt) {
+      setUploadNotice(null);
+      setUploadError("Chỉ hỗ trợ tệp định dạng .pdf, .md hoặc .txt.");
+      return;
+    }
+    if (selected.size === 0) {
+      setUploadNotice(null);
+      setUploadError("Tệp tải lên đang rỗng (0 bytes).");
+      return;
+    }
+    if (selected.size > MAX_UPLOAD_BYTES) {
+      setUploadNotice(null);
+      setUploadError("Tệp vượt quá giới hạn dung lượng 10 MB.");
+      return;
+    }
+
+    setUploadError(null);
+    setUploadNotice(null);
+    try {
+      const res = await uploadDocMutation.mutateAsync({
+        file: selected,
+        life_area: lifeArea,
+        task_id: task.id,
+      });
+      setUploadNotice(
+        `Đã tách ${res.chunks_created} đoạn từ ${res.filename} (${res.page_count} trang · ~${res.estimated_tokens} token).`
+      );
+      setRagOpen(true);
+      await detailQuery.refetch();
+    } catch (err) {
+      setUploadError(
+        err instanceof Error ? err.message : "Không thể xử lý tệp tài liệu tải lên."
+      );
+    }
+  };
+
+  const handleAskRag = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmed = ragQuestion.trim();
+    if (!trimmed) {
+      setRagError("Vui lòng nhập câu hỏi để tra cứu tài liệu.");
+      return;
+    }
+    setRagError(null);
+    try {
+      const res = await askRagMutation.mutateAsync({
+        question: trimmed,
+        task_id: task.id,
+        top_k: 5,
+        max_context_tokens: 1600,
+      });
+      setRagResult(res);
+    } catch (err) {
+      setRagError(
+        err instanceof Error ? err.message : "Không thể truy vấn tài liệu lúc này."
+      );
     }
   };
 
@@ -335,24 +440,86 @@ export function CardDetailModal({
             )}
           </form>
 
-          {/* Linked Tài liệu liên quan Section */}
+          {/* Linked Tài liệu liên quan Section + Document Upload + Cited RAG */}
           <section className="pt-4 border-t border-aged-stone space-y-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <BookOpen className="w-4 h-4 text-forest-ink" aria-hidden="true" />
-                <h3 className="font-serif text-[16px] font-semibold text-iron-ink">
+                <h3 className="font-serif text-[16px] font-semibold text-iron-ink tabular-nums">
                   Tài liệu liên quan ({contextPack.length})
                 </h3>
               </div>
-              <button
-                type="button"
-                onClick={() => setCtxFormOpen((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-aged-stone bg-vellum px-3 py-1.5 text-[13px] font-medium text-iron-ink hover:bg-parchment cursor-pointer"
-              >
-                <BookPlus className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{ctxFormOpen ? "Ẩn biểu mẫu" : "Gắn tài liệu"}</span>
-              </button>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".pdf,.md,.markdown,.txt"
+                  onChange={(e) => void handleUploadFile(e)}
+                  aria-label="Chọn tệp PDF, Markdown hoặc TXT"
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={uploadDocMutation.isPending}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-aged-stone bg-vellum px-3 py-1.5 text-[13px] font-medium text-iron-ink hover:bg-parchment cursor-pointer disabled:opacity-60"
+                >
+                  {uploadDocMutation.isPending ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Upload className="w-3.5 h-3.5 text-forest-ink" aria-hidden="true" />
+                  )}
+                  <span>
+                    {uploadDocMutation.isPending ? "Đang tách đoạn..." : "Tải file (PDF/MD)"}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setCtxFormOpen((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-aged-stone bg-vellum px-3 py-1.5 text-[13px] font-medium text-iron-ink hover:bg-parchment cursor-pointer"
+                >
+                  <BookPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{ctxFormOpen ? "Ẩn biểu mẫu" : "Gắn tài liệu"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  aria-expanded={ragOpen || contextPack.length > 0}
+                  onClick={() => setRagOpen((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-ink/35 bg-slate-tint px-3 py-1.5 text-[13px] font-medium text-slate-ink hover:bg-parchment cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Hỏi tài liệu (RAG)</span>
+                </button>
+              </div>
             </div>
+
+            {uploadNotice && (
+              <div
+                role="status"
+                className="flex items-center justify-between gap-2 rounded-xl border border-olive/50 bg-olive-tint px-3.5 py-2 text-[13px] text-olive-ink tabular-nums"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>{uploadNotice}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setUploadNotice(null)}
+                  className="font-medium underline cursor-pointer shrink-0"
+                >
+                  Ẩn
+                </button>
+              </div>
+            )}
+
+            {uploadError && (
+              <p role="alert" className="text-[13px] text-crimson-ink">
+                {uploadError}
+              </p>
+            )}
 
             {ctxFormOpen && (
               <form
@@ -439,6 +606,117 @@ export function CardDetailModal({
                   );
                 })}
               </ul>
+            )}
+
+            {/* Compact Grounded Document RAG Panel */}
+            {(ragOpen || contextPack.length > 0) && (
+              <div
+                aria-label="Hỏi tài liệu RAG"
+                className="rounded-xl border border-aged-stone bg-vellum/65 p-3.5 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-iron-ink">
+                    <Sparkles className="w-3.5 h-3.5 text-forest-ink" aria-hidden="true" />
+                    <span>Hỏi tài liệu (RAG)</span>
+                  </span>
+                  {ragResult && (
+                    <span className="text-[12px] text-muted-stone tabular-nums">
+                      Dùng {ragResult.token_budget.used_tokens} /{" "}
+                      {ragResult.token_budget.budget_tokens} token ·{" "}
+                      {ragResult.token_budget.chunks_used} đoạn trích
+                    </span>
+                  )}
+                </div>
+
+                <form onSubmit={(e) => void handleAskRag(e)} className="flex gap-2" noValidate>
+                  <label htmlFor="card-rag-question" className="sr-only">
+                    Câu hỏi tra cứu tài liệu
+                  </label>
+                  <input
+                    id="card-rag-question"
+                    type="text"
+                    value={ragQuestion}
+                    onChange={(e) => {
+                      setRagQuestion(e.target.value);
+                      if (ragError) setRagError(null);
+                    }}
+                    placeholder="Hỏi nội dung trong các tài liệu đính kèm..."
+                    className="flex-1 min-w-0 rounded-xl border border-aged-stone bg-white px-3 py-1.5 text-sm text-iron-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
+                  />
+                  <button
+                    type="submit"
+                    disabled={askRagMutation.isPending}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-forest-moss hover:bg-forest-deep disabled:opacity-60 px-3.5 py-1.5 text-sm font-medium text-sidebar-ink cursor-pointer shrink-0"
+                  >
+                    {askRagMutation.isPending && (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    )}
+                    <span>{askRagMutation.isPending ? "Đang hỏi..." : "Hỏi AI"}</span>
+                  </button>
+                </form>
+
+                {ragError && (
+                  <p role="alert" className="text-[13px] text-crimson-ink">
+                    {ragError}
+                  </p>
+                )}
+
+                {ragResult && (
+                  <div className="space-y-2.5 pt-1">
+                    <div className="rounded-xl border border-aged-stone/80 bg-white/90 p-3 text-sm text-iron-ink leading-relaxed whitespace-pre-line">
+                      {ragResult.answer}
+                    </div>
+
+                    {ragResult.citations.length > 0 && (
+                      <ul className="space-y-1.5">
+                        {ragResult.citations.map((cite, idx) => {
+                          const safeCiteUrl = isSafeHttpUrl(cite.source_url)
+                            ? cite.source_url
+                            : null;
+                          return (
+                            <li
+                              key={cite.item_id}
+                              className="rounded-lg border border-aged-stone/75 bg-ivory/90 px-3 py-2 text-[12px] space-y-1"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="font-semibold text-iron-ink tabular-nums">
+                                  [{idx + 1}] {cite.title}
+                                </span>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {cite.matched_by.map((channel) => {
+                                    const meta = MATCHED_BY_LABELS[channel];
+                                    if (!meta) return null;
+                                    return (
+                                      <span
+                                        key={`${cite.item_id}-${channel}`}
+                                        className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${meta.cls}`}
+                                      >
+                                        {meta.label}
+                                      </span>
+                                    );
+                                  })}
+                                  {safeCiteUrl && (
+                                    <a
+                                      href={safeCiteUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-0.5 text-slate-ink hover:underline"
+                                    >
+                                      <span>Nguồn</span>
+                                      <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                                    </a>
+                                  )}
+                                </div>
+                              </div>
+                              <p className="text-muted-stone leading-snug">{cite.excerpt}</p>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
           </section>
         </div>

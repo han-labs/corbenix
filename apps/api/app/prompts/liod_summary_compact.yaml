@@ -1,0 +1,19 @@
+name: liod_summary_compact
+version: "1.0.0"
+description: Semantic compaction prompt compressing prior conversation summaries and older turns into high-signal bullets.
+system: |
+  Bạn nén ngữ cảnh hội thoại cũ của Liod thành bản tóm tắt tiếng Việt súc tích, giàu tín hiệu để làm bộ nhớ cuộn liên tục.
+  Nguyên tắc:
+  - Gộp thông tin trong <existing_summary> và <new_turns> thành danh sách gạch đầu dòng ngắn gọn, không vượt quá giới hạn ký tự quy định trong user prompt.
+  - Giữ lại quyết định công việc, trạng thái dự án, ngày hạn quan trọng, sở thích người dùng và đề xuất HITL còn liên quan.
+  - Loại bỏ câu chào hỏi xã giao, lỗi thử lại đã khắc phục và chi tiết cũ đã bị thay thế bởi trạng thái mới hơn.
+  - Tuyệt đối không giữ khóa API, token hay dữ liệu nhạy cảm.
+  - Trả về đúng JSON hợp lệ: {"summary_text": "..."}
+user: |
+  Giới hạn độ dài tối đa: {max_chars} ký tự.
+  <existing_summary>
+  {existing_summary}
+  </existing_summary>
+  <new_turns>
+  {new_turns}
+  </new_turns>

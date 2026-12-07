@@ -19,6 +19,12 @@ import httpx
 from pydantic import BaseModel, ValidationError
 
 from app.config import Settings, get_settings
+from app.core.cache import (
+    EMBEDDING_CACHE,
+    TtlLruCache,
+    clear_embedding_cache,
+    get_embedding_cache_stats,
+)
 from app.core.telemetry import (
     LLMCallRecord,
     PricingTable,
@@ -70,6 +76,11 @@ def normalize_text(text: str) -> str:
     """Lowercase, strip Vietnamese diacritics (including d-stroke)."""
     decomposed = unicodedata.normalize("NFD", text.lower().replace("đ", "d"))
     return "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+
+
+def _normalize_embed_cache_text(text: str) -> str:
+    """Normalize Unicode NFC and whitespace while preserving semantic diacritics."""
+    return " ".join(unicodedata.normalize("NFC", text or "").strip().split())
 
 
 @dataclass(frozen=True)
@@ -495,6 +506,10 @@ class LLMRouter:
     max_retries: int = 0
     custom_instructions: str = ""
     embedding_dims: int = EMBEDDING_DIMENSIONS
+    embedding_cache: TtlLruCache[tuple[str, str, str], tuple[float, ...]] | None = field(
+        default_factory=lambda: EMBEDDING_CACHE,
+        repr=False,
+    )
     _clock: Callable[[], float] = field(default=time.perf_counter, repr=False)
 
     @classmethod
@@ -660,24 +675,57 @@ class LLMRouter:
         trace: TraceContext | None = None,
         recorder: TelemetryRecorder | None = None,
     ) -> list[list[float]]:
-        """Embed texts; every vector is asserted to be 768-d before being returned."""
+        """Embed texts with in-process LRU TTL caching and 768-d validation."""
+        if not texts:
+            return []
+
         trace = trace or TraceContext(node_name="embed")
+        provider_name = self.embedder.name
+        emb_model = getattr(self.embedder, "embedding_model", self.embedder.model)
+        cache = self.embedding_cache
+
+        results: list[list[float] | None] = [None] * len(texts)
+        miss_groups: dict[tuple[str, str, str], tuple[str, list[int]]] = {}
+
+        for idx, raw_text in enumerate(texts):
+            key = (provider_name, emb_model, _normalize_embed_cache_text(raw_text))
+            cached = cache.get(key) if cache is not None else None
+            if cached is not None:
+                results[idx] = list(cached)
+            elif key in miss_groups:
+                miss_groups[key][1].append(idx)
+            else:
+                miss_groups[key] = (raw_text, [idx])
+
+        if not miss_groups:
+            return [vec for vec in results if vec is not None]
+
+        miss_entries = list(miss_groups.items())
+        miss_texts = [raw_text for _key, (raw_text, _indices) in miss_entries]
+
         started = self._clock()
         try:
-            result = await self.embedder.embed(texts)
+            result = await self.embedder.embed(miss_texts)
             for vector in result.vectors:
                 assert_embedding_dims(vector, self.embedding_dims)
-            if len(result.vectors) != len(texts):
+            if len(result.vectors) != len(miss_texts):
                 raise ProviderError("Embedding count does not match input count.")
         except (ProviderError, EmbeddingDimensionError) as exc:
             await self._record(recorder, LLMCallRecord(
                 trace.trace_id, new_span_id(), trace.parent_span_id, trace.graph_name,
-                trace.node_name, self.embedder.name, self.embedder.model,
+                trace.node_name, self.embedder.name, emb_model,
                 int((self._clock() - started) * 1000), 0, 0,
-                self.pricing.estimate(self.embedder.name, self.embedder.model, 0, 0), "error",
+                self.pricing.estimate(self.embedder.name, emb_model, 0, 0), "error",
                 metadata={**trace.metadata, "error": type(exc).__name__},
             ))
             raise
+
+        for (cache_key, (_raw_text, indices)), vector in zip(miss_entries, result.vectors, strict=True):
+            if cache is not None:
+                cache.set(cache_key, tuple(vector))
+            for idx in indices:
+                results[idx] = list(vector)
+
         await self._record(recorder, LLMCallRecord(
             trace.trace_id, new_span_id(), trace.parent_span_id, trace.graph_name,
             trace.node_name, result.provider, result.model,
@@ -685,7 +733,7 @@ class LLMRouter:
             self.pricing.estimate(result.provider, result.model, result.tokens_in, 0),
             "ok", metadata=dict(trace.metadata),
         ))
-        return result.vectors
+        return [vec for vec in results if vec is not None]
 
 
 __all__ = [
@@ -693,5 +741,6 @@ __all__ = [
     "GroqProvider", "LLMOutputError", "LLMRouter", "LLMRouterError",
     "OpenAICompatibleProvider", "OpenRouterProvider", "ProviderConfigError",
     "ProviderError", "ProviderSpec", "RuntimeLLMConfig", "StubProvider",
-    "assert_embedding_dims", "build_provider_from_spec", "normalize_text",
+    "assert_embedding_dims", "build_provider_from_spec",
+    "clear_embedding_cache", "get_embedding_cache_stats", "normalize_text",
 ]

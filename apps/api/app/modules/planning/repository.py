@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Any
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import and_, delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.planning import sql_engine
@@ -44,7 +44,98 @@ async def count_completed_between(
     )).scalar_one())
 
 
-async def get_task(session: AsyncSession, user_id: uuid.UUID, task_id: uuid.UUID) -> Task | None:
-    return (await session.execute(
-        select(Task).where(Task.id == task_id, Task.user_id == user_id)
-    )).scalar_one_or_none()
+async def get_task(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    task_id: uuid.UUID,
+    *,
+    include_deleted: bool = False,
+) -> Task | None:
+    stmt = select(Task).where(Task.id == task_id, Task.user_id == user_id)
+    if not include_deleted:
+        stmt = stmt.where(Task.deleted_at.is_(None))
+    return (await session.execute(stmt)).scalar_one_or_none()
+
+
+async def list_trashed_tasks(session: AsyncSession, user_id: uuid.UUID) -> list[Task]:
+    stmt = (
+        select(Task)
+        .where(Task.user_id == user_id, Task.deleted_at.is_not(None))
+        .order_by(Task.deleted_at.desc(), Task.id.asc())
+    )
+    return list((await session.execute(stmt)).scalars())
+
+
+async def get_trashed_task(
+    session: AsyncSession, user_id: uuid.UUID, task_id: uuid.UUID
+) -> Task | None:
+    stmt = select(Task).where(
+        Task.id == task_id,
+        Task.user_id == user_id,
+        Task.deleted_at.is_not(None),
+    )
+    return (await session.execute(stmt)).scalar_one_or_none()
+
+
+async def archive_old_done_tasks(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    cutoff_utc: datetime,
+    now_utc: datetime,
+) -> list[Task]:
+    stmt = select(Task).where(
+        Task.user_id == user_id,
+        Task.deleted_at.is_(None),
+        Task.status == "done",
+        or_(
+            Task.completed_at < cutoff_utc,
+            and_(Task.completed_at.is_(None), Task.updated_at < cutoff_utc),
+        ),
+    )
+    rows = list((await session.execute(stmt)).scalars())
+    for row in rows:
+        row.status = "archived"
+        row.tier1_pinned_at = None
+        row.updated_at = now_utc
+    if rows:
+        await session.flush()
+    return rows
+
+
+async def purge_expired_trash(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    cutoff_utc: datetime,
+) -> int:
+    res = await session.execute(
+        delete(Task).where(
+            Task.user_id == user_id,
+            Task.deleted_at.is_not(None),
+            Task.deleted_at < cutoff_utc,
+        )
+    )
+    return int(res.rowcount or 0)
+
+
+async def list_recently_completed(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    since_utc: datetime,
+) -> list[Task]:
+    stmt = (
+        select(Task)
+        .where(
+            Task.user_id == user_id,
+            Task.deleted_at.is_(None),
+            Task.status.in_(("done", "archived")),
+            or_(
+                Task.completed_at >= since_utc,
+                and_(Task.completed_at.is_(None), Task.updated_at >= since_utc),
+            ),
+        )
+        .order_by(Task.completed_at.desc().nulls_last(), Task.updated_at.desc())
+    )
+    return list((await session.execute(stmt)).scalars())

@@ -111,7 +111,7 @@ function createSampleConfig(): AgentConfigResponse {
       },
       {
         id: "daily_rhythm",
-        name: "Nhắc nhịp sáng / tối",
+        name: "Điểm tin sáng / tối",
         category: "channel",
         description: "Tổng hợp lịch làm việc và cảnh báo quá tải đầu/cuối ngày.",
         enabled: true,
@@ -122,7 +122,7 @@ function createSampleConfig(): AgentConfigResponse {
         id: "mcp_tools",
         name: "Công cụ ngoài (MCP / Watcher)",
         category: "tool",
-        description: "Kết nối công cụ cục bộ và tác nhân nền ở giai đoạn tiếp theo.",
+        description: "Kết nối công cụ cục bộ và agent nền ở giai đoạn tiếp theo.",
         enabled: false,
         phase_status: "phase2_ready",
         endpoint_url: null,
@@ -198,7 +198,7 @@ function createSampleAiSurfaces(): AiSurfacesResponse {
       },
       {
         id: "daily_rhythm",
-        name: "Nhịp ngày & Telegram",
+        name: "Điểm tin sáng / tối & Telegram",
         area_label: "Kênh nhắc việc",
         provider: "telegram",
         model: "chưa kết nối",
@@ -214,7 +214,7 @@ function createSampleAiSurfaces(): AiSurfacesResponse {
       {
         id: "sandbox_agent",
         name: "Kiểm tra nhanh (Sandbox)",
-        area_label: "Trợ lý AI",
+        area_label: "AI Agent",
         provider: "gemini",
         model: "gemini-2.5-flash",
         status: "active",
@@ -483,8 +483,19 @@ describe("Corbenix Wave 6 Frontend UX Overhaul (T-013 / Contract v1.3)", () => {
     const { container } = renderApp();
     assertNoBannedJargonAndNoMonoNumbers(container);
 
-    // AuthGate minimal copy & Personal AI Agent subtitle
-    expect(screen.getByText(/^Personal AI Agent$/i)).toBeInTheDocument();
+    // AuthGate centered full-screen background, corbenix-castle-mark, corner Sẵn sàng pill, greeting & footer (no Apache-2.0!)
+    expect(container.querySelector('img[src="/corbenic-login-bg.jpg"]')).not.toBeNull();
+    expect(container.querySelector('img[src="/corbenix-castle-mark.png"]')).not.toBeNull();
+    expect(screen.getByText(/^Personal Work Sanctuary$/i)).toBeInTheDocument();
+    expect(await screen.findByText(/^Sẵn sàng$/i)).toBeInTheDocument();
+    expect(screen.queryByText(/^Trạng thái hệ thống$/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/^Chào mừng bạn trở lại\.$/i)).toBeInTheDocument();
+    const portfolioLink = screen.getByRole("link", { name: /han-labs\.github\.io/i });
+    expect(portfolioLink).toHaveAttribute("href", "https://han-labs.github.io");
+    expect(portfolioLink).toHaveAttribute("target", "_blank");
+    expect(portfolioLink).toHaveAttribute("rel", "noopener noreferrer");
+    expect(screen.getByText(/Huynh Gia Han · © 2026/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Apache-2\.0|Digital Sanctuary|Personal Command Hub/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Gom gọn mọi ý tưởng đang rối/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Chỉ lưu tạm trên trình duyệt/i)).not.toBeInTheDocument();
 
@@ -498,25 +509,30 @@ describe("Corbenix Wave 6 Frontend UX Overhaul (T-013 / Contract v1.3)", () => {
 
     expect(await screen.findByRole("region", { name: /Bảng công việc 4 cột/i })).toBeInTheDocument();
 
-    // Sidebar displays Personal AI Agent + exact 4 tabs + no bottom vignette
-    expect(screen.getAllByText(/^Personal AI Agent$/i).length).toBeGreaterThan(0);
+    // Board banner syncs to /corbenic-login-bg.jpg
+    expect(container.querySelector('header img[src="/corbenic-login-bg.jpg"]')).not.toBeNull();
+
+    // Sidebar displays single-line Personal Work Sanctuary + exact 5 tabs + Đăng xuất + minimal footer (NO portfolio link!)
+    expect(screen.getAllByText(/^Personal Work Sanctuary$/i).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Digital Sanctuary|Personal Command Hub|han-labs\.github\.io/i)).not.toBeInTheDocument();
+    expect(screen.getAllByText(/© 2026 Corbenix · Huynh Gia Han/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: /^Đăng xuất$/i }).length).toBeGreaterThan(0);
     const nav = screen.getByRole("navigation", { name: /Điều hướng chính/i });
     const navButtons = within(nav).getAllByRole("button");
     expect(navButtons.map((b) => b.textContent?.replace(/\d+$/, "").trim())).toEqual([
       "Bảng việc",
-      "Trợ lý AI",
+      "AI Agent",
       "Bảng tin",
+      "Trạm Agent",
       "Giám sát",
     ]);
     expect(container.querySelector('img[src*="corbenic-keep-vignette"]')).toBeNull();
 
-    // Both right-edge bookmark tabs share identical w-[164px] h-[44px] dimensions
-    const quickBtn = screen.getByRole("button", { name: /^Nhập nhanh$/i });
-    const approvalBtn = screen.getByRole("button", { name: /^Chờ duyệt/i });
-    expect(quickBtn.className).toContain("w-[164px]");
-    expect(quickBtn.className).toContain("h-[44px]");
-    expect(approvalBtn.className).toContain("w-[164px]");
-    expect(approvalBtn.className).toContain("h-[44px]");
+    // Unified circular floating Liod launcher button with approval count badge (bookmark tabs removed)
+    const liodBtn = screen.getByRole("button", { name: /^Mở trợ lý Liod$/i });
+    expect(liodBtn.className).toContain("rounded-full");
+    expect(liodBtn.className).toContain("w-14");
+    expect(within(liodBtn).getByLabelText(/1 mục chờ duyệt/i)).toBeInTheDocument();
 
     // CardDetailModal puts Xóa, Đóng, Lưu inline with Đánh dấu quan trọng (no separate bottom bar)
     fireEvent.click(
@@ -586,6 +602,9 @@ describe("Corbenix Wave 6 Frontend UX Overhaul (T-013 / Contract v1.3)", () => {
       if (url.endsWith("/api/v1/inbox/raw-1")) {
         return jsonResponse(rawRecord);
       }
+      if (url.includes("/api/v1/agent-chat/history")) {
+        return jsonResponse({ thread_id: "default", messages: [] });
+      }
       if (url.includes("/api/v1/digest")) {
         const resp: DigestFeedResponse = {
           items: createSampleDigestItems(),
@@ -603,8 +622,10 @@ describe("Corbenix Wave 6 Frontend UX Overhaul (T-013 / Contract v1.3)", () => {
     const { container } = renderApp();
     expect(await screen.findByText(/Ôn lại bài giảng xác suất/i)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /^Nhập nhanh$/i }));
-    const drawer = await screen.findByRole("dialog", { name: /^Nhập nhanh$/i });
+    fireEvent.click(screen.getByRole("button", { name: /^Mở trợ lý Liod$/i }));
+    const popup = await screen.findByRole("dialog", { name: /^Trợ lý Liod$/i });
+    fireEvent.click(within(popup).getByRole("tab", { name: /^Nhập nhanh$/i }));
+    const drawer = within(popup).getByRole("tabpanel", { name: /^Nhập nhanh$/i });
     expect(
       within(drawer).getByText(/Nhấn Enter để AI tự xếp vào cột · Shift\+Enter xuống dòng/i)
     ).toBeInTheDocument();
@@ -771,11 +792,11 @@ describe("Corbenix Wave 6 Frontend UX Overhaul (T-013 / Contract v1.3)", () => {
 
     const nav = screen.getByRole("navigation", { name: /Điều hướng chính/i });
 
-    // 1. Tab Trợ lý AI — 4 streamlined sub-tabs inside 1 card
-    fireEvent.click(within(nav).getByRole("button", { name: /^Trợ lý AI/i }));
+    // 1. Tab AI Agent — 4 streamlined sub-tabs inside 1 card
+    fireEvent.click(within(nav).getByRole("button", { name: /^AI Agent/i }));
     expect(await screen.findByPlaceholderText("AIza••••9xQ")).toBeInTheDocument();
 
-    const subTablist = screen.getByRole("tablist", { name: /Mục cấu hình trợ lý AI/i });
+    const subTablist = screen.getByRole("tablist", { name: /Mục cấu hình AI Agent/i });
     const subTabLabels = within(subTablist)
       .getAllByRole("tab")
       .map((t) => t.textContent?.trim());
@@ -822,7 +843,7 @@ describe("Corbenix Wave 6 Frontend UX Overhaul (T-013 / Contract v1.3)", () => {
 
     // Kiểm tra nhanh
     fireEvent.click(within(subTablist).getByRole("tab", { name: /Kiểm tra nhanh/i }));
-    fireEvent.click(screen.getByRole("button", { name: /Chạy thử trợ lý/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Chạy thử agent/i }));
     expect(
       await screen.findByText(/Tôi là Trợ lý Corbenix, sẵn sàng hỗ trợ sắp xếp công việc/i)
     ).toBeInTheDocument();
@@ -851,20 +872,37 @@ describe("Corbenix Wave 6 Frontend UX Overhaul (T-013 / Contract v1.3)", () => {
     expect(within(readerModal).getByText(/^Điểm cốt lõi$/i)).toBeInTheDocument();
     fireEvent.click(within(readerModal).getByRole("button", { name: /Đóng trình đọc bản tin/i }));
 
-    // 3. Tab Giám sát: Clickable AI Surfaces overview expanding details & jumping to Trợ lý AI
+    // 3. Tab Giám sát: Balanced Pass/Fail + Master-Detail single card & Mở cấu hình button
     fireEvent.click(within(nav).getByRole("button", { name: /^Giám sát/i }));
+    expect(await screen.findByText(/Thành công: 17 lượt \(100%\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Lỗi: 0 lượt/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Phiên agent cục bộ/i)).not.toBeInTheDocument();
+    expect(container.textContent).not.toMatch(
+      new RegExp("t\\u00e1c t\\u1eed|t\\u00e1c nh\\u00e2n", "i")
+    );
+
     const surfacesSection = await screen.findByRole("region", {
       name: /Các vùng dùng AI trong hệ thống/i,
     });
-    expect(
-      await within(surfacesSection).findByText(/Nhập nhanh & Tách việc/i)
-    ).toBeInTheDocument();
-    // Collapsed by default -> per-surface call counts hidden until clicked
-    expect(within(surfacesSection).queryByText(/Lượt gọi tháng/i)).not.toBeInTheDocument();
-
-    fireEvent.click(within(surfacesSection).getByRole("button", { name: /Nhập nhanh & Tách việc/i }));
-    expect(await within(surfacesSection).findByText(/Lượt gọi tháng/i)).toBeInTheDocument();
+    const surfaceListbox = await within(surfacesSection).findByRole("listbox", {
+      name: /Danh sách các vùng dùng AI/i,
+    });
+    const firstOption = within(surfaceListbox).getByRole("option", {
+      name: /Nhập nhanh & Tách việc/i,
+    });
+    expect(firstOption).toHaveAttribute("aria-selected", "true");
+    // Detail panel automatically shows metrics for first surface
     expect(within(surfacesSection).getByText(/340 ms/i)).toBeInTheDocument();
+    expect(within(surfacesSection).getByText(/8 lượt \(100%\)/i)).toBeInTheDocument();
+
+    // Clicking another left row switches right detail panel immediately
+    const searchOption = within(surfaceListbox).getByRole("option", {
+      name: /Tìm kiếm ngữ nghĩa/i,
+    });
+    fireEvent.click(searchOption);
+    expect(searchOption).toHaveAttribute("aria-selected", "true");
+    expect(within(surfacesSection).getByText(/85 ms/i)).toBeInTheDocument();
+    expect(within(surfacesSection).getByText(/14 lượt \(100%\)/i)).toBeInTheDocument();
 
     // Bottom 15-row paginated accordion still renders when clicked
     fireEvent.click(screen.getByRole("button", { name: /Lịch sử hoạt động/i }));
@@ -872,9 +910,18 @@ describe("Corbenix Wave 6 Frontend UX Overhaul (T-013 / Contract v1.3)", () => {
     fireEvent.click(screen.getByRole("button", { name: /Trang sau/i }));
     expect(await screen.findByText("inbox / extract_16")).toBeInTheDocument();
 
-    // Quick jump Cấu hình button navigates to Trợ lý AI
-    fireEvent.click(within(surfacesSection).getByRole("button", { name: /^Cấu hình$/i }));
-    expect(await screen.findByRole("tablist", { name: /Mục cấu hình trợ lý AI/i })).toBeInTheDocument();
+    // Toggleable AI surfaces section collapses & expands cleanly
+    const toggleSurfacesBtn = within(surfacesSection).getByRole("button", {
+      name: /^Thu gọn$/i,
+    });
+    fireEvent.click(toggleSurfacesBtn);
+    expect(within(surfacesSection).queryByRole("listbox")).not.toBeInTheDocument();
+    fireEvent.click(within(surfacesSection).getByRole("button", { name: /^Mở chi tiết$/i }));
+    expect(within(surfacesSection).getByRole("listbox")).toBeInTheDocument();
+
+    // Quick jump Mở cấu hình button navigates to AI Agent
+    fireEvent.click(within(surfacesSection).getByRole("button", { name: /Mở cấu hình/i }));
+    expect(await screen.findByRole("tablist", { name: /Mục cấu hình AI Agent/i })).toBeInTheDocument();
 
     assertNoBannedJargonAndNoMonoNumbers(container);
   });

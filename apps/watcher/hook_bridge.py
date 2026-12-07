@@ -6,7 +6,7 @@ import argparse
 from datetime import datetime, timezone
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import sys
 from typing import Any, Callable, TextIO
 
@@ -78,7 +78,13 @@ def _derive_project_name(raw: dict[str, Any], cli_project: str | None) -> str | 
         return explicit[:255]
     cwd = _first_str(raw, ("cwd", "workspace", "workdir"))
     if cwd:
-        base = Path(cwd).name.strip()
+        # Handle Windows paths received on Linux hosts (CI/WSL) and POSIX paths on Windows.
+        path_obj: PurePosixPath | PureWindowsPath = (
+            PureWindowsPath(cwd)
+            if ("\\" in cwd or PureWindowsPath(cwd).drive)
+            else PurePosixPath(cwd)
+        )
+        base = path_obj.name.strip()
         if base:
             return base[:255]
     return None

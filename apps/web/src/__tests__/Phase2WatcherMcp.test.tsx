@@ -263,6 +263,20 @@ describe("Phase 2 Live Watcher WebSocket & Two-Way MCP Registry (T-016)", () => 
         if (url.includes("/api/v1/tasks")) {
           return jsonResponse([]);
         }
+        if (url.includes("/api/v1/watchdog/config")) {
+          return jsonResponse({
+            telegram_alerts_enabled: true,
+            watch_codex: true,
+            watch_antigravity: true,
+            notify_done: true,
+            notify_waiting_approval: true,
+            notify_error: true,
+            notify_stalled: true,
+            stall_minutes: 10,
+            long_command_stall_minutes: 25,
+            cooldown_seconds: 180,
+          });
+        }
         if (url.includes("/api/v1/watchdog/sessions/") && init?.method === "DELETE") {
           const key = decodeURIComponent(url.split("/api/v1/watchdog/sessions/")[1]);
           deletedKeys.push(key);
@@ -303,9 +317,9 @@ describe("Phase 2 Live Watcher WebSocket & Two-Way MCP Registry (T-016)", () => 
       await screen.findByRole("region", { name: /Bảng công việc 4 cột/i })
     ).toBeInTheDocument();
 
-    // Idle state: NO Watchdog/Trạm tác tử cục bộ card on Bảng việc
+    // Idle state: NO Watchdog/Trạm Agent cục bộ card on Bảng việc
     expect(
-      screen.queryByRole("region", { name: /Trạm tác tử cục bộ/i })
+      screen.queryByRole("region", { name: /Trạm Agent cục bộ/i })
     ).not.toBeInTheDocument();
     expect(container.textContent).not.toMatch(/Watchdog/i);
 
@@ -331,7 +345,7 @@ describe("Phase 2 Live Watcher WebSocket & Two-Way MCP Registry (T-016)", () => 
 
     // Live strip appears instantaneously on Bảng việc without reload
     const watcherRegion = await screen.findByRole("region", {
-      name: /Trạm tác tử cục bộ/i,
+      name: /Trạm Agent cục bộ/i,
     });
     expect(within(watcherRegion).getByText("Chờ duyệt quyền")).toBeInTheDocument();
     expect(within(watcherRegion).getByText("Codex")).toBeInTheDocument();
@@ -339,15 +353,20 @@ describe("Phase 2 Live Watcher WebSocket & Two-Way MCP Registry (T-016)", () => 
       within(watcherRegion).getByText(/Đang chờ xác nhận chạy lệnh di trú CSDL/i)
     ).toBeInTheDocument();
 
-    // Check Giám sát reflects active WS session and live state badge
+    // Check Trạm Agent reflects active WS session and live state badge (moved out of Giám sát)
     const nav = screen.getByRole("navigation", { name: /Điều hướng chính/i });
-    fireEvent.click(within(nav).getByRole("button", { name: /^Giám sát/i }));
-    const monitorWatcher = await screen.findByRole("region", {
-      name: /Phiên tác tử cục bộ trực tiếp/i,
+    fireEvent.click(within(nav).getByRole("button", { name: /^Trạm Agent/i }));
+    const stationSection = await screen.findByRole("region", {
+      name: /Phiên đang chạy/i,
     });
-    expect(within(monitorWatcher).getByText("Kết nối trực tiếp")).toBeInTheDocument();
-    expect(within(monitorWatcher).getByText("1 phiên")).toBeInTheDocument();
-    expect(within(monitorWatcher).getByText("Chờ duyệt quyền")).toBeInTheDocument();
+    expect(screen.getByText("Kết nối trực tiếp")).toBeInTheDocument();
+    expect(screen.getByText("1 phiên")).toBeInTheDocument();
+    expect(within(stationSection).getByText("Chờ duyệt quyền")).toBeInTheDocument();
+
+    // Giám sát no longer shows local watcher session list
+    fireEvent.click(within(nav).getByRole("button", { name: /^Giám sát/i }));
+    await screen.findByRole("region", { name: /Các vùng dùng AI trong hệ thống/i });
+    expect(screen.queryByText(/Phiên agent cục bộ/i)).not.toBeInTheDocument();
 
     // Return to Bảng việc and dismiss via X button -> DELETE API + immediate vanish
     fireEvent.click(within(nav).getByRole("button", { name: /^Bảng việc/i }));
@@ -359,17 +378,19 @@ describe("Phase 2 Live Watcher WebSocket & Two-Way MCP Registry (T-016)", () => 
     await waitFor(() => {
       expect(deletedKeys).toEqual(["codex:workspace:99"]);
       expect(
-        screen.queryByRole("region", { name: /Trạm tác tử cục bộ/i })
+        screen.queryByRole("region", { name: /Trạm Agent cục bộ/i })
       ).not.toBeInTheDocument();
     });
 
-    // Monitor shows calm empty copy afterward
-    fireEvent.click(within(nav).getByRole("button", { name: /^Giám sát/i }));
+    // Trạm Agent shows calm empty copy afterward & 0 legacy Vietnamese agent terms
+    fireEvent.click(within(nav).getByRole("button", { name: /^Trạm Agent/i }));
     expect(
       await screen.findByText(/Chưa có phiên Codex hoặc Antigravity nào đang chạy trên máy/i)
     ).toBeInTheDocument();
     expect(container.querySelector(".font-mono")).toBeNull();
-    expect(container.textContent).not.toMatch(/Watchdog/i);
+    expect(container.textContent).not.toMatch(
+      new RegExp("Watchdog|t\\u00e1c t\\u1eed|t\\u00e1c nh\\u00e2n", "i")
+    );
   });
 
   it("lazy-loads two-way MCP registry inside Kết nối & Công cụ and runs live server ping", async () => {
@@ -491,9 +512,9 @@ describe("Phase 2 Live Watcher WebSocket & Two-Way MCP Registry (T-016)", () => 
     ).toBeInTheDocument();
 
     const nav = screen.getByRole("navigation", { name: /Điều hướng chính/i });
-    fireEvent.click(within(nav).getByRole("button", { name: /^Trợ lý AI/i }));
+    fireEvent.click(within(nav).getByRole("button", { name: /^AI Agent/i }));
     const subTablist = await screen.findByRole("tablist", {
-      name: /Mục cấu hình trợ lý AI/i,
+      name: /Mục cấu hình AI Agent/i,
     });
 
     // MCP endpoints are NOT queried until user opens Kết nối & Công cụ

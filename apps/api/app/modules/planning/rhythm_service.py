@@ -52,7 +52,8 @@ class RhythmService:
         local_now = now.astimezone(self._tz)
 
         lines: list[str] = [
-            f"CORBENIX — ĐIỂM TIN SÁNG ({local_now.strftime('%d/%m/%Y %H:%M')} VN)",
+            f"📋 Bảng việc · Điểm tin sáng ({local_now.strftime('%d/%m')})",
+            "Chào buổi sáng tại Corbenix. Liod đã điểm qua lịch trình hôm nay...",
             "",
             f"3 việc ưu tiên hôm nay ({len(ws.tier1)}/3):",
         ]
@@ -91,7 +92,7 @@ class RhythmService:
         if ws.stale_tasks:
             lines.append(f"Cảnh báo bỏ quên (>5 ngày): {len(ws.stale_tasks)} đầu việc")
         if not ws.overload_days and not ws.stale_tasks:
-            lines.append("Nhịp hạn ổn định — không có dồn hạn hay việc bỏ quên.")
+            lines.append("Lịch hạn ổn định — không có dồn hạn hay việc bỏ quên.")
 
         return RhythmPreviewSchema(
             kind="morning",
@@ -117,7 +118,7 @@ class RhythmService:
         ]
 
         lines: list[str] = [
-            f"CORBENIX — CHỐT NGÀY TỐI ({local_now.strftime('%d/%m/%Y %H:%M')} VN)",
+            f"📋 Bảng việc · Tổng kết tối ({local_now.strftime('%d/%m')})",
             "",
             f"Đã hoàn thành hôm nay: {ws.completed_today} đầu việc.",
             f"Còn mở cần xác nhận chuyển ngày: {ws.open_total} đầu việc.",

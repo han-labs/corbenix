@@ -200,7 +200,7 @@ class TestConnectionRequest(BaseModel):
     base_url: str | None = Field(default=None, max_length=512)
     api_key: str | None = Field(default=None, max_length=512)
     backup_id: str | None = Field(default=None, max_length=64)
-    slot: Literal["primary", "stt", "backup"] | None = None
+    slot: Literal["primary", "stt", "backup", "embedding"] | None = None
 
     @field_validator("base_url")
     @classmethod

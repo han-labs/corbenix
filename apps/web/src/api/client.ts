@@ -1,4 +1,6 @@
 import type {
+  AgentChatHistoryResponse,
+  AgentChatTurnResponse,
   AgentConfigResponse,
   AgentConfigUpdateInput,
   AgentSandboxTestInput,
@@ -8,18 +10,28 @@ import type {
   AgentTraceItem,
   AiSurfacesResponse,
   ApprovalResolveInput,
+  ContextAskInput,
+  ContextAskResponse,
   ContextItemCreateInput,
   ContextItemSummary,
   DashboardResponse,
   DigestFeedResponse,
   DigestItem,
+  DigestRefreshResponse,
+  DigestSource,
+  DigestSourceCreateInput,
+  DigestSourceDeleteResponse,
+  DigestSourceUpdateInput,
+  DocumentUploadResponse,
   HealthResponse,
   InboxCaptureInput,
   InboxCaptureResponse,
   InboxRawRecord,
+  LifeArea,
   McpServerPingResponse,
   McpServersListResponse,
   McpToolsDiscoveryResponse,
+  MemoryConsolidationResponse,
   PagedAgentTracesResponse,
   PendingApproval,
   RhythmPreviewResponse,
@@ -30,7 +42,14 @@ import type {
   TelemetrySummary,
   TelegramTestInput,
   TelegramTestResponse,
+  TrashListResponse,
+  UserMemoryCreateInput,
+  UserMemoryItem,
+  WatchdogConfig,
+  WatchdogConfigUpdateInput,
   WatchdogDeleteResponse,
+  WatchdogTestAlertInput,
+  WatchdogTestAlertResponse,
 } from "../types/corbenix";
 
 const TOKEN_STORAGE_KEY = "corbenix_api_token";
@@ -123,10 +142,11 @@ export async function apiRequest<T>(
   } = {}
 ): Promise<T> {
   const { method = "GET", body, token, auth = true, signal } = options;
+  const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
   const headers: Record<string, string> = {
     Accept: "application/json",
   };
-  if (body !== undefined) {
+  if (body !== undefined && !isFormData) {
     headers["Content-Type"] = "application/json";
   }
   if (auth) {
@@ -142,7 +162,12 @@ export async function apiRequest<T>(
     response = await fetch(`${getApiBaseUrl()}${path}`, {
       method,
       headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body:
+        body === undefined
+          ? undefined
+          : isFormData
+            ? body
+            : JSON.stringify(body),
       signal,
     });
   } catch (err) {
@@ -218,6 +243,18 @@ export const corbenixApi = {
 
   deleteTask: (taskId: string) =>
     apiRequest<void>(`/api/v1/tasks/${encodeURIComponent(taskId)}`, {
+      method: "DELETE",
+    }),
+
+  getTrashedTasks: () => apiRequest<TrashListResponse>("/api/v1/tasks/trash"),
+
+  restoreTrashedTask: (taskId: string) =>
+    apiRequest<TaskSummary>(`/api/v1/tasks/${encodeURIComponent(taskId)}/restore`, {
+      method: "POST",
+    }),
+
+  permanentlyDeleteTask: (taskId: string) =>
+    apiRequest<void>(`/api/v1/tasks/${encodeURIComponent(taskId)}?permanent=true`, {
       method: "DELETE",
     }),
 
@@ -319,6 +356,73 @@ export const corbenixApi = {
       method: "POST",
     }),
 
+  getDigestSources: () => apiRequest<DigestSource[]>("/api/v1/digest/sources"),
+
+  createDigestSource: (payload: DigestSourceCreateInput) =>
+    apiRequest<DigestSource>("/api/v1/digest/sources", {
+      method: "POST",
+      body: payload,
+    }),
+
+  updateDigestSource: (sourceId: string, payload: DigestSourceUpdateInput) =>
+    apiRequest<DigestSource>(`/api/v1/digest/sources/${encodeURIComponent(sourceId)}`, {
+      method: "PATCH",
+      body: payload,
+    }),
+
+  deleteDigestSource: (sourceId: string) =>
+    apiRequest<DigestSourceDeleteResponse>(
+      `/api/v1/digest/sources/${encodeURIComponent(sourceId)}`,
+      { method: "DELETE" }
+    ),
+
+  refreshDigest: () =>
+    apiRequest<DigestRefreshResponse>("/api/v1/digest/refresh", {
+      method: "POST",
+    }),
+
+  uploadContextDocument: (
+    file: File,
+    opts?: {
+      life_area?: LifeArea;
+      task_id?: string | null;
+      chunk_size?: number;
+      chunk_overlap?: number;
+    }
+  ) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    if (opts?.life_area) formData.append("life_area", opts.life_area);
+    if (opts?.task_id) formData.append("task_id", opts.task_id);
+    if (opts?.chunk_size !== undefined) formData.append("chunk_size", String(opts.chunk_size));
+    if (opts?.chunk_overlap !== undefined)
+      formData.append("chunk_overlap", String(opts.chunk_overlap));
+    return apiRequest<DocumentUploadResponse>("/api/v1/context-items/upload-document", {
+      method: "POST",
+      body: formData,
+    });
+  },
+
+  askContextDocuments: (payload: ContextAskInput) =>
+    apiRequest<ContextAskResponse>("/api/v1/context-items/ask", {
+      method: "POST",
+      body: payload,
+    }),
+
+  getWatchdogConfig: () => apiRequest<WatchdogConfig>("/api/v1/watchdog/config"),
+
+  updateWatchdogConfig: (payload: WatchdogConfigUpdateInput) =>
+    apiRequest<WatchdogConfig>("/api/v1/watchdog/config", {
+      method: "PUT",
+      body: payload,
+    }),
+
+  testWatchdogAlert: (payload: WatchdogTestAlertInput) =>
+    apiRequest<WatchdogTestAlertResponse>("/api/v1/watchdog/test-alert", {
+      method: "POST",
+      body: payload,
+    }),
+
   deleteWatchdogSession: (sessionKey: string) =>
     apiRequest<WatchdogDeleteResponse>(
       `/api/v1/watchdog/sessions/${encodeURIComponent(sessionKey)}`,
@@ -334,4 +438,54 @@ export const corbenixApi = {
       `/api/v1/mcp/servers/${encodeURIComponent(serverId)}/ping`,
       { method: "POST" }
     ),
+
+  getAgentChatHistory: (threadId = "default", limit = 30) =>
+    apiRequest<AgentChatHistoryResponse>(
+      `/api/v1/agent-chat/history?thread_id=${encodeURIComponent(threadId)}&limit=${encodeURIComponent(String(limit))}`
+    ),
+
+  sendAgentChatMessage: (message: string, threadId = "default") =>
+    apiRequest<AgentChatTurnResponse>("/api/v1/agent-chat/messages", {
+      method: "POST",
+      body: { message, thread_id: threadId },
+    }),
+
+  clearAgentChatHistory: (threadId = "default") =>
+    apiRequest<{ cleared: boolean; thread_id: string }>(
+      `/api/v1/agent-chat/history?thread_id=${encodeURIComponent(threadId)}`,
+      { method: "DELETE" }
+    ),
+
+  getAgentMemories: () => apiRequest<UserMemoryItem[]>("/api/v1/agent-chat/memories"),
+
+  createAgentMemory: (payload: UserMemoryCreateInput) => {
+    const asciiSlug = payload.content
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[đĐ]/g, "d")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 64);
+    const suffix = Date.now().toString(36);
+    const derivedKey = `${payload.category}:${asciiSlug || "note"}_${suffix}`.slice(0, 128);
+    return apiRequest<UserMemoryItem>("/api/v1/agent-chat/memories", {
+      method: "POST",
+      body: {
+        ...payload,
+        memory_key: payload.memory_key?.trim() || derivedKey,
+      },
+    });
+  },
+
+  deleteAgentMemory: (memoryId: string) =>
+    apiRequest<{ deleted: boolean; id: string }>(
+      `/api/v1/agent-chat/memories/${encodeURIComponent(memoryId)}`,
+      { method: "DELETE" }
+    ),
+
+  consolidateAgentMemories: () =>
+    apiRequest<MemoryConsolidationResponse>("/api/v1/agent-chat/memories/consolidate", {
+      method: "POST",
+    }),
 };

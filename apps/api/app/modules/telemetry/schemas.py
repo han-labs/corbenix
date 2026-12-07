@@ -26,6 +26,8 @@ class TelemetrySummarySchema(BaseModel):
     month: str
     total_traces: int
     error_count: int
+    success_count: int = 0
+    success_rate_pct: float = 0.0
     avg_latency_ms: float
     p95_latency_ms: float
     total_tokens_in: int
@@ -81,6 +83,8 @@ class AiSurfaceItemSchema(BaseModel):
     backup_count: int
     calls_this_month: int
     error_count: int
+    success_count: int = 0
+    success_rate_pct: float = 0.0
     avg_latency_ms: float
     cost_usd: float
     notes: str

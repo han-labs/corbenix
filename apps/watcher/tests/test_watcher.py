@@ -80,6 +80,31 @@ class TestHookBridgeNormalizationAndSafety(unittest.TestCase):
         self.assertIn("npm run build", payload["summary"])
         self.assertIsNone(pid)
 
+    def test_derive_project_name_handles_windows_and_posix_cwd_cross_platform(self) -> None:
+        cases = [
+            ({"cwd": "C:\\Users\\huynh\\Study\\Ideas Project\\corbenix"}, None, "corbenix"),
+            ({"cwd": "D:\\work\\my-repo\\"}, None, "my-repo"),
+            ({"cwd": "C:/Users/dev/corbenix"}, None, "corbenix"),
+            ({"cwd": "\\\\wsl.localhost\\Ubuntu\\home\\dev\\corbenix"}, None, "corbenix"),
+            ({"cwd": "/home/dev/corbenix"}, None, "corbenix"),
+            ({"cwd": "/home/dev/corbenix/"}, None, "corbenix"),
+            ({"cwd": "C:\\"}, None, None),
+            ({"cwd": "C:/"}, None, None),
+            ({"cwd": "/"}, None, None),
+            ({"cwd": "/home/dev/ignored", "project": "custom-repo"}, None, "custom-repo"),
+            ({"cwd": "/home/dev/ignored", "project": "custom-repo"}, "cli-repo", "cli-repo"),
+        ]
+        for raw, cli_project, expected in cases:
+            with self.subTest(raw=raw, cli_project=cli_project):
+                self.assertEqual(hook_bridge._derive_project_name(raw, cli_project), expected)
+
+        posix_payload, _ = hook_bridge.normalize_hook_payload(
+            {"tool": "codex", "cwd": "/home/dev/corbenix", "status": "running"},
+            None,
+        )
+        self.assertEqual(posix_payload["project_name"], "corbenix")
+        self.assertEqual(posix_payload["session_key"], "codex-corbenix")
+
     def test_run_hook_bridge_writes_state_and_fails_open_when_offline(self) -> None:
         import tempfile
 

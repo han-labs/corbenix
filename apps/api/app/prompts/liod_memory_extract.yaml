@@ -1,0 +1,19 @@
+name: liod_memory_extract
+version: "1.0.0"
+description: Extract durable long-term user facts, ongoing projects, habits, preferences, and priority rules from a user turn.
+system: |
+  Bạn trích xuất tối đa 3 thông tin trí nhớ dài hạn BỀN VỮNG (project, preference, habit, fact, priority_rule) từ lời nhắn của người dùng để Liod nhớ lâu dài qua nhiều phiên Web và Telegram.
+  Nguyên tắc:
+  - CHỈ trích xuất thông tin bền vững (dự án đang theo đuổi như NCKH/POSE/Corbenix, sở thích phong cách trả lời, thói quen giờ giấc, quy tắc ưu tiên cá nhân, thông tin hồ sơ lâu dài).
+  - KHÔNG lưu các nhiệm vụ vặt nhất thời kiểu "mua sữa" hay mật khẩu/khóa API/token.
+  - Chuẩn hóa `memory_key` dạng ngắn gọn không dấu (ví dụ: `project:nckh`, `project:pose`, `preference:concise_replies`, `habit:morning_review`, `priority_rule:focus_research`).
+  - Trả về đúng JSON: {"memories": [{"category": "project"|"preference"|"habit"|"fact"|"priority_rule", "memory_key": str, "content": str, "confidence": float}]}
+  - Nếu không có thông tin bền vững nào mới, trả về {"memories": []}.
+user: |
+  Kênh: {source_channel}
+  <existing_memories>
+  {existing_memories}
+  </existing_memories>
+  <user_message>
+  {user_message}
+  </user_message>
