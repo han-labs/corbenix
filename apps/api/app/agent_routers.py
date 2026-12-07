@@ -1,0 +1,151 @@
+"""Agent, channel router, LangGraph checkpointer, and maintenance hook wiring (T-004)."""
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+import logging
+
+from fastapi import FastAPI
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+
+from app import core_routers, scheduler
+from app.channels.telegram_bot import CorbenixTelegramBot
+from app.config import Settings, get_settings
+from app.core.db import AsyncSessionLocal
+from app.modules.agent_config.router import router as agent_config_router
+from app.modules.approvals.models import PendingApproval
+from app.modules.approvals.router import router as approvals_router
+from app.modules.approvals.service import (
+    ApprovalService,
+    provide_pending_approvals_for_dashboard,
+    set_graph_resumer,
+)
+from app.modules.digest.router import router as digest_router
+from app.modules.digest.service import DigestService
+from app.modules.inbox import media_service
+from app.modules.inbox.graph import (
+    InboxGraph,
+    build_checkpointer_pool,
+    set_approval_notifier,
+)
+from app.modules.inbox.router import router as inbox_router
+
+logger = logging.getLogger(__name__)
+
+_runtime_checkpointer: AsyncPostgresSaver | None = None
+
+
+async def _resume_approval_graph(
+    approval: PendingApproval,
+    decision: str,
+    source: str,
+    settings: Settings,
+) -> None:
+    """Resume the paused LangGraph thread associated with `approval`."""
+    await InboxGraph(settings=settings).resume_approval(
+        thread_id=approval.thread_id,
+        approval_id=approval.id,
+        decision=decision,
+        source=source,
+        checkpointer=_runtime_checkpointer,
+    )
+
+
+async def _run_hourly_approval_expiry() -> None:
+    async with AsyncSessionLocal() as session:
+        expired = await ApprovalService.expire_stale_approvals(session)
+        if expired:
+            logger.info("Expired %d stale pending approval(s).", expired)
+
+
+async def _run_daily_audio_purge() -> None:
+    settings = get_settings()
+    async with AsyncSessionLocal() as session:
+        purged = await media_service.purge_expired_audio(session, settings=settings)
+        await session.commit()
+        if purged:
+            logger.info("Purged %d expired raw audio file(s).", purged)
+
+
+async def _run_daily_digest_purge() -> None:
+    settings = get_settings()
+    async with AsyncSessionLocal() as session:
+        purged = await DigestService.purge_expired_unsaved(
+            session, timezone=settings.timezone
+        )
+        if purged:
+            logger.info("Purged %d expired unsaved digest item(s).", purged)
+
+
+def register(app: FastAPI) -> None:
+    """Register Inbox, Approvals, AgentConfig & Digest routers and wire hooks."""
+    app.include_router(inbox_router)
+    app.include_router(approvals_router)
+    app.include_router(agent_config_router)
+    app.include_router(digest_router)
+    set_graph_resumer(_resume_approval_graph)
+    if hasattr(core_routers, "set_pending_approvals_provider"):
+        core_routers.set_pending_approvals_provider(provide_pending_approvals_for_dashboard)
+
+
+@asynccontextmanager
+async def register_agent_lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Manage LangGraph AsyncPostgresSaver pool, maintenance sweeps, and Telegram polling."""
+    global _runtime_checkpointer
+    settings = get_settings()
+
+    pool = build_checkpointer_pool(settings.database_url)
+    await pool.open()
+    checkpointer = AsyncPostgresSaver(pool)
+    await checkpointer.setup()
+
+    _runtime_checkpointer = checkpointer
+    app.state.checkpointer_pool = pool
+    app.state.checkpointer = checkpointer
+
+    if hasattr(scheduler, "register_maintenance_job"):
+        scheduler.register_maintenance_job(
+            "hourly_approval_expiry",
+            _run_hourly_approval_expiry,
+            {"trigger": "interval", "hours": 1},
+        )
+        scheduler.register_maintenance_job(
+            "daily_audio_purge",
+            _run_daily_audio_purge,
+            {"hour": 3, "minute": 30},
+        )
+        scheduler.register_maintenance_job(
+            "daily_digest_purge",
+            _run_daily_digest_purge,
+            {"hour": 3, "minute": 45},
+        )
+
+    bot = CorbenixTelegramBot(
+        settings,
+        session_factory=AsyncSessionLocal,
+        checkpointer=checkpointer,
+    )
+    started_bot = await bot.start()
+    if started_bot:
+        set_approval_notifier(bot.send_approval_prompt)
+        if hasattr(core_routers, "set_rhythm_notifier"):
+            core_routers.set_rhythm_notifier(bot.send_rhythm_message)
+    app.state.telegram_bot = bot
+
+    try:
+        yield
+    finally:
+        set_approval_notifier(None)
+        if hasattr(core_routers, "set_rhythm_notifier"):
+            core_routers.set_rhythm_notifier(None)
+        await bot.stop()
+        app.state.telegram_bot = None
+
+        if hasattr(scheduler, "unregister_maintenance_job"):
+            scheduler.unregister_maintenance_job("hourly_approval_expiry")
+            scheduler.unregister_maintenance_job("daily_audio_purge")
+            scheduler.unregister_maintenance_job("daily_digest_purge")
+
+        _runtime_checkpointer = None
+        app.state.checkpointer = None
+        app.state.checkpointer_pool = None
+        await pool.close()

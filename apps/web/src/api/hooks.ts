@@ -1,0 +1,302 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { corbenixApi } from "./client";
+import type {
+  AgentConfigUpdateInput,
+  AgentSandboxTestInput,
+  AgentTestConnectionInput,
+  ApprovalResolveInput,
+  ContextItemCreateInput,
+  InboxCaptureInput,
+  LifeArea,
+  TaskCreateInput,
+  TaskStatus,
+  TaskUpdateInput,
+  TelegramTestInput,
+} from "../types/corbenix";
+
+export const queryKeys = {
+  health: ["health"] as const,
+  dashboard: ["dashboard"] as const,
+  tasks: ["tasks"] as const,
+  tasksFiltered: (status?: TaskStatus, lifeArea?: LifeArea) =>
+    ["tasks", status ?? "all", lifeArea ?? "all"] as const,
+  taskDetail: (taskId: string) => ["task-detail", taskId] as const,
+  contextItems: (query: string) => ["context-items", query] as const,
+  inboxRaw: (rawId: string) => ["inbox-raw", rawId] as const,
+  approvals: ["approvals"] as const,
+  rhythm: (kind: "morning" | "evening") => ["rhythm", kind] as const,
+  telemetrySummary: (month: string) => ["telemetry-summary", month] as const,
+  telemetryTraces: (limit: number) => ["telemetry-traces", limit] as const,
+  telemetryTracesPaged: (page: number, pageSize: number) =>
+    ["telemetry-traces-paged", page, pageSize] as const,
+  aiSurfaces: (month: string) => ["telemetry-ai-surfaces", month] as const,
+  agentConfig: ["agent-config"] as const,
+  digestFeed: (date?: string, savedOnly?: boolean) =>
+    ["digest-feed", date ?? "latest", Boolean(savedOnly)] as const,
+};
+
+export function useHealthQuery() {
+  return useQuery({
+    queryKey: queryKeys.health,
+    queryFn: () => corbenixApi.getHealth(),
+    staleTime: 30_000,
+  });
+}
+
+export function useDashboardQuery(enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.dashboard,
+    queryFn: () => corbenixApi.getDashboard(),
+    enabled,
+    staleTime: 10_000,
+  });
+}
+
+export function useTasksQuery(
+  params: { status?: TaskStatus; life_area?: LifeArea } | undefined,
+  enabled: boolean
+) {
+  return useQuery({
+    queryKey: queryKeys.tasksFiltered(params?.status, params?.life_area),
+    queryFn: () => corbenixApi.listTasks(params),
+    enabled,
+    staleTime: 10_000,
+  });
+}
+
+export function useTaskDetailQuery(taskId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.taskDetail(taskId ?? ""),
+    queryFn: () => corbenixApi.getTask(taskId!),
+    enabled: Boolean(taskId),
+  });
+}
+
+export function useCreateTaskMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: TaskCreateInput) => corbenixApi.createTask(payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.dashboard });
+      void qc.invalidateQueries({ queryKey: queryKeys.tasks });
+    },
+  });
+}
+
+export function useUpdateTaskMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: TaskUpdateInput }) =>
+      corbenixApi.updateTask(id, payload),
+    onSuccess: (_data, vars) => {
+      void qc.invalidateQueries({ queryKey: queryKeys.dashboard });
+      void qc.invalidateQueries({ queryKey: queryKeys.tasks });
+      void qc.invalidateQueries({ queryKey: queryKeys.taskDetail(vars.id) });
+    },
+  });
+}
+
+export function useDeleteTaskMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (taskId: string) => corbenixApi.deleteTask(taskId),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.dashboard });
+      void qc.invalidateQueries({ queryKey: queryKeys.tasks });
+    },
+  });
+}
+
+export function useQuickCaptureMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: InboxCaptureInput) => corbenixApi.captureInbox(payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.dashboard });
+      void qc.invalidateQueries({ queryKey: queryKeys.tasks });
+      void qc.invalidateQueries({ queryKey: ["context-items"] });
+      void qc.invalidateQueries({ queryKey: ["telemetry-summary"] });
+      void qc.invalidateQueries({ queryKey: ["telemetry-traces"] });
+      void qc.invalidateQueries({ queryKey: ["telemetry-ai-surfaces"] });
+    },
+  });
+}
+
+export function useContextItemsQuery(query: string, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.contextItems(query),
+    queryFn: () => corbenixApi.searchContextItems(query),
+    enabled,
+    staleTime: 15_000,
+  });
+}
+
+export function useCreateContextItemMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: ContextItemCreateInput) =>
+      corbenixApi.createContextItem(payload),
+    onSuccess: (_data, vars) => {
+      void qc.invalidateQueries({ queryKey: queryKeys.dashboard });
+      void qc.invalidateQueries({ queryKey: ["context-items"] });
+      if (vars.task_id) {
+        void qc.invalidateQueries({ queryKey: queryKeys.taskDetail(vars.task_id) });
+      }
+    },
+  });
+}
+
+export function useInboxRawQuery(rawId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.inboxRaw(rawId ?? ""),
+    queryFn: () => corbenixApi.getInboxRaw(rawId!),
+    enabled: Boolean(rawId),
+  });
+}
+
+export function useResolveApprovalMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      approvalId,
+      payload,
+    }: {
+      approvalId: string;
+      payload: ApprovalResolveInput;
+    }) => corbenixApi.resolveApproval(approvalId, payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.dashboard });
+      void qc.invalidateQueries({ queryKey: queryKeys.approvals });
+      void qc.invalidateQueries({ queryKey: queryKeys.tasks });
+    },
+  });
+}
+
+export function useRhythmPreviewQuery(kind: "morning" | "evening", enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.rhythm(kind),
+    queryFn: () => corbenixApi.getRhythmPreview(kind),
+    enabled,
+  });
+}
+
+export function useTelemetrySummaryQuery(month: string, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.telemetrySummary(month),
+    queryFn: () => corbenixApi.getTelemetrySummary(month),
+    enabled,
+    staleTime: 15_000,
+  });
+}
+
+export function useTelemetryTracesQuery(limit: number, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.telemetryTraces(limit),
+    queryFn: () => corbenixApi.getTelemetryTraces(limit),
+    enabled,
+    staleTime: 15_000,
+  });
+}
+
+export function useTelemetryTracesPagedQuery(
+  page: number,
+  pageSize: number,
+  enabled: boolean
+) {
+  return useQuery({
+    queryKey: queryKeys.telemetryTracesPaged(page, pageSize),
+    queryFn: () => corbenixApi.getTelemetryTracesPaged(page, pageSize),
+    enabled,
+    staleTime: 15_000,
+  });
+}
+
+export function useAiSurfacesQuery(month: string, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.aiSurfaces(month),
+    queryFn: () => corbenixApi.getAiSurfaces(month),
+    enabled,
+    staleTime: 15_000,
+  });
+}
+
+export function useAgentConfigQuery(enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.agentConfig,
+    queryFn: () => corbenixApi.getAgentConfig(),
+    enabled,
+    staleTime: 15_000,
+  });
+}
+
+export function useUpdateAgentConfigMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: AgentConfigUpdateInput) =>
+      corbenixApi.updateAgentConfig(payload),
+    onSuccess: (updated) => {
+      qc.setQueryData(queryKeys.agentConfig, updated);
+      void qc.invalidateQueries({ queryKey: ["telemetry-ai-surfaces"] });
+    },
+  });
+}
+
+export function useTestAgentConnectionMutation() {
+  return useMutation({
+    mutationFn: (payload: AgentTestConnectionInput) =>
+      corbenixApi.testAgentConnection(payload),
+  });
+}
+
+export function useTestTelegramMutation() {
+  return useMutation({
+    mutationFn: (payload: TelegramTestInput) =>
+      corbenixApi.testTelegram(payload),
+  });
+}
+
+export function useSandboxTestAgentMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: AgentSandboxTestInput) =>
+      corbenixApi.sandboxTestAgent(payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["telemetry-summary"] });
+      void qc.invalidateQueries({ queryKey: ["telemetry-traces"] });
+      void qc.invalidateQueries({ queryKey: ["telemetry-traces-paged"] });
+      void qc.invalidateQueries({ queryKey: ["telemetry-ai-surfaces"] });
+    },
+  });
+}
+
+export function useDigestFeedQuery(
+  params: { date?: string; saved_only?: boolean } | undefined,
+  enabled: boolean
+) {
+  return useQuery({
+    queryKey: queryKeys.digestFeed(params?.date, params?.saved_only),
+    queryFn: () => corbenixApi.getDigestFeed(params),
+    enabled,
+    staleTime: 30_000,
+  });
+}
+
+export function useToggleDigestSaveMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (itemId: string) => corbenixApi.toggleDigestSave(itemId),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["digest-feed"] });
+    },
+  });
+}
+
+export function useMarkDigestReadMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (itemId: string) => corbenixApi.markDigestRead(itemId),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["digest-feed"] });
+    },
+  });
+}

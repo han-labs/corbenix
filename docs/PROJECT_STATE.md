@@ -1,35 +1,24 @@
 # Project State
 
-- Phase: PLANNING_COMPLETE (Gate G1 complete; SPEC, PLAN rev 1, TEST_STRATEGY frozen & QA-challenged; awaiting PO G2 Build Authorization)
-- Implementation authorized: No
-- SRS / brief received: Yes (`inputs/srs/corbenix_srs_v1.0.md`, v1.0 Baseline Specification, received 2026-12-05)
-- Stack confirmed: Yes (PO A1 + A6 confirmed SRS §3.1 stack in `inputs/TECH_STACK.md`)
-- Plan revision: 1 (Contract version: `1.0`)
-- Communication mode: NATIVE_VERIFIED prior to restart; post-restart standalone peer auto-wake (`Dev1`, `Dev2`, `Reviewer`) needs 1-tap wakeup confirmation from PO before G2 dispatch
-- Active feature / milestone: `PHASE-1-CORE` (Phase 1 vertical slice: Features 1.1, 1.2, 1.3)
-- Deadline / time budget: TBD
+- Phase: PHASE_1_POLISH_COMPLETE_PHASE_2_READY (Wave 6 `T-012` DEV1 + `T-013` DEV2 DONE & committed on `feat/phase1-corbenix-core`; new Phase 2 branch `feat/phase2-watcher-mcp` prepared per PO directive; live seeded demo ready on `http://localhost:5173`)
+- Implementation authorized: Yes (Wave 6 committed; remote merge/push & Phase 2 scope/plan await PO direction)
+- Plan revision: 6 (Contract version: `1.3`)
+- Active feature / milestone: `PHASE-1-CORE` + PO Polish Waves 4–6 (`T-008`..`T-013`) -> transitioning to `PHASE-2-WATCHER-MCP`
 - Coordinator conversation: `39d038bd-0be2-4b67-b399-ef97c4f9640b` (Gemini 4 Neon (High))
-- DEV1 / DEV2 / QA: Registered standalone chats (`ops/SESSIONS.md`); queued G1 messages remain in `ops/messages/{dev1,dev2,qa}/` pending post-restart reload
-- Native delegation / browser capability: `ui-ux-pro-max` skill (MIT) installed workspace-locally at `.agent/skills/ui-ux-pro-max/` & `.agents/skills/ui-ux-pro-max/`, `SKILL.md` read & design system generated. Host toolchain checked: `git`, `node`, `npm`, `npx`, `docker` available; host `python` is 3.10 so backend runs/tests inside Docker `python:3.12-slim`.
-- Stack / run commands / URLs: Locked in `docs/SPEC.md` & `docs/TEST_STRATEGY.md` (not started yet — no code written)
-- Feature base / head / branch: Not recorded yet (no `.git` repository; will request PO permission for `git init` + `feat/phase1-corbenix-core` at G2)
-- Whole branch review: NOT_RUN
-- Last update: 2026-12-05T14:14+07:00 (2026-12-05T07:14Z)
-
-## Active assignments and open decisions
-| Task / decision | Owner | Status | Scope / blocker / next action |
-|---|---|---|---|
-| G2 Build Authorization + `git init` baseline approval | PO | WAITING_PO | Approve frozen Phase 1 `SPEC.md`, `PLAN.md`, `TEST_STRATEGY.md` and authorize G2 start (`git init` + `T-001`..`T-007`). |
-| Post-restart wakeup of standalone chats (`Dev1`, `Dev2`, `Reviewer`) | PO | WAITING_PO | Touch/open the 3 standalone tabs once after Antigravity restart so Coordinator can verify native peer auto-wake before issuing `T-001` lease. |
+- DEV1 / DEV2 / QA: All 3 standalone chats IDLE (`ops/SESSIONS.md`).
+- Feature base / head / branch:
+  - Remote `origin`: `https://github.com/han-labs/corbenix.git` (`main` @ `fd8b50591483f236347dab2608cc18329ad459b4`)
+  - Phase 1 feature branch: `feat/phase1-corbenix-core` (Wave 6 committed cleanly; NOT merged/pushed)
+  - New Phase 2 branch (checked out): `feat/phase2-watcher-mcp` (branched cleanly from `feat/phase1-corbenix-core` HEAD)
+- Whole branch review: `PASS` on Phase 1 baseline (`ebe00dc`); Waves 4–6 directly reviewed by PO per PO directive (2026-12-05T21:09).
+- Last update: 2026-12-06T14:15+07:00 (2026-12-06T07:15Z)
 
 ## Improvement rhythms
 | Rhythm | Last actual review date / period | Findings / next action | Next due |
 |---|---|---|---|
-| Daily startup check | 2026-12-05 | Completed G1 discovery, PO Q1–Q6, local `ui-ux-pro-max` install, canonical SPEC/PLAN/TEST_STRATEGY, and independent QA plan challenge (7 concrete defects caught and resolved pre-code). | 2026-12-06 |
-| Weekly retrospective | Not run | None | After first working week |
-| Monthly review | Not run | None | After first working month / next relevant month boundary |
-
-Coordinator updates at phase changes and task completion. Check due rhythms at session start; record actual dates and gaps. No automatic trigger from this file. Read before resuming.
+| Daily startup check | 2026-12-06 | Audited Wave 5 & Wave 6 (`T-010`..`T-013`), verified `91 passed` backend pytest + `alembic check` `0004` + frontend `typecheck`/`lint`/`vitest`/`build` + live browser & Playwright E2E + PWA SW cache fix + clean seeded demo (`7` tasks, `1` pending approval, `4` concise 3-day digest items). Committed Wave 6 on `feat/phase1-corbenix-core` and created `feat/phase2-watcher-mcp`. | 2026-12-07 |
+| Weekly retrospective | Not run | First working week started 2026-12-05 | 2026-12-12 |
+| Monthly review | Not run | First working month started 2026-12 | 2027-01-01 |
 
 ## Next action
-Present frozen Phase 1 SPEC/PLAN summary and QA plan-challenge resolutions to PO; await explicit G2 Build Authorization, `git init` permission, and wakeup confirmation for `Dev1`/`Dev2`/`Reviewer` before dispatching `T-001`.
+PO verifies Wave 6 live on `http://localhost:5173`, optionally authorizes merging/pushing `feat/phase1-corbenix-core` to `main`, and kicks off Phase 2 planning (`feat/phase2-watcher-mcp`: Windows Local Watcher + Bidirectional MCP + live Voice/Telegram).

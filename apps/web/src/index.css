@@ -1,0 +1,43 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    background-color: #efe6d2;
+    color: #2c261f;
+    font-size: 16px;
+  }
+
+  body {
+    font-family: "Inter", system-ui, sans-serif;
+    background-color: #efe6d2;
+    color: #2c261f;
+    line-height: 1.5;
+    font-size: 0.875rem;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  .codex-card {
+    background-color: #faf6ec;
+    border: 1.5px solid #c9b99b;
+    border-radius: 14px;
+    box-shadow: 0 2px 6px rgba(56, 48, 36, 0.06);
+  }
+}
