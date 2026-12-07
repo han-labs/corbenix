@@ -40,4 +40,43 @@
     border-radius: 14px;
     box-shadow: 0 2px 6px rgba(56, 48, 36, 0.06);
   }
+
+  .voice-wave-bar {
+    display: inline-block;
+    width: 3px;
+    border-radius: 9999px;
+    background-color: currentColor;
+    transform-origin: center;
+    animation: voice-wave-bounce 0.85s ease-in-out infinite alternate;
+  }
+
+  .voice-wave-bar-1 {
+    height: 10px;
+    animation-delay: 0ms;
+  }
+
+  .voice-wave-bar-2 {
+    height: 15px;
+    animation-delay: 160ms;
+  }
+
+  .voice-wave-bar-3 {
+    height: 11px;
+    animation-delay: 320ms;
+  }
+}
+
+@keyframes voice-wave-bounce {
+  0% {
+    transform: scaleY(0.35);
+    opacity: 0.65;
+  }
+  50% {
+    transform: scaleY(0.95);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleY(0.45);
+    opacity: 0.75;
+  }
 }

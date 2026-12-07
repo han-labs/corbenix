@@ -55,3 +55,11 @@
 - **Task card:** `ops/tasks/T-025.md` (Contract v3.2)
 - **Summary:** Smooth `LiodHubPopup` UX (optimistic user bubble + animated Liod thinking pulse, progressive justified Markdown reveal, smart scroll preservation + unobtrusive floating `↓` button, Small ↔ Medium resize toggle, inline `Duyệt`/`Từ chối` buttons inside chat bubbles, keep 3 tabs), `Trí nhớ dài hạn của Liod` manager in `AgentConfigView → Hành vi & Lịch`, and clickable `gemini-embedding-001` preset chip.
 - **CRITICAL DATA SAFETY:** NEVER overwrite PO's live `agent_configs` row in PostgreSQL!
+
+
+---
+### [2026-12-07 14:06 +07:00] Coordinator → Dev2 (`ASSIGNMENT` — `T-026` rev 1, lease_gen 1, branch `feat/phase3-digest-rag-selfhost`)
+- **Task card:** `ops/tasks/T-026.md`
+- **Scope:** `apps/web/**`, `ops/reports/T-026-dev.md`
+- **Summary:** Expressive live voice mic animation (pulsing halo ring + 3-bar equalizer wave + smooth `interimTranscript` preview) in `LiodHubPopup` (`Chat Liod` + `Nhập nhanh`), plus icon-only `RefreshCw` manual board refresh button & non-intrusive `20s`/focus background auto-sync (`placeholderData: prev => prev`) on `BoardView`.
+- **CRITICAL DATA SAFETY:** NEVER modify PO's `agent_configs` or wipe live tasks/chat/memories!

@@ -18,6 +18,7 @@ import {
   Pencil,
   Pin,
   Plus,
+  RefreshCw,
   Search,
   Star,
   Sun,
@@ -94,6 +95,7 @@ interface BoardViewProps {
   dashboard: DashboardResponse;
   busyTaskId: string | null;
   isCreatingTask: boolean;
+  isRefreshingBoard?: boolean;
   isCapturingAi: boolean;
   captureError: string | null;
   captureResult: InboxCaptureResponse | null;
@@ -101,6 +103,7 @@ interface BoardViewProps {
   approvalError: string | null;
   showNewsWidget: boolean;
   onToggleNewsWidget: () => void;
+  onRefreshBoard?: () => void;
   onOpenRhythmPreview: () => void;
   onOpenDigestTab: () => void;
   onOpenDigestReader: (item: DigestItem) => void;
@@ -119,6 +122,7 @@ export function BoardView({
   dashboard,
   busyTaskId,
   isCreatingTask,
+  isRefreshingBoard = false,
   isCapturingAi,
   captureError,
   captureResult,
@@ -126,6 +130,7 @@ export function BoardView({
   approvalError,
   showNewsWidget,
   onToggleNewsWidget,
+  onRefreshBoard,
   onOpenRhythmPreview,
   onOpenDigestTab,
   onOpenDigestReader,
@@ -531,6 +536,26 @@ export function BoardView({
                 className="w-full rounded-xl border border-aged-stone bg-white/85 pl-9 pr-3 py-1.5 text-sm text-iron-ink placeholder:text-muted-stone/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
               />
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                onRefreshBoard?.();
+                void tasksQuery.refetch();
+              }}
+              aria-label="Làm mới bảng việc"
+              title="Làm mới bảng việc"
+              className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-xl border border-aged-stone bg-white/85 hover:bg-parchment text-forest-ink transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss"
+            >
+              <RefreshCw
+                className={`w-4 h-4 ${
+                  isRefreshingBoard || tasksQuery.isFetching
+                    ? "animate-spin text-forest-moss"
+                    : ""
+                }`}
+                aria-hidden="true"
+              />
+            </button>
           </div>
         </div>
 

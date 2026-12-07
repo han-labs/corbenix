@@ -362,6 +362,7 @@ export function App() {
               dashboard={dashboard}
               busyTaskId={busyTaskId}
               isCreatingTask={createTaskMutation.isPending}
+              isRefreshingBoard={dashboardQuery.isFetching}
               isCapturingAi={quickCaptureMutation.isPending}
               captureError={captureError}
               captureResult={captureResult}
@@ -369,6 +370,9 @@ export function App() {
               approvalError={approvalError}
               showNewsWidget={showNewsWidget}
               onToggleNewsWidget={handleToggleNewsWidget}
+              onRefreshBoard={() => {
+                void dashboardQuery.refetch();
+              }}
               onOpenRhythmPreview={() => setRhythmOpen(true)}
               onOpenDigestTab={() => setActiveView("digest")}
               onOpenDigestReader={handleOpenDigestReader}

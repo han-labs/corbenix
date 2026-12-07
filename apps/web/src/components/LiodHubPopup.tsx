@@ -15,8 +15,6 @@ import {
   ChevronUp,
   FileText,
   Maximize2,
-  Mic,
-  MicOff,
   Minimize2,
   RotateCcw,
   Send,
@@ -40,6 +38,7 @@ import type {
 } from "../types/corbenix";
 import { formatApprovalActionType, formatVnDateTime } from "../utils/format";
 import { MarkdownLite } from "./MarkdownLite";
+import { VoiceListeningBanner, VoiceMicButton } from "./VoiceListeningControls";
 
 export type LiodHubTab = "chat" | "quick_capture" | "approvals";
 export type LiodPopupSize = "small" | "medium";
@@ -783,6 +782,12 @@ export function LiodHubPopup({
                 className="border-t border-aged-stone bg-parchment/45 p-3 space-y-2 shrink-0"
                 noValidate
               >
+                <VoiceListeningBanner
+                  isListening={chatVoice.isListening}
+                  interimTranscript={chatVoice.interimTranscript}
+                  onStop={stopChatVoice}
+                />
+
                 {chatVoice.statusMessage && (
                   <p
                     role="status"
@@ -819,24 +824,12 @@ export function LiodHubPopup({
                     className="flex-1 min-w-0 rounded-xl border border-aged-stone bg-white/95 px-3 py-2 text-sm text-iron-ink placeholder:text-muted-stone/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-moss resize-none"
                   />
 
-                  <button
-                    type="button"
-                    aria-pressed={chatVoice.isListening}
-                    aria-label="Giọng nói cho Chat Liod"
-                    title="Nhập bằng giọng nói"
-                    onClick={chatVoice.toggleListening}
-                    className={`p-2.5 rounded-xl border transition-colors cursor-pointer shrink-0 ${
-                      chatVoice.isListening
-                        ? "border-wax-crimson bg-crimson-tint text-crimson-ink animate-pulse"
-                        : "border-aged-stone bg-vellum hover:bg-parchment text-iron-ink"
-                    }`}
-                  >
-                    {chatVoice.isListening ? (
-                      <MicOff className="w-4 h-4" aria-hidden="true" />
-                    ) : (
-                      <Mic className="w-4 h-4 text-forest-ink" aria-hidden="true" />
-                    )}
-                  </button>
+                  <VoiceMicButton
+                    isListening={chatVoice.isListening}
+                    onToggle={chatVoice.toggleListening}
+                    ariaLabel="Giọng nói cho Chat Liod"
+                    compact
+                  />
 
                   <button
                     type="submit"
@@ -880,6 +873,12 @@ export function LiodHubPopup({
                   Nhấn Enter để AI tự xếp vào cột · Shift+Enter xuống dòng
                 </p>
 
+                <VoiceListeningBanner
+                  isListening={captureVoice.isListening}
+                  interimTranscript={captureVoice.interimTranscript}
+                  onStop={stopCaptureVoice}
+                />
+
                 {captureVoice.statusMessage && (
                   <p
                     role="status"
@@ -900,23 +899,12 @@ export function LiodHubPopup({
                 )}
 
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    aria-pressed={captureVoice.isListening}
-                    onClick={captureVoice.toggleListening}
-                    className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-sm font-medium transition-colors cursor-pointer shrink-0 ${
-                      captureVoice.isListening
-                        ? "border-wax-crimson bg-crimson-tint text-crimson-ink animate-pulse"
-                        : "border-aged-stone bg-vellum hover:bg-parchment text-iron-ink"
-                    }`}
-                  >
-                    {captureVoice.isListening ? (
-                      <MicOff className="w-4 h-4" aria-hidden="true" />
-                    ) : (
-                      <Mic className="w-4 h-4 text-plum-ink" aria-hidden="true" />
-                    )}
-                    <span>{captureVoice.isListening ? "Đang nghe..." : "Giọng nói"}</span>
-                  </button>
+                  <VoiceMicButton
+                    isListening={captureVoice.isListening}
+                    onToggle={captureVoice.toggleListening}
+                    idleIconClassName="text-plum-ink"
+                    compact={false}
+                  />
 
                   <button
                     type="submit"

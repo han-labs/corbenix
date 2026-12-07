@@ -11,6 +11,7 @@ interface SpeechRecognitionResultLike {
 }
 
 interface SpeechRecognitionEventLike {
+  readonly resultIndex?: number;
   readonly results: {
     readonly length: number;
     [index: number]: SpeechRecognitionResultLike | undefined;
@@ -42,8 +43,10 @@ interface UseVoiceDictationOptions {
 /** Lightweight browser Web Speech API (vi-VN) toggle hook shared across Liod & Quick Capture. */
 export function useVoiceDictation({ onTranscript }: UseVoiceDictationOptions) {
   const [isListening, setIsListening] = useState(false);
+  const [interimTranscript, setInterimTranscript] = useState("");
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const lastFinalIndexRef = useRef(0);
   const callbackRef = useRef(onTranscript);
   callbackRef.current = onTranscript;
 
@@ -56,6 +59,8 @@ export function useVoiceDictation({ onTranscript }: UseVoiceDictationOptions) {
       }
       recognitionRef.current = null;
     }
+    lastFinalIndexRef.current = 0;
+    setInterimTranscript("");
     setIsListening(false);
   }, []);
 
@@ -82,21 +87,39 @@ export function useVoiceDictation({ onTranscript }: UseVoiceDictationOptions) {
       const recognition = new RecognitionCtor();
       recognition.lang = "vi-VN";
       recognition.continuous = false;
-      recognition.interimResults = false;
+      recognition.interimResults = true;
+      lastFinalIndexRef.current = 0;
 
       recognition.onresult = (event) => {
-        const chunks: string[] = [];
-        for (let i = 0; i < event.results.length; i += 1) {
-          const chunk = event.results[i]?.[0]?.transcript?.trim();
-          if (chunk) chunks.push(chunk);
+        const finalChunks: string[] = [];
+        const interimChunks: string[] = [];
+        const startIdx = Math.max(lastFinalIndexRef.current, event.resultIndex ?? 0);
+
+        for (let i = startIdx; i < event.results.length; i += 1) {
+          const result = event.results[i];
+          const chunk = result?.[0]?.transcript?.trim();
+          if (!chunk) continue;
+          if (result?.isFinal === false) {
+            interimChunks.push(chunk);
+          } else {
+            finalChunks.push(chunk);
+            lastFinalIndexRef.current = i + 1;
+          }
         }
-        if (chunks.length > 0) {
-          callbackRef.current(chunks.join(" "));
+
+        setInterimTranscript(interimChunks.join(" "));
+        if (finalChunks.length > 0) {
+          callbackRef.current(finalChunks.join(" "));
           setStatusMessage(null);
+          if (interimChunks.length === 0) {
+            setInterimTranscript("");
+          }
         }
       };
 
       recognition.onerror = () => {
+        lastFinalIndexRef.current = 0;
+        setInterimTranscript("");
         setIsListening(false);
         recognitionRef.current = null;
         setStatusMessage(
@@ -105,15 +128,20 @@ export function useVoiceDictation({ onTranscript }: UseVoiceDictationOptions) {
       };
 
       recognition.onend = () => {
+        lastFinalIndexRef.current = 0;
+        setInterimTranscript("");
         setIsListening(false);
         recognitionRef.current = null;
       };
 
       recognitionRef.current = recognition;
+      setInterimTranscript("");
       setStatusMessage(null);
       setIsListening(true);
       recognition.start();
     } catch {
+      lastFinalIndexRef.current = 0;
+      setInterimTranscript("");
       setIsListening(false);
       recognitionRef.current = null;
       setStatusMessage(
@@ -124,6 +152,7 @@ export function useVoiceDictation({ onTranscript }: UseVoiceDictationOptions) {
 
   return {
     isListening,
+    interimTranscript,
     statusMessage,
     toggleListening,
     stopListening,

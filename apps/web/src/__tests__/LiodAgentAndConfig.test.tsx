@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import type {
@@ -592,6 +592,150 @@ describe("Contract v3.2 — Smooth Liod Popup, Inline HITL, Long-Term Memory & E
       expect(screen.queryByText("Ưu tiên báo cáo ngắn gọn")).not.toBeInTheDocument();
     });
 
+    expect(container.querySelector(".font-mono")).toBeNull();
+  });
+
+  it("shows expressive voice wave + interim transcript in Chat Liod and Nhập nhanh, and refreshes BoardView non-intrusively via icon-only button (T-026)", async () => {
+    window.localStorage.setItem("corbenix_api_token", "valid-token");
+    let tasks: TaskWithContext[] = [createMinimalTask("t-1", "Việc ban đầu trên bảng")];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/api/v1/health")) {
+          return jsonResponse({ status: "ok", db: "ok", pgvector: true, version: "1.0" });
+        }
+        if (url.endsWith("/api/v1/dashboard")) {
+          return jsonResponse({
+            watchdog: { mode: "phase2_standby", sessions: [] },
+            tier1: tasks.slice(0, 1),
+            tier1_overflow_count: 0,
+            alerts: {
+              overload_days: [],
+              stale_tasks: [],
+              completed_today: 0,
+              open_total: tasks.length,
+            },
+            tier2: {
+              work: { count: 0, items: [] },
+              study: { count: 0, items: [] },
+              personal_project: { count: 0, items: [] },
+              life: { count: 0, items: [] },
+            },
+            pending_approvals: [],
+          });
+        }
+        if (url.includes("/api/v1/tasks")) {
+          return jsonResponse(tasks);
+        }
+        if (url.includes("/api/v1/agent-chat/history")) {
+          return jsonResponse({ thread_id: "default", messages: [] });
+        }
+        return jsonResponse({}, 404);
+      })
+    );
+
+    const activeRecognitions: Array<{
+      emitResult: (isFinal: boolean, transcript: string) => void;
+    }> = [];
+
+    class InteractiveSpeechRecognition {
+      lang = "";
+      continuous = false;
+      interimResults = false;
+      onresult:
+        | ((ev: {
+            resultIndex?: number;
+            results: {
+              length: number;
+              [idx: number]: { length: number; isFinal: boolean; 0: { transcript: string } };
+            };
+          }) => void)
+        | null = null;
+      onerror: (() => void) | null = null;
+      onend: (() => void) | null = null;
+
+      start() {
+        activeRecognitions.push({
+          emitResult: (isFinal, transcript) => {
+            this.onresult?.({
+              resultIndex: 0,
+              results: {
+                length: 1,
+                0: { length: 1, isFinal, 0: { transcript } },
+              },
+            });
+          },
+        });
+      }
+
+      stop() {
+        this.onend?.();
+      }
+    }
+    (window as unknown as { SpeechRecognition?: unknown }).SpeechRecognition =
+      InteractiveSpeechRecognition;
+
+    const { container } = renderApp();
+    expect(await screen.findByText(/Việc ban đầu trên bảng/i)).toBeInTheDocument();
+
+    // Verify icon-only board refresh button (zero text inside button) & non-intrusive sync
+    const refreshBtn = screen.getByRole("button", { name: /^Làm mới bảng việc$/i });
+    expect(refreshBtn.textContent?.trim()).toBe("");
+
+    fireEvent.click(screen.getByRole("button", { name: /^Mở trợ lý Liod$/i }));
+    const popup = await screen.findByRole("dialog", { name: /^Trợ lý Liod$/i });
+
+    // User types draft in Chat Liod, then board refreshes cleanly without closing popup or clearing draft
+    const chatBox = within(popup).getByLabelText(/Nhắn tin cho Liod/i) as HTMLTextAreaElement;
+    fireEvent.change(chatBox, { target: { value: "Bản nháp đang gõ dở" } });
+
+    tasks = [
+      ...tasks,
+      createMinimalTask("t-tg", "Việc đồng bộ từ Telegram"),
+    ];
+    fireEvent.click(refreshBtn);
+    expect(await screen.findByText(/Việc đồng bộ từ Telegram/i)).toBeInTheDocument();
+    expect(popup).toBeVisible();
+    expect(chatBox.value).toBe("Bản nháp đang gõ dở");
+
+    // Chat Liod voice recording: pulsing ring + 3-bar equalizer + live interim transcript + 1-click stop
+    fireEvent.click(within(popup).getByRole("button", { name: /Giọng nói cho Chat Liod/i }));
+    expect(within(popup).getByText(/Đang lắng nghe\.\.\./i)).toBeInTheDocument();
+    expect(popup.querySelectorAll(".voice-wave-bar").length).toBeGreaterThanOrEqual(6);
+    expect(popup.querySelector(".animate-ping")).not.toBeNull();
+
+    act(() => {
+      activeRecognitions[0].emitResult(false, "Nhắc tôi họp nhóm");
+    });
+    expect(await within(popup).findByText(/Nhắc tôi họp nhóm/i)).toBeInTheDocument();
+
+    act(() => {
+      activeRecognitions[0].emitResult(true, "lúc 15 giờ chiều");
+    });
+    expect(chatBox.value).toContain("Bản nháp đang gõ dở lúc 15 giờ chiều");
+
+    fireEvent.click(within(popup).getByRole("button", { name: /^Dừng thu âm$/i }));
+    await waitFor(() => {
+      expect(within(popup).queryByText(/Đang lắng nghe\.\.\./i)).toBeNull();
+    });
+
+    // Nhập nhanh voice recording: verify identical expressive wave + interim transcript + stop
+    fireEvent.click(within(popup).getByRole("tab", { name: /^Nhập nhanh$/i }));
+    const captureVoiceBtn = within(popup).getByRole("button", { name: /^Giọng nói$/i });
+    fireEvent.click(captureVoiceBtn);
+
+    expect(within(popup).getByText(/Đang lắng nghe\.\.\./i)).toBeInTheDocument();
+    expect(popup.querySelectorAll(".voice-wave-bar").length).toBeGreaterThanOrEqual(6);
+    expect(popup.querySelector(".animate-ping")).not.toBeNull();
+
+    act(() => {
+      activeRecognitions[1].emitResult(false, "Đang đọc ghi chú nhanh");
+    });
+    expect(await within(popup).findByText(/Đang đọc ghi chú nhanh/i)).toBeInTheDocument();
+
+    fireEvent.click(within(popup).getByRole("button", { name: /^Dừng thu âm$/i }));
     expect(container.querySelector(".font-mono")).toBeNull();
   });
 });

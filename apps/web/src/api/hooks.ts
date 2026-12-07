@@ -61,6 +61,10 @@ export function useDashboardQuery(enabled: boolean) {
     queryFn: () => corbenixApi.getDashboard(),
     enabled,
     staleTime: 10_000,
+    refetchInterval: enabled ? 20_000 : false,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: "always",
+    placeholderData: (prev) => prev,
   });
 }
 
@@ -73,6 +77,10 @@ export function useTasksQuery(
     queryFn: () => corbenixApi.listTasks(params),
     enabled,
     staleTime: 10_000,
+    refetchInterval: enabled ? 20_000 : false,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: "always",
+    placeholderData: (prev) => prev,
   });
 }
 
