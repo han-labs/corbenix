@@ -1,0 +1,15 @@
+{
+  "servers": [
+    {
+      "id": "local-docs-mcp",
+      "name": "Local Docs & Code Reader (Example)",
+      "transport": "streamable_http",
+      "url": "http://127.0.0.1:8765/mcp",
+      "enabled": false,
+      "default_permission": "ask",
+      "read_tools": ["search_docs", "read_page"],
+      "write_tools": ["write_note"],
+      "headers_env": {}
+    }
+  ]
+}

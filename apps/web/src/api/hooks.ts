@@ -33,6 +33,8 @@ export const queryKeys = {
   agentConfig: ["agent-config"] as const,
   digestFeed: (date?: string, savedOnly?: boolean) =>
     ["digest-feed", date ?? "latest", Boolean(savedOnly)] as const,
+  mcpTools: ["mcp-tools"] as const,
+  mcpServers: ["mcp-servers"] as const,
 };
 
 export function useHealthQuery() {
@@ -298,5 +300,40 @@ export function useMarkDigestReadMutation() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["digest-feed"] });
     },
+  });
+}
+
+export function useDeleteWatchdogSessionMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (sessionKey: string) => corbenixApi.deleteWatchdogSession(sessionKey),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.dashboard });
+      void qc.invalidateQueries({ queryKey: ["telemetry-ai-surfaces"] });
+    },
+  });
+}
+
+export function useMcpToolsQuery(enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.mcpTools,
+    queryFn: () => corbenixApi.getMcpTools(),
+    enabled,
+    staleTime: 30_000,
+  });
+}
+
+export function useMcpServersQuery(enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.mcpServers,
+    queryFn: () => corbenixApi.getMcpServers(),
+    enabled,
+    staleTime: 30_000,
+  });
+}
+
+export function usePingMcpServerMutation() {
+  return useMutation({
+    mutationFn: (serverId: string) => corbenixApi.pingMcpServer(serverId),
   });
 }

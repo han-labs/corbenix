@@ -10,15 +10,22 @@ import {
   Coins,
   Cpu,
   Settings2,
+  Terminal,
   TrendingUp,
+  X,
 } from "lucide-react";
 import {
   useAiSurfacesQuery,
   useTelemetrySummaryQuery,
   useTelemetryTracesPagedQuery,
 } from "../api/hooks";
-import type { AiSurfaceStatus } from "../types/corbenix";
+import type {
+  AiSurfaceStatus,
+  WatchdogConnectionState,
+  WatcherSessionSummary,
+} from "../types/corbenix";
 import { currentVnYearMonth, formatUsd, formatVnDateTime } from "../utils/format";
+import { WatcherStatusBadge } from "./WatcherStatusBadge";
 
 const PAGE_SIZE = 15;
 
@@ -44,14 +51,51 @@ const SURFACE_STATUS_META: Record<
   },
 };
 
+const WATCHER_CONNECTION_META: Record<
+  WatchdogConnectionState,
+  { label: string; dotClass: string; pillClass: string }
+> = {
+  connected: {
+    label: "Kết nối trực tiếp",
+    dotClass: "bg-olive-ink",
+    pillClass: "border-olive/45 bg-olive-tint text-olive-ink",
+  },
+  reconnecting: {
+    label: "Đang kết nối lại",
+    dotClass: "bg-ochre-ink",
+    pillClass: "border-ochre/45 bg-ochre-tint text-ochre-ink",
+  },
+  connecting: {
+    label: "Đang kết nối",
+    dotClass: "bg-slate-ink",
+    pillClass: "border-slate-ink/35 bg-slate-tint text-slate-ink",
+  },
+  disconnected: {
+    label: "Chờ kết nối",
+    dotClass: "bg-muted-stone",
+    pillClass: "border-aged-stone bg-vellum text-muted-stone",
+  },
+};
+
 interface MonitorViewProps {
   onOpenAgentConfig?: () => void;
+  watcherSessions?: WatcherSessionSummary[];
+  watcherConnectionState?: WatchdogConnectionState;
+  dismissingSessionKey?: string | null;
+  onDismissWatcherSession?: (sessionKey: string) => void;
 }
 
-export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
+export function MonitorView({
+  onOpenAgentConfig,
+  watcherSessions = [],
+  watcherConnectionState = "disconnected",
+  dismissingSessionKey = null,
+  onDismissWatcherSession,
+}: MonitorViewProps) {
   const month = currentVnYearMonth();
   const [summaryExpanded, setSummaryExpanded] = useState(false);
   const [expandedSurfaceId, setExpandedSurfaceId] = useState<string | null>(null);
+  const [watcherExpanded, setWatcherExpanded] = useState(true);
   const [historyExpanded, setHistoryExpanded] = useState(false);
   const [page, setPage] = useState(1);
 
@@ -340,6 +384,105 @@ export function MonitorView({ onOpenAgentConfig }: MonitorViewProps) {
                 </div>
               );
             })}
+          </div>
+        )}
+      </section>
+
+      {/* Collapsible Live Local Coding Agent Sessions */}
+      <section aria-label="Phiên tác tử cục bộ trực tiếp" className="codex-card overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setWatcherExpanded((prev) => !prev)}
+          aria-expanded={watcherExpanded}
+          className="w-full px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-left hover:bg-parchment/45 transition cursor-pointer"
+        >
+          <div className="space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Terminal className="w-4 h-4 text-forest-ink shrink-0" aria-hidden="true" />
+              <h2 className="font-serif text-[19px] font-semibold text-iron-ink">
+                Phiên tác tử cục bộ (Trực tiếp)
+              </h2>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[12px] font-medium ${WATCHER_CONNECTION_META[watcherConnectionState].pillClass}`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${WATCHER_CONNECTION_META[watcherConnectionState].dotClass}`}
+                  aria-hidden="true"
+                />
+                <span>{WATCHER_CONNECTION_META[watcherConnectionState].label}</span>
+              </span>
+              <span className="rounded-full border border-aged-stone bg-vellum px-2.5 py-0.5 text-[12px] font-medium text-muted-stone tabular-nums">
+                {watcherSessions.length} phiên
+              </span>
+            </div>
+            <p className="text-[13px] text-muted-stone">
+              Theo dõi trạng thái tức thì từ Codex và Antigravity chạy trên máy cá nhân.
+            </p>
+          </div>
+
+          <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-forest-ink">
+            <span>{watcherExpanded ? "Thu gọn" : "Mở chi tiết"}</span>
+            {watcherExpanded ? (
+              <ChevronUp className="w-4 h-4" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="w-4 h-4" aria-hidden="true" />
+            )}
+          </span>
+        </button>
+
+        {watcherExpanded && (
+          <div className="border-t border-aged-stone/70">
+            {watcherSessions.length === 0 ? (
+              <p className="px-6 py-5 text-sm text-muted-stone">
+                Chưa có phiên Codex hoặc Antigravity nào đang chạy trên máy.
+              </p>
+            ) : (
+              <div className="divide-y divide-aged-stone/70">
+                {watcherSessions.map((session) => {
+                  const isDismissing = dismissingSessionKey === session.session_key;
+                  return (
+                    <div
+                      key={session.session_key}
+                      className="px-6 py-3.5 flex flex-wrap items-start justify-between gap-3 bg-ivory/75"
+                    >
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <WatcherStatusBadge status={session.status} />
+                          <span className="text-sm font-semibold text-iron-ink">
+                            {session.tool_name}
+                          </span>
+                          {session.project_name && (
+                            <span className="rounded-md border border-aged-stone bg-vellum px-2 py-0.5 text-[12px] text-muted-stone">
+                              {session.project_name}
+                            </span>
+                          )}
+                          <span className="text-[12px] text-muted-stone tabular-nums">
+                            Cập nhật: {formatVnDateTime(session.last_heartbeat_at)}
+                          </span>
+                        </div>
+                        {session.summary && (
+                          <p className="text-[13px] text-iron-ink/90 leading-relaxed">
+                            {session.summary}
+                          </p>
+                        )}
+                      </div>
+
+                      {onDismissWatcherSession && (
+                        <button
+                          type="button"
+                          disabled={isDismissing}
+                          onClick={() => onDismissWatcherSession(session.session_key)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-aged-stone bg-vellum hover:bg-crimson-tint hover:text-crimson-ink px-2.5 py-1 text-[12px] font-medium text-iron-ink transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          <X className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{isDismissing ? "Đang xóa..." : "Xóa"}</span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
       </section>

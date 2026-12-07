@@ -17,6 +17,9 @@ import type {
   InboxCaptureInput,
   InboxCaptureResponse,
   InboxRawRecord,
+  McpServerPingResponse,
+  McpServersListResponse,
+  McpToolsDiscoveryResponse,
   PagedAgentTracesResponse,
   PendingApproval,
   RhythmPreviewResponse,
@@ -27,6 +30,7 @@ import type {
   TelemetrySummary,
   TelegramTestInput,
   TelegramTestResponse,
+  WatchdogDeleteResponse,
 } from "../types/corbenix";
 
 const TOKEN_STORAGE_KEY = "corbenix_api_token";
@@ -50,6 +54,22 @@ export function getApiBaseUrl(): string {
     /\/+$/,
     ""
   );
+}
+
+export function buildWatchdogWsUrl(token: string): string {
+  const base = getApiBaseUrl();
+  let wsBase: string;
+  if (base.startsWith("https://")) {
+    wsBase = `wss://${base.slice("https://".length)}`;
+  } else if (base.startsWith("http://")) {
+    wsBase = `ws://${base.slice("http://".length)}`;
+  } else {
+    const loc = typeof window !== "undefined" ? window.location : null;
+    const proto = loc?.protocol === "https:" ? "wss:" : "ws:";
+    const host = loc?.host ?? "localhost:8000";
+    wsBase = `${proto}//${host}${base.startsWith("/") ? base : `/${base}`}`;
+  }
+  return `${wsBase}/api/v1/watchdog/ws?token=${encodeURIComponent(token.trim())}`;
 }
 
 export function getStoredToken(): string {
@@ -298,4 +318,20 @@ export const corbenixApi = {
     apiRequest<DigestItem>(`/api/v1/digest/${encodeURIComponent(itemId)}/mark-read`, {
       method: "POST",
     }),
+
+  deleteWatchdogSession: (sessionKey: string) =>
+    apiRequest<WatchdogDeleteResponse>(
+      `/api/v1/watchdog/sessions/${encodeURIComponent(sessionKey)}`,
+      { method: "DELETE" }
+    ),
+
+  getMcpTools: () => apiRequest<McpToolsDiscoveryResponse>("/api/v1/mcp/tools"),
+
+  getMcpServers: () => apiRequest<McpServersListResponse>("/api/v1/mcp/servers"),
+
+  pingMcpServer: (serverId: string) =>
+    apiRequest<McpServerPingResponse>(
+      `/api/v1/mcp/servers/${encodeURIComponent(serverId)}/ping`,
+      { method: "POST" }
+    ),
 };

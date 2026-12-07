@@ -3,6 +3,8 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 import logging
+from typing import Any
+import uuid
 
 from fastapi import FastAPI
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
@@ -28,6 +30,18 @@ from app.modules.inbox.graph import (
     set_approval_notifier,
 )
 from app.modules.inbox.router import router as inbox_router
+from app.modules.mcp import (
+    router as mcp_router,
+    set_approval_notifier as set_mcp_approval_notifier,
+    set_progress_reporter,
+)
+from app.modules.planning.router import (
+    delete_task as delete_planning_task,
+    update_task as update_planning_task,
+)
+from app.modules.planning.schemas import TaskUpdateRequest
+from app.modules.watchdog.schemas import WatchdogEventInput
+from app.modules.watchdog.service import WatchdogService
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +54,35 @@ async def _resume_approval_graph(
     source: str,
     settings: Settings,
 ) -> None:
-    """Resume the paused LangGraph thread associated with `approval`."""
+    """Resume paused LangGraph threads or apply approved MCP HITL proposals."""
+    if approval.thread_id.startswith("mcp-"):
+        if decision != "approved" or approval.target_task_id is None:
+            return
+        scoped_settings = (
+            settings
+            if settings.corbenix_default_user_id == approval.user_id
+            else settings.model_copy(update={"corbenix_default_user_id": approval.user_id})
+        )
+        async with AsyncSessionLocal() as session:
+            if approval.action_type == "delete_task":
+                await delete_planning_task(
+                    approval.target_task_id,
+                    session=session,
+                    settings=scoped_settings,
+                )
+            else:
+                raw_payload = dict(approval.proposed_payload or {})
+                allowed_keys = ("title", "due_at", "status", "life_area")
+                update_fields = {k: raw_payload[k] for k in allowed_keys if k in raw_payload}
+                if update_fields:
+                    await update_planning_task(
+                        approval.target_task_id,
+                        TaskUpdateRequest.model_validate(update_fields),
+                        session=session,
+                        settings=scoped_settings,
+                    )
+        return
+
     await InboxGraph(settings=settings).resume_approval(
         thread_id=approval.thread_id,
         approval_id=approval.id,
@@ -76,13 +118,41 @@ async def _run_daily_digest_purge() -> None:
             logger.info("Purged %d expired unsaved digest item(s).", purged)
 
 
+async def _report_mcp_agent_progress(event: dict[str, Any]) -> dict[str, Any]:
+    """Bridge MCP `report_agent_progress` events into WatchdogService (DB + WS + Telegram)."""
+    settings = get_settings()
+    raw_uid = event.get("user_id")
+    try:
+        target_uid = uuid.UUID(str(raw_uid)) if raw_uid else settings.corbenix_default_user_id
+    except ValueError:
+        target_uid = settings.corbenix_default_user_id
+
+    payload = WatchdogEventInput(
+        tool_name=str(event["tool_name"]),
+        session_key=str(event["session_key"]),
+        project_name=event.get("project_name"),
+        status=event["status"],
+        summary=event.get("summary"),
+    )
+    async with AsyncSessionLocal() as session:
+        res = await WatchdogService(session, user_id=target_uid).record_event(payload)
+    return {
+        "session_key": res.session.session_key,
+        "status": res.session.status,
+        "notified": res.notified,
+        "alert_text": res.alert_text,
+    }
+
+
 def register(app: FastAPI) -> None:
-    """Register Inbox, Approvals, AgentConfig & Digest routers and wire hooks."""
+    """Register Inbox, Approvals, AgentConfig, Digest & MCP routers and wire hooks."""
     app.include_router(inbox_router)
     app.include_router(approvals_router)
     app.include_router(agent_config_router)
     app.include_router(digest_router)
+    app.include_router(mcp_router)
     set_graph_resumer(_resume_approval_graph)
+    set_progress_reporter(_report_mcp_agent_progress)
     if hasattr(core_routers, "set_pending_approvals_provider"):
         core_routers.set_pending_approvals_provider(provide_pending_approvals_for_dashboard)
 
@@ -127,16 +197,22 @@ async def register_agent_lifespan(app: FastAPI) -> AsyncIterator[None]:
     started_bot = await bot.start()
     if started_bot:
         set_approval_notifier(bot.send_approval_prompt)
+        set_mcp_approval_notifier(bot.send_approval_prompt)
         if hasattr(core_routers, "set_rhythm_notifier"):
             core_routers.set_rhythm_notifier(bot.send_rhythm_message)
+        if hasattr(core_routers, "set_watchdog_notifier"):
+            core_routers.set_watchdog_notifier(bot.send_watchdog_alert)
     app.state.telegram_bot = bot
 
     try:
         yield
     finally:
         set_approval_notifier(None)
+        set_mcp_approval_notifier(None)
         if hasattr(core_routers, "set_rhythm_notifier"):
             core_routers.set_rhythm_notifier(None)
+        if hasattr(core_routers, "set_watchdog_notifier"):
+            core_routers.set_watchdog_notifier(None)
         await bot.stop()
         app.state.telegram_bot = None
 
